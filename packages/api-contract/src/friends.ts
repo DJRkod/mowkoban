@@ -1,0 +1,78 @@
+// Friends contract (U15 / R14).
+//
+// Endpoints (all under API_PREFIX, all session-required):
+//   POST /friends/invite             -> InviteLinkResponse (current token, minted if absent)
+//   POST /friends/invite/regenerate  -> InviteLinkResponse (new token; the old one is dead)
+//   GET  /friends/invite-info?token= -> InviteInfoResponse (inviter display name ONLY)
+//   POST /friends/confirm            ConfirmFriendRequest -> ConfirmFriendResponse
+//   POST /friends/remove             RemoveFriendRequest  -> RemoveFriendResponse
+//   GET  /friends/today?date=        -> FriendsTodayResponse
+//
+// Posture notes (KTD5 / R31):
+//   - The mutual edge is only ever created by the authenticated confirm POST;
+//     loading an invite link (GET invite-info) never creates anything.
+//   - Unknown, expired, regenerated, and malformed tokens all yield one uniform
+//     not-found response — the lookup is no oracle for token validity.
+//   - The pre-confirmation info is the inviter's display name and nothing else.
+//   - The today list carries official (late:false), window-valid results only;
+//     an unplayed friend is `result: null` with zero board information.
+
+/** Invite tokens are 128-bit lowercase hex (32 chars). */
+export const INVITE_TOKEN_PATTERN = /^[0-9a-f]{32}$/;
+
+/** Response for POST /friends/invite and POST /friends/invite/regenerate. */
+export interface InviteLinkResponse {
+  token: string;
+}
+
+/** Response for GET /friends/invite-info — the inviter's display name ONLY. */
+export interface InviteInfoResponse {
+  displayName: string;
+}
+
+/** Request body for POST /friends/confirm. */
+export interface ConfirmFriendRequest {
+  token: string;
+}
+
+/** Response for POST /friends/confirm. */
+export interface ConfirmFriendResponse {
+  friend: {
+    /** Opaque id for the remove action. */
+    friendId: string;
+    displayName: string;
+  };
+}
+
+/** Request body for POST /friends/remove. */
+export interface RemoveFriendRequest {
+  friendId: string;
+}
+
+/** Response for POST /friends/remove (idempotent: always removed). */
+export interface RemoveFriendResponse {
+  removed: boolean;
+}
+
+/** A friend's official result for the requested date (never a late/archive row). */
+export interface FriendTodayResult {
+  moves: number;
+  optimalMoves: number;
+  timeMs: number;
+}
+
+export interface FriendTodayEntry {
+  /** Opaque id for the remove action. */
+  friendId: string;
+  displayName: string;
+  /** Derived per the one streak definition (stats contract). */
+  streak: number;
+  /** null = not played yet — deliberately zero board information. */
+  result: FriendTodayResult | null;
+}
+
+/** Response for GET /friends/today?date=YYYY-MM-DD. */
+export interface FriendsTodayResponse {
+  date: string;
+  friends: FriendTodayEntry[];
+}

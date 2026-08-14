@@ -7,11 +7,12 @@
 import { createRouter, type ApiEventV2, type ApiResponseV2 } from './lib/http';
 import { registerAuthRoutes, type AuthDeps } from './auth/routes';
 import { registerClaimRoutes, type ClaimDeps } from './claim/routes';
+import { registerFriendRoutes, type FriendsDeps } from './friends/routes';
 import { registerScoreRoutes, type ScoreDeps } from './score/routes';
 import { registerStatsRoutes, type StatsDeps } from './stats/routes';
 
-/** Union of every feature's dependencies (auth + score + claim + stats). */
-export type AppDeps = AuthDeps & ScoreDeps & ClaimDeps & StatsDeps;
+/** Union of every feature's dependencies (auth + score + claim + stats + friends). */
+export type AppDeps = AuthDeps & ScoreDeps & ClaimDeps & StatsDeps & FriendsDeps;
 
 export type App = (event: ApiEventV2) => Promise<ApiResponseV2>;
 
@@ -21,5 +22,6 @@ export function createApp(deps: AppDeps): App {
   registerScoreRoutes(router);
   registerClaimRoutes(router);
   registerStatsRoutes(router);
+  registerFriendRoutes(router);
   return (event) => router.handle(event, deps);
 }

@@ -15,6 +15,7 @@ import { adsEnabled } from './config';
 import { useCurrentView, viewHref, ViewName } from './router';
 import { AccountView } from './account/AccountView';
 import { ArchiveView } from './archive/ArchiveView';
+import { FriendsView } from './friends/FriendsView';
 import { TodayView } from './attempt/TodayView';
 import { StatsView } from './stats/StatsView';
 import './layout/shell.css';
@@ -27,15 +28,11 @@ const NAV_ITEMS: { name: ViewName; label: string }[] = [
   { name: 'account', label: 'Account' },
 ];
 
-function placeholderView(name: ViewName, label: string): Component {
-  return () => <section data-testid={`view-${name}`}>{label}</section>;
-}
-
 const DEFAULT_VIEWS: Record<ViewName, Component> = {
   today: TodayView,
   stats: StatsView,
   archive: ArchiveView,
-  friends: placeholderView('friends', 'Friends'),
+  friends: FriendsView,
   account: AccountView,
 };
 
