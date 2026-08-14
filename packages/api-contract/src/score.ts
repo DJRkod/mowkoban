@@ -64,6 +64,21 @@ export interface ScoreSubmitResponse {
   anonId?: string;
 }
 
+/** One row of GET /results — a played date for the U14 archive list.
+ * Same identity resolution as GET /result (session cookie wins; anonymous
+ * identity travels in the `x-anon-id` header). Rows are ordered by date
+ * DESCENDING; TTL-expired anonymous rows never appear. An unresolvable
+ * identity yields an empty list, not an error. */
+export interface ResultListEntry {
+  date: string;
+  moves: number;
+  optimalMoves: number;
+  late: boolean;
+}
+
+/** Response for GET /results: the identity's played dates, descending. */
+export type ResultsListResponse = ResultListEntry[];
+
 /** Response for GET /result?date=YYYY-MM-DD. */
 export interface ResultResponse {
   date: string;

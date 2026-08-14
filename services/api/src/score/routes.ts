@@ -14,11 +14,12 @@
  * appears in the post-result submit/result responses (hidden-par rule).
  */
 import { randomBytes } from 'node:crypto';
-import { GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type {
   AttemptAckResponse,
   AttemptMovesRequest,
   AttemptStartRequest,
+  ResultListEntry,
   ResultResponse,
   ScoreSubmitRequest,
   ScoreSubmitResponse,
@@ -51,6 +52,9 @@ export const DEFAULT_FLAG_MS_PER_MOVE = 150;
 export const ANON_TTL_SECONDS = 90 * 24 * 60 * 60;
 
 const ANON_ID = /^[0-9a-f]{32}$/;
+
+/** Query page size for GET /results (U14 archive listing). */
+export const RESULTS_PAGE_SIZE = 100;
 const MAX_DIRECTIONS = 10_000;
 const MAX_ATTEMPT_ID_LENGTH = 128;
 
@@ -363,6 +367,46 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
 
     // 8. Post-result response: first reveal of optimalMoves, never the solution.
     return { status: 200, body: toSubmitResponse(row, mintedAnonId) };
+  });
+
+  /** U14 archive listing: every stored result for the identity, date
+   * DESCENDING, via a paginated Query on the results table. Identity mirrors
+   * GET /result (session first, else x-anon-id); no identity → empty list.
+   * TTL-expired anonymous rows are filtered out (DynamoDB deletes lazily). */
+  router.register('GET', '/results', async (ctx: Ctx) => {
+    const session = await getSession(ctx.ddb, ctx.config, ctx.cookies, ctx.now());
+    const anonHeader = ctx.headers['x-anon-id'];
+    const identityId =
+      session?.userId ?? (anonHeader && ANON_ID.test(anonHeader) ? anonHeader : undefined);
+    const body: ResultListEntry[] = [];
+    if (identityId) {
+      const nowMs = ctx.now();
+      let startKey: Record<string, unknown> | undefined;
+      do {
+        const res = await ctx.ddb.send(
+          new QueryCommand({
+            TableName: ctx.config.tables.results,
+            KeyConditionExpression: 'identityId = :id',
+            ExpressionAttributeValues: { ':id': identityId },
+            ScanIndexForward: false, // newest date first
+            Limit: RESULTS_PAGE_SIZE,
+            ...(startKey ? { ExclusiveStartKey: startKey } : {}),
+          }),
+        );
+        for (const raw of (res.Items ?? []) as ResultItem[]) {
+          const item = liveItem(raw, nowMs);
+          if (!item) continue;
+          body.push({
+            date: item.date,
+            moves: item.moves,
+            optimalMoves: item.optimalMoves,
+            late: item.late,
+          });
+        }
+        startKey = res.LastEvaluatedKey as Record<string, unknown> | undefined;
+      } while (startKey);
+    }
+    return { status: 200, body };
   });
 
   router.register('GET', '/result', async (ctx: Ctx) => {

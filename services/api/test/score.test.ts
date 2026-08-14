@@ -538,3 +538,81 @@ describe('GET /result', () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe('GET /results (U14 archive listing)', () => {
+  function resultRow(identityId: string, date: string, overrides: Record<string, unknown> = {}) {
+    return {
+      identityId,
+      date,
+      moves: 12,
+      optimalMoves: 10,
+      wasted: 2,
+      timeMs: 45_000,
+      late: false,
+      flagged: false,
+      attemptId: `a-${date}`,
+      createdAt: 0,
+      ...overrides,
+    };
+  }
+
+  it('returns the signed-in identity rows descending with only {date, moves, optimalMoves, late}', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    h.ddb.seed('results', resultRow('sub-1', '2026-08-01'));
+    h.ddb.seed('results', resultRow('sub-1', '2026-08-10', { late: true, moves: 15 }));
+    h.ddb.seed('results', resultRow('sub-1', '2026-08-05'));
+
+    const res = await call(h.app, 'GET', '/results', { cookie });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([
+      { date: '2026-08-10', moves: 15, optimalMoves: 10, late: true },
+      { date: '2026-08-05', moves: 12, optimalMoves: 10, late: false },
+      { date: '2026-08-01', moves: 12, optimalMoves: 10, late: false },
+    ]);
+  });
+
+  it('omits TTL-expired rows', async () => {
+    const h = makeHarness();
+    const anonId = 'd'.repeat(32);
+    h.ddb.seed('results', resultRow(anonId, '2026-08-05', { expiresAt: Math.floor(h.clock.now / 1000) + 60 }));
+    h.ddb.seed('results', resultRow(anonId, '2026-08-06', { expiresAt: Math.floor(h.clock.now / 1000) - 1 }));
+
+    const res = await call(h.app, 'GET', '/results', { headers: { 'x-anon-id': anonId } });
+    expect(res.status).toBe(200);
+    expect(res.body.map((r: { date: string }) => r.date)).toEqual(['2026-08-05']);
+  });
+
+  it('resolves an anonymous identity via x-anon-id; a foreign identity sees nothing', async () => {
+    const h = makeHarness();
+    const anonId = 'e'.repeat(32);
+    h.ddb.seed('results', resultRow(anonId, '2026-08-05'));
+
+    const mine = await call(h.app, 'GET', '/results', { headers: { 'x-anon-id': anonId } });
+    expect(mine.status).toBe(200);
+    expect(mine.body).toHaveLength(1);
+
+    const foreign = await call(h.app, 'GET', '/results', { headers: { 'x-anon-id': 'f'.repeat(32) } });
+    expect(foreign.status).toBe(200);
+    expect(foreign.body).toEqual([]);
+
+    const anonymous = await call(h.app, 'GET', '/results', {});
+    expect(anonymous.status).toBe(200);
+    expect(anonymous.body).toEqual([]);
+  });
+
+  it('pages through a history larger than one Query page, still descending', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const dates: string[] = [];
+    for (let i = 1; i <= 120; i++) {
+      const d = new Date(Date.UTC(2026, 0, 1) + (i - 1) * 86_400_000).toISOString().slice(0, 10);
+      dates.push(d);
+      h.ddb.seed('results', resultRow('sub-1', d));
+    }
+    const res = await call(h.app, 'GET', '/results', { cookie });
+    expect(res.status).toBe(200);
+    expect(res.body.map((r: { date: string }) => r.date)).toEqual([...dates].reverse());
+  });
+});
+

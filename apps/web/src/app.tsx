@@ -14,6 +14,7 @@ import { Dynamic } from 'solid-js/web';
 import { adsEnabled } from './config';
 import { useCurrentView, viewHref, ViewName } from './router';
 import { AccountView } from './account/AccountView';
+import { ArchiveView } from './archive/ArchiveView';
 import { TodayView } from './attempt/TodayView';
 import './layout/shell.css';
 import './styles/tiles.css';
@@ -32,7 +33,7 @@ function placeholderView(name: ViewName, label: string): Component {
 const DEFAULT_VIEWS: Record<ViewName, Component> = {
   today: TodayView,
   stats: placeholderView('stats', 'Stats'),
-  archive: placeholderView('archive', 'Archive'),
+  archive: ArchiveView,
   friends: placeholderView('friends', 'Friends'),
   account: AccountView,
 };
