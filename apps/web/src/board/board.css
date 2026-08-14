@@ -1,0 +1,136 @@
+/* ==========================================================================
+ * BOARD (U8) — CSS Grid lawn sized to the viewport, aspect-preserving.
+ *
+ * Geometry flows from two custom properties set by Board.tsx on .board-frame:
+ *   --rows / --cols
+ * Tiles reuse the placeholder art system (styles/tiles.css); the shared
+ * motion token --motion-duration (zeroed under prefers-reduced-motion by
+ * shell.css) gates the player slide and the rejection shake.
+ * ========================================================================== */
+
+.board-frame {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.board {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  aspect-ratio: calc(var(--cols) / var(--rows));
+  /* Fill the width, but never taller than the space above the .actions row. */
+  width: min(
+    100%,
+    var(--content-max-width, 40rem),
+    calc((100dvh - var(--topbar-height, 3.25rem) - 9rem) * var(--cols) / var(--rows))
+  );
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  border-radius: var(--tile-radius, 4px);
+  outline-offset: 2px;
+}
+
+.board--disabled {
+  opacity: 0.85;
+}
+
+.board__row {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), 1fr);
+  flex: 1;
+}
+
+.board__cell {
+  padding: 1.5%;
+  min-width: 0;
+}
+
+.board__cell > .tile {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto; /* the cell fixes the shape; let the tile fill it */
+}
+
+/* Fences sit ON the shared edge between two cells: a thin bar centred on the
+ * grid line via a -50% translate on its thin axis. */
+.board__fence {
+  position: absolute;
+  background: var(--color-fence, #7a4a21);
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.board__fence--h {
+  width: calc(100% / var(--cols));
+  height: 4px;
+  transform: translateY(-50%);
+}
+
+.board__fence--v {
+  width: 4px;
+  height: calc(100% / var(--rows));
+  transform: translateX(-50%);
+}
+
+/* Player marker: one cell in size, positioned purely by transform so moves
+ * animate on the compositor. Board.tsx sets translate(col*100%, row*100%). */
+.board__player {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(100% / var(--cols));
+  height: calc(100% / var(--rows));
+  transition: transform var(--motion-duration, 150ms) ease;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.board__player::after {
+  content: '';
+  position: absolute;
+  inset: 22%;
+  border-radius: 50%;
+  background: var(--color-accent, #4a8f3c);
+  border: 2px solid var(--color-accent-contrast, #ffffff);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
+}
+
+/* Rejection shake, driven by the shared motion token: when the token is 0
+ * (prefers-reduced-motion), the animation has zero duration — no motion. */
+.board--shake {
+  animation: board-shake calc(var(--motion-duration, 150ms) * 2) linear;
+}
+
+@keyframes board-shake {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  25% {
+    translate: -4px 0;
+  }
+  50% {
+    translate: 4px 0;
+  }
+  75% {
+    translate: -2px 0;
+  }
+}
+
+/* Visually hidden (screen-reader only) live region. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
