@@ -51,6 +51,7 @@ import {
 } from './api';
 import {
   clearAttempt,
+  generateAnonId,
   generateAttemptId,
   isFirstVisit,
   loadAttempt,
@@ -275,13 +276,20 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     setElapsedMs(finalElapsedMs);
     flushMoves(true);
     setPhase('submitting');
-    const anonId = storedAnonId();
+    // Mint the anonymous id client-side BEFORE the first submit so a
+    // lost-response retry carries the SAME identity (no duplicate minting).
+    // A server-returned anonId still overwrites this one (see recorded()).
+    let anonId = storedAnonId();
+    if (!anonId) {
+      anonId = generateAnonId();
+      storeAnonId(anonId);
+    }
     const request: ScoreSubmitRequest = {
       date: props.date,
       attemptId,
       directions: [...moves],
       clientElapsedMs: finalElapsedMs,
-      ...(anonId ? { anonId } : {}),
+      anonId,
     };
     void trySubmit(request, RETRY_BASE_MS);
   }
@@ -292,8 +300,25 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     if (outcome.kind === 'recorded') {
       recorded(outcome.result);
     } else if (outcome.kind === 'rejected') {
-      // Terminal: honest not-recorded state; the day keeps no official result.
       clearAttempt(props.date);
+      if (outcome.error.code === 'already-played') {
+        // A stored result exists for this identity — show it truthfully as
+        // the recap instead of claiming the day has no official result.
+        const result = await fetchResult(props.date);
+        if (disposed) return;
+        if (result) {
+          setDisplayResult({
+            moves: result.moves,
+            optimalMoves: result.optimalMoves,
+            timeMs: result.timeMs,
+            late: result.late,
+            ...streakOf(result),
+          });
+          setPhase('recap');
+          return;
+        }
+      }
+      // Terminal: honest not-recorded state; the day keeps no official result.
       setPhase('rejected');
     } else {
       retryTimer = setTimeout(() => {

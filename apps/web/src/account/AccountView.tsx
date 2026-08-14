@@ -54,11 +54,15 @@ export const AccountView: Component = () => {
       void (async () => {
         try {
           await signInWithGoogle(credential);
-          await claimAnonHistory();
-          await refresh();
         } catch {
           setError('Sign-in failed. Please try again.');
+          return;
         }
+        // Post-sign-in housekeeping must not surface as a sign-in failure:
+        // a failed claim is silently retried on the next sign-in (by design),
+        // and refresh already falls back to signed-out on a transient error.
+        await claimAnonHistory().catch(() => {});
+        await refresh().catch(() => {});
       })();
     }).catch(() => setError('Could not load Google sign-in.'));
   }

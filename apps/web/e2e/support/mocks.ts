@@ -54,7 +54,7 @@ export async function installMocks(
         ? route.fulfill({ json: result })
         : route.fulfill({
             status: 404,
-            json: { code: 'result-not-found', message: 'no result', retryable: false },
+            json: { code: 'not-found', message: 'no result', retryable: false },
           });
     }
     if ((endpoint === '/attempt/start' || endpoint === '/attempt/moves') && method === 'POST') {

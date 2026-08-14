@@ -10,7 +10,9 @@ import { render, cleanup, fireEvent } from '@solidjs/testing-library';
 import type { Level } from '@mowkoban/game-core/engine';
 import type { ApiError, ResultResponse, ScoreSubmitResponse } from '@mowkoban/api-contract';
 import { AttemptFlow } from '../src/attempt/AttemptFlow';
+import { TodayView } from '../src/attempt/TodayView';
 import { dateForToday } from '../src/attempt/date';
+import { ANON_KEY } from '../src/attempt/storage';
 
 const DATE = '2026-08-14';
 const ATTEMPT_KEY = `mowkoban:attempt:${DATE}`;
@@ -56,7 +58,7 @@ function stubFetch() {
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       fetchCalls.push({ url, ...(init ? { init } : {}) });
-      if (url === `/puzzles/${DATE}.json`) return response(200, fixtureLevel());
+      if (url.startsWith('/puzzles/')) return response(200, fixtureLevel());
       if (url.includes('/result?date=')) {
         return resultResponse
           ? response(200, resultResponse)
@@ -316,6 +318,31 @@ describe('submission retry (R30)', () => {
     expect(localStorage.getItem(ATTEMPT_KEY)).toBeNull();
   });
 
+  it('a 409 already-played rejection fetches the stored result and shows the recap, not "no official result"', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    submitOutcomes = [
+      {
+        kind: 'error',
+        status: 409,
+        body: { code: 'already-played', message: 'a result is already recorded', retryable: false },
+      },
+    ];
+    const r = renderFlow();
+    await startAttempt(r);
+    // The server holds a stored result the recap must show after the 409.
+    resultResponse = { date: DATE, moves: 4, optimalMoves: 2, wasted: 2, timeMs: 90000, late: false };
+    solve();
+
+    const recap = await r.findByTestId('attempt-recap');
+    expect(recap.textContent).toContain('+2');
+    expect(recap.textContent).toContain('1:30');
+    // Truthful: a stored result exists, so no "no official result" claim.
+    expect(r.container.textContent).not.toMatch(/no official result/i);
+    expect(r.queryByTestId('attempt-rejected')).toBeNull();
+    expect(localStorage.getItem(ATTEMPT_KEY)).toBeNull();
+    expect(submitCalls()).toHaveLength(1);
+  });
+
   it('a non-retryable rejection enters Rejected: honest message, free play open, attempt cleared', async () => {
     localStorage.setItem(HOWTO_KEY, '1');
     submitOutcomes = [
@@ -374,6 +401,77 @@ describe('hidden par before the result', () => {
     fireEvent.keyDown(window, { key: 'ArrowRight' });
     expect(r.container.textContent).not.toMatch(/optimal/i);
     expect(r.container.textContent).not.toMatch(/\bpar\b/i);
+  });
+});
+
+describe('client-minted anonId (no duplicate identity on retry)', () => {
+  function submitBody(call: FetchCall): { anonId?: string } {
+    return JSON.parse(String(call.init?.body)) as { anonId?: string };
+  }
+
+  it('a first-ever submit sends a client-minted 32-hex anonId, stored before the request', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    expect(localStorage.getItem(ANON_KEY)).toBeNull();
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    await r.findByTestId('attempt-result');
+
+    expect(submitCalls()).toHaveLength(1);
+    const sent = submitBody(submitCalls()[0]!).anonId;
+    expect(sent).toMatch(/^[0-9a-f]{32}$/);
+    // The minted id was persisted, so any later submit reuses it.
+    expect(localStorage.getItem(ANON_KEY)).toBe(sent);
+  });
+
+  it('a retried submit after a lost response sends the SAME anonId', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    submitOutcomes = [{ kind: 'network' }, { kind: 'ok', body: okSubmit }];
+    const r = renderFlow();
+    await startAttempt(r);
+
+    vi.useFakeTimers();
+    solve();
+    await vi.advanceTimersByTimeAsync(60000);
+    vi.useRealTimers();
+    await r.findByTestId('attempt-result');
+
+    expect(submitCalls().length).toBeGreaterThanOrEqual(2);
+    const first = submitBody(submitCalls()[0]!).anonId;
+    const retried = submitBody(submitCalls()[1]!).anonId;
+    expect(first).toMatch(/^[0-9a-f]{32}$/);
+    expect(retried).toBe(first);
+  });
+
+  it('a server-returned anonId overwrites the client-minted one (server minting stays a fallback)', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    submitOutcomes = [{ kind: 'ok', body: { ...okSubmit, anonId: 'f'.repeat(32) } }];
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    await r.findByTestId('attempt-result');
+    expect(localStorage.getItem(ANON_KEY)).toBe('f'.repeat(32));
+  });
+});
+
+describe('TodayView date rollover (R1)', () => {
+  it('re-checks the date on visibilitychange and offers the new day after midnight', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 7, 14, 23, 30));
+
+    const r = render(() => <TodayView />);
+    await r.findByRole('button', { name: /start/i });
+    expect(r.container.textContent).toContain('2026-08-14');
+
+    // Overnight suspend: the clock crosses local midnight, then the tab wakes.
+    vi.setSystemTime(new Date(2026, 7, 15, 0, 5));
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    await vi.waitFor(() => expect(r.container.textContent).toContain('2026-08-15'));
+    expect(r.container.textContent).not.toContain('2026-08-14');
+    // The new day is unplayed: its Ready screen is offered.
+    await r.findByRole('button', { name: /start/i });
   });
 });
 

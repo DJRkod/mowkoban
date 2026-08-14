@@ -11,6 +11,7 @@ type FetchCall = { url: string; init?: RequestInit };
 let fetchCalls: FetchCall[];
 let meResponse: MeResponse;
 let claimFails = false;
+let meFails = false;
 
 function jsonResponse(body: unknown): Response {
   return {
@@ -26,7 +27,10 @@ function stubFetch() {
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
       fetchCalls.push({ url, ...(init ? { init } : {}) });
-      if (url.endsWith('/me')) return jsonResponse(meResponse);
+      if (url.endsWith('/me')) {
+        if (meFails) throw new TypeError('network down');
+        return jsonResponse(meResponse);
+      }
       if (url.endsWith('/auth/google')) {
         meResponse = { signedIn: true, user: { displayName: 'Mo Ward' } };
         return jsonResponse({ user: { displayName: 'Mo Ward' } });
@@ -59,6 +63,7 @@ const initialize = vi.fn();
 beforeEach(() => {
   stubFetch();
   claimFails = false;
+  meFails = false;
   localStorage.removeItem(ANON_ID_STORAGE_KEY);
   renderButton.mockClear();
   initialize.mockClear();
@@ -157,6 +162,26 @@ describe('AccountView claim-on-sign-in (U12)', () => {
       expect(fetchCalls.filter((c) => c.url.endsWith('/me')).length).toBeGreaterThan(1);
     });
     expect(localStorage.getItem(ANON_ID_STORAGE_KEY)).toBe('b'.repeat(32));
+  });
+
+  it('does NOT show "Sign-in failed" when sign-in succeeds but the /me refresh fails', async () => {
+    const { findByTestId } = render(() => <AccountView />);
+    await findByTestId('gis-button'); // initial mount /me succeeded
+    await vi.waitFor(() => expect(initialize).toHaveBeenCalled());
+    // Every /me from here on fails: the post-sign-in refresh hits a
+    // transient network failure while sign-in itself succeeds.
+    meFails = true;
+    const callback = initialize.mock.calls[0]![0].callback as (r: { credential: string }) => void;
+    callback({ credential: 'tok-abc' });
+    await vi.waitFor(() => {
+      expect(fetchCalls.some((c) => c.url.endsWith('/auth/google'))).toBe(true);
+    });
+    await vi.waitFor(() => {
+      // refresh attempted (a /me call beyond the initial mount one)
+      expect(fetchCalls.filter((c) => c.url.endsWith('/me')).length).toBeGreaterThan(1);
+    });
+    // No sign-in error: refresh falls back to signed-out instead.
+    expect(document.body.textContent).not.toMatch(/sign-in failed/i);
   });
 });
 

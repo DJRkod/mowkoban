@@ -100,3 +100,10 @@ export function generateAttemptId(): string {
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
+
+/** Client-minted 128-bit hex anonymous id: created before the FIRST submit so
+ * a lost-response retry reuses the same identity (server minting stays a
+ * fallback — a server-returned anonId overwrites this one). */
+export function generateAnonId(): string {
+  return generateAttemptId();
+}
