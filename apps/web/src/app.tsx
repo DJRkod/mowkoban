@@ -14,6 +14,7 @@ import { Dynamic } from 'solid-js/web';
 import { adsEnabled } from './config';
 import { useCurrentView, viewHref, ViewName } from './router';
 import { AccountView } from './account/AccountView';
+import { PrivacyView } from './legal/PrivacyView';
 import { ArchiveView } from './archive/ArchiveView';
 import { FriendsView } from './friends/FriendsView';
 import { TodayView } from './attempt/TodayView';
@@ -34,6 +35,7 @@ const DEFAULT_VIEWS: Record<ViewName, Component> = {
   archive: ArchiveView,
   friends: FriendsView,
   account: AccountView,
+  privacy: PrivacyView,
 };
 
 /** R23: renders nothing at all (zero height) unless ads are enabled. */
@@ -63,6 +65,9 @@ export const App: Component<{ views?: Partial<Record<ViewName, Component>> }> = 
         <Dynamic component={views[view()]} />
       </main>
       <AdSlot />
+      <footer class="shell__footer">
+        <a href={viewHref('privacy')}>Privacy</a>
+      </footer>
     </div>
   );
 };

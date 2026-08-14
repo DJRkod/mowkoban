@@ -8,4 +8,5 @@ cdk.out/
 *.log
 playwright-report/
 test-results/
+apps/web/e2e/.generated/
 .vite/

@@ -6,4 +6,8 @@ declare module 'node:fs' {
 declare module 'node:path' {
   export function resolve(...segments: string[]): string;
 }
-declare const process: { cwd(): string };
+declare const process: {
+  cwd(): string;
+  env: Record<string, string | undefined>;
+  exit(code?: number): never;
+};

@@ -188,3 +188,16 @@ body {
     min-height: 90px;
   }
 }
+
+/* --- footer (U18): the privacy-policy link lives here --------------------- */
+
+.shell__footer {
+  padding: var(--space);
+  text-align: center;
+  font-size: 0.8rem;
+}
+
+.shell__footer a {
+  color: inherit;
+  opacity: 0.7;
+}
