@@ -1,5 +1,6 @@
 import { App } from "aws-cdk-lib";
-import { Capture, Match, Template } from "aws-cdk-lib/assertions";
+/* eslint-disable @typescript-eslint/no-explicit-any -- CFN template JSON is untyped */
+import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildStacks } from "../lib/stacks";
 

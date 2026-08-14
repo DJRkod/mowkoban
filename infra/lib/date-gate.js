@@ -14,6 +14,7 @@ var HOUR_MS = 3600000;
 var EARLIEST_TZ_OFFSET_MS = 14 * HOUR_MS; // UTC+14 (Line Islands)
 var GRACE_MS = HOUR_MS; // 1-hour clock-skew grace
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- cloudfront-js entry point; the runtime calls handler() by name
 function handler(event) {
   var request = event.request;
   var match = /^\/puzzles\/(\d{4})-(\d{2})-(\d{2})\.json$/.exec(request.uri);
