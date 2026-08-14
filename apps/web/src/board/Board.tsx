@@ -1,0 +1,223 @@
+/* U8: the board itself — rendering, fences, player marker, unified input.
+ *
+ * The component is purely props-driven: all game state (BoardState) lives in
+ * the parent, and every input is routed through game-core so the client can
+ * never disagree with the server about legality:
+ *
+ *   input (tap / swipe / arrow / WASD)
+ *     -> Direction (src/board/input.ts, pure classification)
+ *     -> checkStep(level, state.player, direction)   [game-core]
+ *     -> legal   : props.onMove(direction)     — parent applies applyMove and
+ *                                                passes the new state back down
+ *     -> illegal : props.onRejected?.(reason)  — no movement; brief shake,
+ *                                                gated by --motion-duration
+ *
+ * Accessibility: role=grid/row/gridcell with per-tile aria-labels, and a
+ * visually-hidden polite live region rendered from `props.announcement` — the
+ * parent (U9) drives it with move results ("moved north", "blocked by fence",
+ * "lawn complete").
+ */
+import { createMemo, createSignal, For, onCleanup, onMount, type Component } from 'solid-js';
+import {
+  canonicalFence,
+  checkStep,
+  fenceSet,
+  type BoardState,
+  type Direction,
+  type IllegalReason,
+  type Level,
+  type TileState,
+} from '@mowkoban/game-core/engine';
+import { tileClass } from '../styles/tiles';
+import { directionBetween, directionFromKey, directionFromSwipe } from './input';
+import './board.css';
+
+export interface BoardProps {
+  /** The immutable level (geometry, rocks, fences). */
+  level: Level;
+  /** Current board state; owned by the parent, updated via game-core applyMove. */
+  state: BoardState;
+  /** Called with the direction of every legal input; the parent applies it. */
+  onMove: (direction: Direction) => void;
+  /** Called instead of onMove when the engine rejects the attempted step. */
+  onRejected?: ((reason: IllegalReason) => void) | undefined;
+  /** Text for the polite live region (move results, completion). */
+  announcement?: string | undefined;
+  /** When true, all inputs are ignored (e.g. before start / after finish). */
+  disabled?: boolean | undefined;
+}
+
+/** game-core TileState -> CSS tile state (src/styles/tiles.ts). */
+const TILE_CSS: Record<TileState, 'rock' | 'mowed' | 'grass' | 'tallgrass'> = {
+  Rock: 'rock',
+  Mowed: 'mowed',
+  Grass: 'grass',
+  TallGrass: 'tallgrass',
+};
+
+const TILE_LABEL: Record<TileState, string> = {
+  Rock: 'rock',
+  Mowed: 'mowed',
+  Grass: 'grass',
+  TallGrass: 'tall grass',
+};
+
+export const Board: Component<BoardProps> = (props) => {
+  const fences = createMemo(() => fenceSet(props.level));
+  const [shaking, setShaking] = createSignal(false);
+  let shakeTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const dispatch = (direction: Direction) => {
+    if (props.disabled) return;
+    const check = checkStep(props.level, props.state.player, direction, fences());
+    if (check.legal) {
+      props.onMove(direction);
+    } else {
+      props.onRejected?.(check.reason);
+      // Brief shake; the animation duration is the shared motion token, which
+      // prefers-reduced-motion zeroes, so the shake respects reduced motion.
+      clearTimeout(shakeTimer);
+      setShaking(false);
+      void document.body.offsetWidth; // reflow restarts the animation if already shaking
+      setShaking(true);
+      shakeTimer = setTimeout(() => setShaking(false), 350);
+    }
+  };
+
+  // Keyboard: one window-scoped listener while mounted, so arrows/WASD work
+  // without focusing the board; text inputs are left alone. Key repeats are
+  // allowed to move (holding an arrow walks), matching desktop expectations.
+  const onKeyDown = (event: KeyboardEvent) => {
+    const target = event.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+      return;
+    }
+    const direction = directionFromKey(event.key);
+    if (!direction) return;
+    event.preventDefault();
+    dispatch(direction);
+  };
+  onMount(() => window.addEventListener('keydown', onKeyDown));
+  onCleanup(() => {
+    window.removeEventListener('keydown', onKeyDown);
+    clearTimeout(shakeTimer);
+  });
+
+  // Pointer: one gesture at a time. pointerdown records the start position and
+  // the tile under the pointer; pointerup classifies the gesture as a swipe
+  // (past threshold, dominant axis) or a tap (dispatches towards the tapped
+  // adjacent tile). touch-action: none (board.css) keeps the browser from
+  // stealing the gesture for scrolling.
+  let gesture: { pointerId: number; x: number; y: number; cell: { row: number; col: number } | null } | null = null;
+
+  const cellFromEventTarget = (target: EventTarget | null) => {
+    const el = target instanceof Element ? target.closest<HTMLElement>('[data-row][data-col]') : null;
+    if (!el) return null;
+    return { row: Number(el.dataset.row), col: Number(el.dataset.col) };
+  };
+
+  const onPointerDown = (event: PointerEvent) => {
+    if (event.isPrimary === false) return;
+    gesture = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      cell: cellFromEventTarget(event.target),
+    };
+  };
+
+  const onPointerUp = (event: PointerEvent) => {
+    if (!gesture || event.pointerId !== gesture.pointerId) return;
+    const { x, y, cell } = gesture;
+    gesture = null;
+    const swipe = directionFromSwipe(event.clientX - x, event.clientY - y);
+    if (swipe) {
+      dispatch(swipe);
+      return;
+    }
+    if (!cell) return;
+    const tap = directionBetween(props.state.player, cell);
+    if (tap) dispatch(tap);
+  };
+
+  const onPointerCancel = () => {
+    gesture = null;
+  };
+
+  const cellLabel = (row: number, col: number): string => {
+    const tile = props.state.grid[row]![col]!;
+    const player = props.state.player.row === row && props.state.player.col === col;
+    return `Row ${row + 1}, column ${col + 1}: ${TILE_LABEL[tile]}${player ? ', player here' : ''}`;
+  };
+
+  return (
+    <div
+      class="board-frame"
+      style={{ '--rows': props.level.size.rows, '--cols': props.level.size.cols }}
+    >
+      <div
+        role="grid"
+        aria-label={`Lawn, ${props.level.size.rows} by ${props.level.size.cols}`}
+        tabindex="0"
+        class="board"
+        classList={{ 'board--shake': shaking(), 'board--disabled': props.disabled }}
+        onPointerDown={onPointerDown}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+      >
+        <For each={props.state.grid}>
+          {(gridRow, row) => (
+            <div role="row" class="board__row">
+              <For each={gridRow}>
+                {(tile, col) => (
+                  <div
+                    role="gridcell"
+                    class="board__cell"
+                    data-row={row()}
+                    data-col={col()}
+                    aria-label={cellLabel(row(), col())}
+                  >
+                    <div class={tileClass(TILE_CSS[tile])} />
+                  </div>
+                )}
+              </For>
+            </div>
+          )}
+        </For>
+        {/* Fences: absolutely positioned onto the shared edge between the two
+            cells of each pair. Canonical order makes [a, b] top/left-first, so
+            same-col pairs get a horizontal bar under a, same-row pairs a
+            vertical bar right of a. Decorative: state is in the aria labels. */}
+        <For each={props.level.fences}>
+          {(fence) => {
+            const [a, b] = canonicalFence(fence);
+            const horizontal = a.col === b.col; // vertical neighbours share a horizontal edge
+            return (
+              <div
+                class={`board__fence board__fence--${horizontal ? 'h' : 'v'}`}
+                aria-hidden="true"
+                style={{
+                  top: `${((horizontal ? b.row : a.row) / props.level.size.rows) * 100}%`,
+                  left: `${((horizontal ? a.col : b.col) / props.level.size.cols) * 100}%`,
+                }}
+              />
+            );
+          }}
+        </For>
+        {/* Player marker: compositor-only transform positioning so movement
+            animates cheaply; --motion-duration gates it for reduced motion.
+            Decorative — the player position is announced on its gridcell. */}
+        <div
+          class="board__player"
+          aria-hidden="true"
+          style={{
+            transform: `translate(${props.state.player.col * 100}%, ${props.state.player.row * 100}%)`,
+          }}
+        />
+      </div>
+      <div class="board__live visually-hidden" aria-live="polite">
+        {props.announcement ?? ''}
+      </div>
+    </div>
+  );
+};
