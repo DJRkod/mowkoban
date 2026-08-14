@@ -214,6 +214,14 @@ describe('POST /score/submit — happy path', () => {
     expect(rows[0]).not.toHaveProperty('expiresAt');
   });
 
+  it('carries the derived streak in the submit response (U13 share-card wiring)', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(res.status).toBe(200);
+    expect(res.body.streak).toBe(1); // first official result -> streak of 1
+  });
+
   it('increments the per-date aggregate item in the counters table', async () => {
     const h = makeHarness();
     const cookie = await signIn(h);

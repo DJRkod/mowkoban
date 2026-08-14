@@ -62,6 +62,8 @@ export interface ScoreSubmitResponse {
   late: boolean;
   /** Present only when the server minted a fresh anonymous identity. */
   anonId?: string;
+  /** Current streak derived after recording (U13); the share card shows it. */
+  streak?: number;
 }
 
 /** One row of GET /results — a played date for the U14 archive list.
@@ -87,4 +89,6 @@ export interface ResultResponse {
   wasted: number;
   timeMs: number;
   late: boolean;
+  /** Current streak (U13) so the recap screen shows it without extra calls. */
+  streak?: number;
 }

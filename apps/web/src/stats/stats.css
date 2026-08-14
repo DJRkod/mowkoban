@@ -1,0 +1,64 @@
+/* U13 stats page: aggregate grid + CSS-only horizontal distribution bars. */
+.stats {
+  max-width: 28rem;
+  margin: 0 auto;
+}
+
+.stats__grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.stats__grid dt {
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
+
+.stats__grid dd {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.stats__dist {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0;
+}
+
+.stats__dist li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.25rem 0;
+}
+
+.stats__label {
+  width: 2.5rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats__track {
+  flex: 1;
+  display: block;
+}
+
+.stats__bar {
+  display: block;
+  height: 1rem;
+  min-width: 2px;
+  border-radius: 2px;
+  background: #3a7d2c; /* lawn green */
+}
+
+.stats__count {
+  width: 2rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats__empty {
+  margin: 1.5rem 0;
+}
