@@ -12,7 +12,7 @@ export interface StoredAttempt {
 }
 
 const HOWTO_KEY = 'mowkoban:howto-seen';
-const ANON_KEY = 'mowkoban:anon-id';
+export const ANON_KEY = 'mowkoban:anon-id';
 
 export function attemptKey(date: string): string {
   return `mowkoban:attempt:${date}`;
@@ -81,6 +81,14 @@ export function storedAnonId(): string | null {
 export function storeAnonId(anonId: string): void {
   try {
     localStorage.setItem(ANON_KEY, anonId);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function clearAnonId(): void {
+  try {
+    localStorage.removeItem(ANON_KEY);
   } catch {
     /* ignore */
   }

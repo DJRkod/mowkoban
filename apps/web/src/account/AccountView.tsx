@@ -17,11 +17,12 @@ type MeState =
   | { status: 'signed-in'; user: SessionUser };
 
 /**
- * Where the client keeps the server-minted anonymous identity (returned once
- * by POST /score/submit). It is a one-time claim credential (U12/KTD10), not
- * history — cleared as soon as a claim succeeds.
+ * The server-minted anonymous identity (returned once by POST /score/submit)
+ * lives in the attempt storage module — one source of truth for the key. It is
+ * a one-time claim credential (U12/KTD10), cleared as soon as a claim succeeds.
  */
-export const ANON_ID_STORAGE_KEY = 'mowkoban.anonId';
+import { storedAnonId, clearAnonId, ANON_KEY as ANON_ID_STORAGE_KEY } from '../attempt/storage';
+export { ANON_ID_STORAGE_KEY };
 
 async function post<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${apiPrefix}${path}`, {
@@ -41,16 +42,11 @@ async function post<T>(path: string, body?: unknown): Promise<T> {
  * fails because of the claim.
  */
 async function claimAnonHistory(): Promise<void> {
-  let anonId: string | null;
-  try {
-    anonId = localStorage.getItem(ANON_ID_STORAGE_KEY);
-  } catch {
-    return; // storage unavailable: nothing to claim
-  }
+  const anonId = storedAnonId();
   if (!anonId) return;
   try {
     await post('/claim', { anonId });
-    localStorage.removeItem(ANON_ID_STORAGE_KEY);
+    clearAnonId();
   } catch {
     /* claim retried on a later sign-in */
   }
