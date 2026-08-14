@@ -13,5 +13,6 @@ export const API_PREFIX = '/api/v1';
 export * from './auth';
 export * from './claim';
 export * from './counters';
+export * from './friends';
 export * from './score';
 export * from './stats';
