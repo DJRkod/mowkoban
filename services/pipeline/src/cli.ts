@@ -1,2 +1,183 @@
-// Bank pipeline CLI (U5 implements commands).
-export {};
+/**
+ * Bank pipeline CLI (U5). Plain process.argv subcommands:
+ *
+ *   tsx src/cli.ts generate       [--count N] [--seed N] [--dry-run]
+ *   tsx src/cli.ts assign-calendar [--years X] [--start YYYY-MM-DD] [--dry-run]
+ *   tsx src/cli.ts publish        [--start YYYY-MM-DD] [--dry-run]
+ *   tsx src/cli.ts verify         [--start YYYY-MM-DD] [--dry-run]
+ *   tsx src/cli.ts depth-report   [--min-days N] [--dry-run]
+ *   tsx src/cli.ts all            (generate -> assign -> publish -> verify -> depth)
+ *
+ * With flags but no subcommand (the Verification Contract gate:
+ * `pnpm --filter @mowkoban/pipeline run generate -- --dry-run --count 60
+ * --years 0.1`), --dry-run implies `all`: the full pipeline against
+ * shared in-memory fakes, printing what would happen. `--dry-run` swaps
+ * the injected AWS clients for the in-memory fakes; command logic is
+ * identical either way (clients are always injected, never constructed
+ * inside logic). Flags: --table and --bucket override the real targets.
+ */
+import { runAssignCalendar } from './assign.js';
+import { runDepthReport } from './depth.js';
+import type { PipelineDeps } from './deps.js';
+import { runGenerate } from './generate.js';
+import { realDeps } from './handler.js';
+import { isoDateUTC } from './layout.js';
+import { runPublish, runVerify } from './publish.js';
+
+interface Flags {
+  dryRun: boolean;
+  count: number;
+  seed: number;
+  years: number;
+  start: string;
+  minDays: number;
+  table: string | undefined;
+  bucket: string | undefined;
+}
+
+function parseArgs(argv: string[]): { command: string | undefined; flags: Flags } {
+  let command: string | undefined;
+  const flags: Flags = {
+    dryRun: false,
+    count: 1200,
+    seed: 20260814,
+    years: 3,
+    start: isoDateUTC(new Date()),
+    minDays: 180,
+    table: undefined,
+    bucket: undefined,
+  };
+  const args = [...argv];
+  while (args.length > 0) {
+    const arg = args.shift()!;
+    const next = (): string => {
+      const value = args.shift();
+      if (value === undefined) throw new Error(`${arg} needs a value`);
+      return value;
+    };
+    if (arg === '--') continue; // pnpm forwards the separator itself
+    if (arg === '--dry-run') flags.dryRun = true;
+    else if (arg === '--count') flags.count = Number(next());
+    else if (arg === '--seed') flags.seed = Number(next());
+    else if (arg === '--years') flags.years = Number(next());
+    else if (arg === '--start') flags.start = next();
+    else if (arg === '--min-days') flags.minDays = Number(next());
+    else if (arg === '--table') flags.table = next();
+    else if (arg === '--bucket') flags.bucket = next();
+    else if (!arg.startsWith('-') && command === undefined) command = arg;
+    else throw new Error(`Unknown argument: ${arg}`);
+  }
+  return { command, flags };
+}
+
+async function makeDeps(flags: Flags): Promise<PipelineDeps> {
+  if (flags.dryRun) {
+    // In-memory fakes of the narrow client surfaces (same modules the
+    // test suite injects); nothing leaves the process.
+    const [{ FakeBankTable }, { FakePuzzleBucket }] = await Promise.all([
+      import('../test/fakes/dynamo.js'),
+      import('../test/fakes/s3.js'),
+    ]);
+    return {
+      bank: new FakeBankTable(),
+      tableName: flags.table ?? 'dry-run-bank',
+      s3: new FakePuzzleBucket(),
+      bucketName: flags.bucket ?? 'dry-run-puzzles',
+      log: (line) => console.log(line),
+    };
+  }
+  const deps = realDeps();
+  if (flags.table !== undefined) deps.tableName = flags.table;
+  if (flags.bucket !== undefined) deps.bucketName = flags.bucket;
+  return deps;
+}
+
+const USAGE =
+  'usage: cli.ts <generate|assign-calendar|publish|verify|depth-report|all> [flags]\n' +
+  'flags: --dry-run --count N --seed N --years X --start YYYY-MM-DD --min-days N --table T --bucket B';
+
+async function main(): Promise<number> {
+  const { command: parsed, flags } = parseArgs(process.argv.slice(2));
+  // Flags-only invocation: --dry-run implies the full pipeline.
+  const command = parsed ?? (flags.dryRun ? 'all' : undefined);
+  if (command === undefined) {
+    console.error(USAGE);
+    return 1;
+  }
+  const deps = await makeDeps(flags);
+  const days = Math.max(1, Math.round(flags.years * 365.25));
+  if (flags.dryRun) {
+    console.log(
+      `[dry-run] table=${deps.tableName} bucket=${deps.bucketName} start=${flags.start} ` +
+        `count=${flags.count} days=${days}`,
+    );
+  }
+
+  let failed = false;
+  const doGenerate = async () => {
+    const report = await runGenerate(deps, { count: flags.count, baseSeed: flags.seed });
+    for (const rejection of report.rejected) {
+      console.log(`  rejected seed=${rejection.seed}: ${rejection.issues.join('; ')}`);
+    }
+  };
+  const doAssign = async () => {
+    const report = await runAssignCalendar(deps, { startDate: flags.start, days });
+    if (report.shortages.length > 0) failed = true;
+  };
+  const doPublish = async () => {
+    await runPublish(deps, { today: flags.start });
+  };
+  const doVerify = async () => {
+    const report = await runVerify(deps, { today: flags.start });
+    if (report.gaps.length > 0) failed = true;
+  };
+  const doDepth = async () => {
+    const report = await runDepthReport(deps, { today: flags.start, thresholdDays: flags.minDays });
+    if (!report.ok) failed = true;
+  };
+
+  switch (command) {
+    case 'generate':
+      await doGenerate();
+      break;
+    case 'assign-calendar':
+      await doAssign();
+      break;
+    case 'publish':
+      await doPublish();
+      await doVerify();
+      break;
+    case 'verify':
+      await doVerify();
+      break;
+    case 'depth-report':
+      await doDepth();
+      break;
+    case 'all': {
+      await doGenerate();
+      await doAssign();
+      await doPublish();
+      await doVerify();
+      // In an `all` run the calendar is only `days` deep by design; report
+      // depth against the smaller of the flag and what was just assigned.
+      const threshold = Math.min(flags.minDays, days);
+      const report = await runDepthReport(deps, { today: flags.start, thresholdDays: threshold });
+      if (!report.ok) failed = true;
+      break;
+    }
+    default:
+      console.error(`Unknown command: ${command}\n${USAGE}`);
+      return 1;
+  }
+  return failed ? 1 : 0;
+}
+
+main().then(
+  (code) => {
+    process.exitCode = code;
+  },
+  (err) => {
+    console.error(err);
+    process.exitCode = 1;
+  },
+);
