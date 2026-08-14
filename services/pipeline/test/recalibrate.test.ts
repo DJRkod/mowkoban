@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { weekdayOfDate } from '@mowkoban/game-core/difficulty';
 
 import { runGenerate } from '../src/generate.js';
@@ -318,6 +319,121 @@ describe('recalibrate', () => {
     expect(audits).toHaveLength(1);
     expect(audits[0]!['date']).toBe(`recal#${RUN_AT.toISOString()}`);
     expect(audits[0]!['dryRun']).toBe(false);
+  });
+
+  it('edge: a fence inside one cycle cancels that whole cycle; other cycles still apply', async () => {
+    const { deps, bank, counters, logs } = await setup();
+    seedTallGrassAggregates(bank, counters);
+
+    // Predict the permutation with a dry run (writes only the audit).
+    const preview = await runRecalibrate(deps, { today: TODAY, dryRun: true });
+    expect(preview.swaps.length).toBeGreaterThan(0);
+
+    // Rebuild the permutation's cycles over dates from the swap records.
+    const swapByDate = new Map(preview.swaps.map((s) => [s.date, s]));
+    const newSigToDate = new Map(preview.swaps.map((s) => [s.newSignature, s.date]));
+    const cycles: string[][] = [];
+    const seen = new Set<string>();
+    for (const s of preview.swaps) {
+      if (seen.has(s.date)) continue;
+      const cycle: string[] = [];
+      let d = s.date;
+      while (!seen.has(d)) {
+        seen.add(d);
+        cycle.push(d);
+        // The puzzle leaving `d` lands on the date whose newSignature is it.
+        d = newSigToDate.get(swapByDate.get(d)!.oldSignature)!;
+      }
+      cycles.push(cycle);
+    }
+    expect(cycles.length).toBeGreaterThanOrEqual(2);
+
+    const targetCycle = cycles[0]!;
+    const target = targetCycle[0]!;
+    const sigBefore = new Map(targetCycle.map((d) => [d, dayItem(bank, d).signature]));
+
+    // Race a publish onto `target` right before the transaction touching it.
+    let stamped = false;
+    const racingBank = {
+      send: async (command: unknown): Promise<unknown> => {
+        if (!stamped && command instanceof TransactWriteCommand) {
+          const touchesTarget = (command.input.TransactItems ?? []).some(
+            (a) => (a.Put?.Item as Record<string, unknown> | undefined)?.['date'] === target,
+          );
+          if (touchesTarget) {
+            stamped = true;
+            bank.items.get(target)!['publishedAt'] = '2026-10-19T05:59:59.000Z';
+          }
+        }
+        return bank.send(command);
+      },
+    };
+
+    const report = await runRecalibrate({ ...deps, bank: racingBank }, { today: TODAY });
+    expect(stamped).toBe(true);
+    expect(logs.some((l) => l.startsWith('FENCE: cycle'))).toBe(true);
+
+    // The whole fenced cycle is untouched: every one of its dates still
+    // carries its old puzzle, and none of them appears in the applied swaps.
+    for (const d of targetCycle) {
+      expect(dayItem(bank, d).signature).toBe(sigBefore.get(d));
+      expect(report.swaps.some((s) => s.date === d)).toBe(false);
+    }
+    // Every other cycle applied in full.
+    expect(report.audit.swapsApplied).toBe(preview.audit.swapsApplied - targetCycle.length);
+    for (const cycle of cycles.slice(1)) {
+      for (const d of cycle) {
+        expect(dayItem(bank, d).signature).toBe(swapByDate.get(d)!.newSignature);
+      }
+    }
+    // The bijection holds: per bucket, the same multiset of puzzles, each
+    // signature on exactly one date.
+    const allSigs: string[] = [];
+    for (const dates of futureUnpublishedByBucket(bank).values()) {
+      for (const d of dates) allSigs.push(dayItem(bank, d).signature);
+    }
+    expect(new Set(allSigs).size).toBe(allSigs.length);
+  });
+
+  it('edge: a crash between cycle transactions preserves the puzzle<->date bijection', async () => {
+    const { deps, bank, counters } = await setup();
+    seedTallGrassAggregates(bank, counters);
+
+    const before = futureUnpublishedByBucket(bank);
+    const sigsBefore = new Map(
+      [...before.entries()].map(([bucket, dates]) => [
+        bucket,
+        dates.map((d) => dayItem(bank, d).signature).sort(),
+      ]),
+    );
+
+    // Let exactly one recalibration cycle transaction apply, then crash.
+    const base = bank.transactCount;
+    bank.failBeforeTransact = base + 1;
+    await expect(runRecalibrate(deps, { today: TODAY })).rejects.toThrow(
+      'Injected crash before transaction',
+    );
+    expect(bank.transactCount).toBe(base + 1);
+    bank.failBeforeTransact = -1;
+
+    // Every signature appears on exactly one date; each bucket still holds
+    // exactly its original multiset of puzzles.
+    const allSigs: string[] = [];
+    for (const [bucket, dates] of futureUnpublishedByBucket(bank)) {
+      const sigs = dates.map((d) => dayItem(bank, d).signature);
+      allSigs.push(...sigs);
+      expect([...sigs].sort()).toEqual(sigsBefore.get(bucket));
+    }
+    expect(new Set(allSigs).size).toBe(allSigs.length);
+    // Pool bookkeeping stayed transactionally coherent: every future
+    // unpublished day's puzzle points back at that exact date.
+    for (const dates of futureUnpublishedByBucket(bank).values()) {
+      for (const d of dates) {
+        const day = dayItem(bank, d);
+        const pool = bank.get(`pool#${day.bucket}#${day.signature}`)!;
+        expect(pool['scheduled']).toBe(d);
+      }
+    }
   });
 
   it('dry-run reports the would-be swaps without writing anything but the audit', async () => {
