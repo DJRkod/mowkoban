@@ -1,0 +1,41 @@
+/* API runtime configuration, injected into every route handler. */
+
+export interface ApiConfig {
+  /** OAuth client ID the GIS credential's audience must match (KTD5). */
+  googleClientId: string;
+  /** Exact site origin every state-changing request's Origin must equal. */
+  siteOrigin: string;
+  /**
+   * When set, every request must carry a matching `x-origin-verify` header
+   * (CloudFront-to-Lambda shared secret); requests without it are rejected.
+   */
+  originVerifySecret?: string;
+  tables: {
+    users: string;
+    sessions: string;
+    results: string;
+    attempts: string;
+    friends: string;
+  };
+}
+
+export function loadConfigFromEnv(env: Record<string, string | undefined> = process.env): ApiConfig {
+  const required = (name: string): string => {
+    const v = env[name];
+    if (!v) throw new Error(`missing required env var ${name}`);
+    return v;
+  };
+  const secret = env['ORIGIN_VERIFY_SECRET'];
+  return {
+    googleClientId: required('GOOGLE_CLIENT_ID'),
+    siteOrigin: required('SITE_ORIGIN'),
+    ...(secret ? { originVerifySecret: secret } : {}),
+    tables: {
+      users: env['TABLE_USERS'] ?? 'mowkoban-users',
+      sessions: env['TABLE_SESSIONS'] ?? 'mowkoban-sessions',
+      results: env['TABLE_RESULTS'] ?? 'mowkoban-results',
+      attempts: env['TABLE_ATTEMPTS'] ?? 'mowkoban-attempts',
+      friends: env['TABLE_FRIENDS'] ?? 'mowkoban-friends',
+    },
+  };
+}
