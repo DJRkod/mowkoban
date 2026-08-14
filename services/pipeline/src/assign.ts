@@ -1,0 +1,133 @@
+/**
+ * `assign-calendar`: give every future date a puzzle from its weekday's
+ * pool. Each assignment is ONE TransactWriteItems carrying two
+ * condition-checked writes:
+ *
+ *   1. Put the day item        — condition `attribute_not_exists(date)`
+ *   2. Update the pool item    — SET scheduled = :date,
+ *                                condition `attribute_not_exists(scheduled)`
+ *
+ * so an existing date is never overwritten and a puzzle can never land on
+ * two dates; reruns and crash-recovery are idempotent by construction
+ * (the plan's single DynamoDB transaction — see the U5 risk entry).
+ */
+import { TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { weekdayOfDate } from '@mowkoban/game-core/difficulty';
+
+import { getDayItem, getPoolIndex, getPoolItem, isConditionFailure } from './bankIo.js';
+import { send, type PipelineDeps } from './deps.js';
+import { addDaysISO, poolKey, type DayItem } from './layout.js';
+
+export interface AssignOpts {
+  /** First date to assign (YYYY-MM-DD, UTC calendar). */
+  startDate: string;
+  /** Number of consecutive dates to cover. */
+  days: number;
+}
+
+export interface AssignReport {
+  assigned: number;
+  skippedExisting: number;
+  /** Dates that could not be filled (their weekday pool is exhausted). */
+  shortages: string[];
+}
+
+export async function runAssignCalendar(
+  deps: PipelineDeps,
+  opts: AssignOpts,
+): Promise<AssignReport> {
+  const index = await getPoolIndex(deps);
+  const report: AssignReport = { assigned: 0, skippedExisting: 0, shortages: [] };
+  const assignedAt = new Date().toISOString();
+  // Signatures consumed in this run (saves a re-read per candidate).
+  const consumed = new Set<string>();
+
+  for (let i = 0; i < opts.days; i++) {
+    const date = addDaysISO(opts.startDate, i);
+    const weekday = weekdayOfDate(date);
+
+    if ((await getDayItem(deps, date)) !== undefined) {
+      report.skippedExisting++;
+      continue;
+    }
+
+    // Deterministic candidate order: the pool index's insertion order.
+    const candidates = index.buckets[String(weekday)] ?? [];
+    let filled = false;
+    for (const signature of candidates) {
+      if (consumed.has(signature)) continue;
+      const key = poolKey(weekday, signature);
+      const pool = await getPoolItem(deps, key);
+      if (pool === undefined || pool.scheduled !== undefined) continue;
+
+      const dayItem: DayItem = {
+        date,
+        kind: 'day',
+        signature: pool.signature,
+        bucket: pool.bucket,
+        seed: pool.seed,
+        level: pool.level,
+        solution: pool.solution,
+        moves: pool.moves,
+        optimalMoves: pool.optimalMoves,
+        metrics: pool.metrics,
+        score: pool.score,
+        weightsVersion: pool.weightsVersion,
+        assignedAt,
+      };
+      try {
+        await send(
+          deps.bank,
+          new TransactWriteCommand({
+            TransactItems: [
+              {
+                Put: {
+                  TableName: deps.tableName,
+                  Item: dayItem as unknown as Record<string, unknown>,
+                  ConditionExpression: 'attribute_not_exists(#pk)',
+                  ExpressionAttributeNames: { '#pk': 'date' },
+                },
+              },
+              {
+                Update: {
+                  TableName: deps.tableName,
+                  Key: { date: key },
+                  UpdateExpression: 'SET #s = :d',
+                  ConditionExpression: 'attribute_not_exists(#s)',
+                  ExpressionAttributeNames: { '#s': 'scheduled' },
+                  ExpressionAttributeValues: { ':d': date },
+                },
+              },
+            ],
+          }),
+        );
+      } catch (err) {
+        if (isConditionFailure(err)) {
+          // Raced: either the date filled or this puzzle got taken.
+          // Re-check the date; if still open, try the next candidate.
+          if ((await getDayItem(deps, date)) !== undefined) {
+            report.skippedExisting++;
+            filled = true;
+          }
+          if (filled) break;
+          continue;
+        }
+        throw err;
+      }
+      consumed.add(signature);
+      report.assigned++;
+      filled = true;
+      break;
+    }
+    if (!filled) {
+      report.shortages.push(date);
+      deps.log(`SHORTAGE: no unscheduled puzzle left in bucket ${weekday} for ${date}`);
+    }
+  }
+
+  deps.log(
+    `assign-calendar: assigned=${report.assigned} skippedExisting=${report.skippedExisting} ` +
+      `shortages=${report.shortages.length}`,
+  );
+  return report;
+}
