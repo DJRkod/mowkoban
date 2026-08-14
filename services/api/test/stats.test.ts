@@ -238,6 +238,35 @@ describe('streak derivation', () => {
     expect(queries[0]!.returned).toBeLessThanOrEqual(STREAK_PAGE_SIZE); // ~streak-length examined, not 303
   });
 
+  it('skips the claim marker row (date "meta" sorts after every YYYY-MM-DD)', async () => {
+    const h = makeHarness();
+    const nowSec = Math.floor(NOW / 1000);
+    // Mid-claim state: the marker is written FIRST, before rows transfer, so a
+    // client still reading via the anonId sees marker + result rows together.
+    h.ddb.seed('results', {
+      identityId: ANON,
+      date: 'meta',
+      claimedBy: 'sub-1',
+      claimedAt: nowSec,
+      expiresAt: nowSec + 90 * 24 * 60 * 60,
+    });
+    seedResult(h.ddb, ANON, '2026-08-13');
+    seedResult(h.ddb, ANON, '2026-08-14');
+    // Descending, the marker is the FIRST row: it must not anchor the streak
+    // (its missing `late` reads official) nor reach previousDate('meta').
+    expect(await deriveStreak(h.ddb, 'results', ANON, NOW)).toBe(2);
+    // Marker-only partition: streak 0, no throw.
+    const lone = 'b'.repeat(32);
+    h.ddb.seed('results', {
+      identityId: lone,
+      date: 'meta',
+      claimedBy: 'sub-1',
+      claimedAt: nowSec,
+      expiresAt: nowSec + 60,
+    });
+    expect(await deriveStreak(h.ddb, 'results', lone, NOW)).toBe(0);
+  });
+
   it('mid-claim state: transferred rows without TTL derive the same streak as a clean fixture', async () => {
     const h = makeHarness();
     const dates = ['2026-08-11', '2026-08-12', '2026-08-13', '2026-08-14'];
@@ -330,6 +359,34 @@ describe('GET /stats', () => {
       distribution: [0, 0, 0, 0, 0, 0],
       streak: 0,
     });
+  });
+
+  it('excludes the claim marker row from streak, counts, and buckets (no 500)', async () => {
+    const h = makeHarness();
+    const nowSec = Math.floor(NOW / 1000);
+    h.ddb.seed('results', {
+      identityId: ANON,
+      date: 'meta',
+      claimedBy: 'sub-1',
+      claimedAt: nowSec,
+      expiresAt: nowSec + 90 * 24 * 60 * 60,
+    });
+    seedResult(h.ddb, ANON, '2026-08-13', { moves: 10, optimalMoves: 10 });
+    seedResult(h.ddb, ANON, '2026-08-14', { moves: 11, optimalMoves: 10 });
+
+    const stats = await call(h.app, 'GET', '/stats', { headers: { 'x-anon-id': ANON } });
+    expect(stats.status).toBe(200);
+    expect(stats.body).toEqual({
+      gamesPlayed: 2,
+      averageOverOptimal: 0.5,
+      best: 0,
+      distribution: [1, 1, 0, 0, 0, 0],
+      streak: 2,
+    });
+
+    const streak = await call(h.app, 'GET', '/streak', { headers: { 'x-anon-id': ANON } });
+    expect(streak.status).toBe(200);
+    expect(streak.body).toEqual({ streak: 2 });
   });
 
   it('returns the zero-games shape when no identity is presented at all', async () => {
