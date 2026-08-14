@@ -3,12 +3,13 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@solidjs/testing-library';
 import type { MeResponse } from '@mowkoban/api-contract';
-import { AccountView } from '../src/account/AccountView';
+import { AccountView, ANON_ID_STORAGE_KEY } from '../src/account/AccountView';
 
 type FetchCall = { url: string; init?: RequestInit };
 
 let fetchCalls: FetchCall[];
 let meResponse: MeResponse;
+let claimFails = false;
 
 function jsonResponse(body: unknown): Response {
   return {
@@ -38,6 +39,10 @@ function stubFetch() {
         meResponse = { signedIn: true, user: { displayName: body.displayName } };
         return jsonResponse({ user: { displayName: body.displayName } });
       }
+      if (url.endsWith('/claim')) {
+        if (claimFails) return { ok: false, status: 500, json: async () => ({}) } as Response;
+        return jsonResponse({ claimed: 1 });
+      }
       if (url.endsWith('/account/delete')) {
         meResponse = { signedIn: false };
         return jsonResponse({ deleted: true });
@@ -52,6 +57,8 @@ const initialize = vi.fn();
 
 beforeEach(() => {
   stubFetch();
+  claimFails = false;
+  localStorage.removeItem(ANON_ID_STORAGE_KEY);
   renderButton.mockClear();
   initialize.mockClear();
   (window as unknown as Record<string, unknown>).google = {
@@ -97,6 +104,58 @@ describe('AccountView signed out', () => {
     const call = fetchCalls.find((c) => c.url.endsWith('/auth/google'))!;
     expect(call.init?.method).toBe('POST');
     expect(JSON.parse(String(call.init?.body))).toEqual({ credential: 'tok-abc' });
+  });
+});
+
+describe('AccountView claim-on-sign-in (U12)', () => {
+  beforeEach(() => {
+    meResponse = { signedIn: false };
+  });
+
+  async function completeSignIn() {
+    const { findByTestId } = render(() => <AccountView />);
+    await findByTestId('gis-button');
+    await vi.waitFor(() => expect(initialize).toHaveBeenCalled());
+    const callback = initialize.mock.calls[0]![0].callback as (r: { credential: string }) => void;
+    callback({ credential: 'tok-abc' });
+  }
+
+  it('POSTs the stored anonId to /claim after sign-in and clears it on success', async () => {
+    localStorage.setItem(ANON_ID_STORAGE_KEY, 'a'.repeat(32));
+    await completeSignIn();
+    await vi.waitFor(() => {
+      expect(fetchCalls.some((c) => c.url.endsWith('/claim'))).toBe(true);
+    });
+    const call = fetchCalls.find((c) => c.url.endsWith('/claim'))!;
+    expect(call.init?.method).toBe('POST');
+    expect(JSON.parse(String(call.init?.body))).toEqual({ anonId: 'a'.repeat(32) });
+    await vi.waitFor(() => expect(localStorage.getItem(ANON_ID_STORAGE_KEY)).toBeNull());
+  });
+
+  it('does not call /claim when no anonId is stored', async () => {
+    await completeSignIn();
+    await vi.waitFor(() => {
+      expect(fetchCalls.some((c) => c.url.endsWith('/auth/google'))).toBe(true);
+    });
+    await vi.waitFor(() => {
+      // sign-in settled (the /me refresh ran) without any claim call
+      expect(fetchCalls.filter((c) => c.url.endsWith('/me')).length).toBeGreaterThan(1);
+    });
+    expect(fetchCalls.some((c) => c.url.endsWith('/claim'))).toBe(false);
+  });
+
+  it('keeps the stored anonId when the claim fails, so a later sign-in retries', async () => {
+    claimFails = true;
+    localStorage.setItem(ANON_ID_STORAGE_KEY, 'b'.repeat(32));
+    await completeSignIn();
+    await vi.waitFor(() => {
+      expect(fetchCalls.some((c) => c.url.endsWith('/claim'))).toBe(true);
+    });
+    // Sign-in still completes and the credential survives for a retry.
+    await vi.waitFor(() => {
+      expect(fetchCalls.filter((c) => c.url.endsWith('/me')).length).toBeGreaterThan(1);
+    });
+    expect(localStorage.getItem(ANON_ID_STORAGE_KEY)).toBe('b'.repeat(32));
   });
 });
 

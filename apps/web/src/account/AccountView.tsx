@@ -16,6 +16,13 @@ type MeState =
   | { status: 'signed-out' }
   | { status: 'signed-in'; user: SessionUser };
 
+/**
+ * Where the client keeps the server-minted anonymous identity (returned once
+ * by POST /score/submit). It is a one-time claim credential (U12/KTD10), not
+ * history — cleared as soon as a claim succeeds.
+ */
+export const ANON_ID_STORAGE_KEY = 'mowkoban.anonId';
+
 async function post<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${apiPrefix}${path}`, {
     method: 'POST',
@@ -25,6 +32,28 @@ async function post<T>(path: string, body?: unknown): Promise<T> {
   });
   if (!res.ok) throw new Error(`request failed: ${res.status}`);
   return (await res.json()) as T;
+}
+
+/**
+ * U12 claim-on-sign-in: hand the stored anonId to the server so the visitor's
+ * verified history follows them into the account, then forget the credential.
+ * Failures keep the key so the next sign-in retries; sign-in itself never
+ * fails because of the claim.
+ */
+async function claimAnonHistory(): Promise<void> {
+  let anonId: string | null;
+  try {
+    anonId = localStorage.getItem(ANON_ID_STORAGE_KEY);
+  } catch {
+    return; // storage unavailable: nothing to claim
+  }
+  if (!anonId) return;
+  try {
+    await post('/claim', { anonId });
+    localStorage.removeItem(ANON_ID_STORAGE_KEY);
+  } catch {
+    /* claim retried on a later sign-in */
+  }
 }
 
 export const AccountView: Component = () => {
@@ -58,6 +87,7 @@ export const AccountView: Component = () => {
       void (async () => {
         try {
           await post('/auth/google', { credential });
+          await claimAnonHistory();
           await refresh();
         } catch {
           setError('Sign-in failed. Please try again.');
