@@ -48,31 +48,34 @@ export async function deleteAccountData(
   const del = (table: string, key: Record<string, unknown>) =>
     ddb.send(new DeleteCommand({ TableName: table, Key: key }));
 
+  // Stages run strictly in order; the independent row deletes WITHIN a stage
+  // run concurrently (all idempotent, so a partial stage reruns safely).
+
   // Stage 1: revoke every session for the account.
   const sessions = await queryAll(ddb, config.tables.sessions, 'userId', userId, 'byUserId');
-  for (const s of sessions) {
-    await del(config.tables.sessions, { sessionId: s.sessionId });
-  }
+  await Promise.all(sessions.map((s) => del(config.tables.sessions, { sessionId: s.sessionId })));
   log.info('account_delete_stage', { stage: 'sessions', userHash, count: sessions.length });
 
   // Stage 2: results, then attempts (identityId = userId for signed-in rows).
   for (const table of [config.tables.results, config.tables.attempts]) {
     const rows = await queryAll(ddb, table, 'identityId', userId);
-    for (const r of rows) {
-      await del(table, { identityId: r.identityId, date: r.date });
-    }
+    await Promise.all(rows.map((r) => del(table, { identityId: r.identityId, date: r.date })));
     log.info('account_delete_stage', { stage: 'history', table, userHash, count: rows.length });
   }
 
   // Stage 3: both directions of every friend edge, plus invite-token rows.
+  // The reverse row is the mirrored edge for a friend, the lookup row for an
+  // invite token (same key shape either way).
   const edges = await queryAll(ddb, config.tables.friends, 'userId', userId);
-  for (const e of edges) {
-    const friendId = String(e.friendId);
-    await del(config.tables.friends, { userId, friendId });
-    // Reverse row: the mirrored edge for a friend, the lookup row for an
-    // invite token (same key shape either way).
-    await del(config.tables.friends, { userId: friendId, friendId: userId });
-  }
+  await Promise.all(
+    edges.flatMap((e) => {
+      const friendId = String(e.friendId);
+      return [
+        del(config.tables.friends, { userId, friendId }),
+        del(config.tables.friends, { userId: friendId, friendId: userId }),
+      ];
+    }),
+  );
   log.info('account_delete_stage', { stage: 'friends', userHash, count: edges.length });
 
   // Stage 4: the user row — the completion marker — last.

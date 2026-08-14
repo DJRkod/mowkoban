@@ -10,7 +10,9 @@
  */
 import { randomBytes } from 'node:crypto';
 import { DeleteCommand, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { ANON_ID_PATTERN } from '@mowkoban/api-contract';
 import type { ApiConfig } from '../lib/config';
+import { ApiFailure, isConditionalCheckFailed } from '../lib/http';
 
 /** DocumentClient-compatible surface (real client or the test fake). */
 export interface DocClientLike {
@@ -103,10 +105,40 @@ export async function getSession(
     } catch (err) {
       // A concurrently revoked session must not resurrect; other failures are
       // benign (the refresh is best-effort).
-      if ((err as Error).name === 'ConditionalCheckFailedException') return undefined;
+      if (isConditionalCheckFailed(err)) return undefined;
     }
   }
   return item;
+}
+
+/** The request surface the session/identity helpers read (any route ctx). */
+export interface SessionCtx {
+  ddb: DocClientLike;
+  config: ApiConfig;
+  cookies: Record<string, string>;
+  now: () => number;
+}
+
+/** The live session, or the ONE shared 401 every session-gated route throws. */
+export async function requireSession(ctx: SessionCtx): Promise<Session> {
+  const session = await getSession(ctx.ddb, ctx.config, ctx.cookies, ctx.now());
+  if (!session) throw new ApiFailure(401, 'UNAUTHENTICATED', 'sign-in required', false);
+  return session;
+}
+
+/**
+ * Identity precedence (KTD10), resolved once for every read path: a live
+ * session always wins; otherwise a well-formed anonymous ID presented in the
+ * `x-anon-id` header; otherwise undefined (callers keep their own no-identity
+ * behavior — zero shapes, empty lists, minting, or errors).
+ */
+export async function resolveIdentity(
+  ctx: SessionCtx & { headers: Record<string, string> },
+): Promise<string | undefined> {
+  const session = await getSession(ctx.ddb, ctx.config, ctx.cookies, ctx.now());
+  if (session) return session.userId;
+  const anonHeader = ctx.headers['x-anon-id'];
+  return anonHeader && ANON_ID_PATTERN.test(anonHeader) ? anonHeader : undefined;
 }
 
 export async function deleteSession(

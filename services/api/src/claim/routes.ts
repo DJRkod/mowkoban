@@ -45,12 +45,11 @@ import {
   QueryCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
-import type { ClaimRequest, ClaimResponse } from '@mowkoban/api-contract';
-import { ApiFailure, type BaseDeps, type RequestContext, type Router } from '../lib/http';
+import { ANON_ID_PATTERN, type ClaimRequest, type ClaimResponse } from '@mowkoban/api-contract';
+import { isConditionalCheckFailed, type BaseDeps, type RequestContext, type Router } from '../lib/http';
 import { hashId } from '../lib/log';
-import { getSession, type DocClientLike } from '../auth/sessions';
-import { ANON_TTL_SECONDS } from '../score/routes';
-import { liveItem } from '../score/ttl';
+import { requireSession, type DocClientLike } from '../auth/sessions';
+import { ANON_TTL_SECONDS, liveItem } from '../score/ttl';
 
 export interface ClaimDeps extends BaseDeps {
   ddb: DocClientLike;
@@ -62,8 +61,6 @@ type Ctx = RequestContext & ClaimDeps;
 
 /** Sort-key of the anon-identity marker item in the results table. */
 export const CLAIM_MARKER_DATE = 'meta';
-
-const ANON_ID = /^[0-9a-f]{32}$/;
 
 interface ClaimMarker {
   identityId: string;
@@ -81,10 +78,6 @@ interface KeyedRow {
 }
 
 const EMPTY: ClaimResponse = { claimed: 0 };
-
-function isConditionFailure(err: unknown): boolean {
-  return (err as Error).name === 'ConditionalCheckFailedException';
-}
 
 /** Live rows of an identity in a results-shaped table, marker excluded, dates ascending. */
 async function liveRows(ctx: Ctx, table: string, identityId: string): Promise<KeyedRow[]> {
@@ -150,7 +143,7 @@ async function transferRow(
       }),
     );
   } catch (err) {
-    if (!isConditionFailure(err)) throw err;
+    if (!isConditionalCheckFailed(err)) throw err;
     created = false; // collision: the account's row stands (AE2 rule)
   }
   await ctx.ddb.send(
@@ -161,8 +154,7 @@ async function transferRow(
 
 export function registerClaimRoutes(router: Router<ClaimDeps>): void {
   router.register('POST', '/claim', async (ctx: Ctx) => {
-    const session = await getSession(ctx.ddb, ctx.config, ctx.cookies, ctx.now());
-    if (!session) throw new ApiFailure(401, 'UNAUTHENTICATED', 'sign-in required', false);
+    const session = await requireSession(ctx);
     const userId = session.userId;
 
     // Everything below returns the uniform success shape — a malformed,
@@ -170,19 +162,22 @@ export function registerClaimRoutes(router: Router<ClaimDeps>): void {
     // valid-but-empty claim (no enumeration oracle).
     const body = (ctx.body ?? {}) as Partial<ClaimRequest>;
     const anonId = body.anonId;
-    if (typeof anonId !== 'string' || !ANON_ID.test(anonId)) {
+    if (typeof anonId !== 'string' || !ANON_ID_PATTERN.test(anonId)) {
       return { status: 200, body: EMPTY };
     }
 
     // What does this identity hold? (Also reveals an existing marker.)
+    // The row listing and the marker read are independent.
     const resultsTable = ctx.config.tables.results;
-    const results = await liveRows(ctx, resultsTable, anonId);
-    const markerRes = await ctx.ddb.send(
-      new GetCommand({
-        TableName: resultsTable,
-        Key: { identityId: anonId, date: CLAIM_MARKER_DATE },
-      }),
-    );
+    const [results, markerRes] = await Promise.all([
+      liveRows(ctx, resultsTable, anonId),
+      ctx.ddb.send(
+        new GetCommand({
+          TableName: resultsTable,
+          Key: { identityId: anonId, date: CLAIM_MARKER_DATE },
+        }),
+      ),
+    ]);
     const marker = liveItem(markerRes.Item as ClaimMarker | undefined, ctx.now());
     if (marker && marker.claimedBy !== userId) {
       return { status: 200, body: EMPTY }; // consumed by another account

@@ -11,6 +11,7 @@
  * packages/game-core/src/window-vectors.json) drives the CloudFront edge
  * date-gate so the two runtimes cannot drift (KTD6).
  */
+import { ApiFailure } from '../lib/http';
 
 const HOUR_MS = 60 * 60 * 1000;
 const GRACE_MS = 1 * HOUR_MS;
@@ -29,6 +30,14 @@ export function isValidIsoDate(date: string): boolean {
   if (!ISO_DATE.test(date)) return false;
   const t = Date.parse(`${date}T00:00:00Z`);
   return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === date;
+}
+
+/** A request-supplied date, or the shared 400 failure every route uses. */
+export function requireDate(raw: unknown): string {
+  if (typeof raw !== 'string' || !isValidIsoDate(raw)) {
+    throw new ApiFailure(400, 'BAD_REQUEST', 'date must be a valid YYYY-MM-DD', false);
+  }
+  return raw;
 }
 
 export interface DateWindow {

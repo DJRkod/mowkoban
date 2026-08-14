@@ -32,12 +32,12 @@ import {
   type RemoveFriendRequest,
   type RemoveFriendResponse,
 } from '@mowkoban/api-contract';
-import { ApiFailure, type BaseDeps, type RequestContext, type Router } from '../lib/http';
+import { ApiFailure, clientIp, type BaseDeps, type RequestContext, type Router } from '../lib/http';
 import { hashId } from '../lib/log';
-import { getSession, type DocClientLike, type Session } from '../auth/sessions';
+import { requireSession, type DocClientLike } from '../auth/sessions';
 import { createMintLimiter, type MintLimiter } from '../score/rateLimit';
 import { liveItem } from '../score/ttl';
-import { isValidIsoDate, withinWindow } from '../score/window';
+import { requireDate, withinWindow } from '../score/window';
 import { deriveStreak } from '../stats/streak';
 
 export interface FriendsDeps extends BaseDeps {
@@ -79,16 +79,6 @@ interface ResultRow {
 /** The ONE not-found failure every dead-token path shares (no oracle). */
 function inviteNotFound(): ApiFailure {
   return new ApiFailure(404, 'not-found', 'invite not found', false);
-}
-
-async function requireSession(ctx: Ctx): Promise<Session> {
-  const session = await getSession(ctx.ddb, ctx.config, ctx.cookies, ctx.now());
-  if (!session) throw new ApiFailure(401, 'UNAUTHENTICATED', 'sign-in required', false);
-  return session;
-}
-
-function clientIp(ctx: Ctx): string {
-  return ctx.headers['x-forwarded-for']?.split(',')[0]?.trim() || 'unknown';
 }
 
 function mintToken(): string {
@@ -239,10 +229,7 @@ export function registerFriendRoutes(router: Router<FriendsDeps>): void {
 
   router.register('GET', '/friends/today', async (ctx: Ctx) => {
     const session = await requireSession(ctx);
-    const date = ctx.query['date'];
-    if (typeof date !== 'string' || !isValidIsoDate(date)) {
-      throw new ApiFailure(400, 'BAD_REQUEST', 'date must be a valid YYYY-MM-DD', false);
-    }
+    const date = requireDate(ctx.query['date']);
     const nowMs = ctx.now();
     // Only a date currently valid somewhere on Earth can show results at all
     // (R27 window semantics); official (late:false) rows only, never archive.
@@ -255,26 +242,30 @@ export function registerFriendRoutes(router: Router<FriendsDeps>): void {
 
     const entries = await Promise.all(
       friendIds.map(async (friendId): Promise<FriendTodayEntry | undefined> => {
-        const user = await ctx.ddb.send(
-          new GetCommand({ TableName: ctx.config.tables.users, Key: { userId: friendId } }),
-        );
+        // The user row, the result row, and the streak are independent reads.
+        const [user, row, streak] = await Promise.all([
+          ctx.ddb.send(
+            new GetCommand({ TableName: ctx.config.tables.users, Key: { userId: friendId } }),
+          ),
+          dateInWindow
+            ? ctx.ddb
+                .send(
+                  new GetCommand({
+                    TableName: ctx.config.tables.results,
+                    Key: { identityId: friendId, date },
+                  }),
+                )
+                .then((res) => liveItem(res.Item as ResultRow | undefined, nowMs))
+            : undefined,
+          deriveStreak(ctx.ddb, ctx.config.tables.results, friendId, nowMs),
+        ]);
         const friend = user.Item as UserRow | undefined;
         // An edge referencing a mid-deletion account renders as absent.
         if (!friend) return undefined;
-        let result: FriendTodayEntry['result'] = null;
-        if (dateInWindow) {
-          const res = await ctx.ddb.send(
-            new GetCommand({
-              TableName: ctx.config.tables.results,
-              Key: { identityId: friendId, date },
-            }),
-          );
-          const row = liveItem(res.Item as ResultRow | undefined, nowMs);
-          if (row && !row.late) {
-            result = { moves: row.moves, optimalMoves: row.optimalMoves, timeMs: row.timeMs };
-          }
-        }
-        const streak = await deriveStreak(ctx.ddb, ctx.config.tables.results, friendId, nowMs);
+        const result: FriendTodayEntry['result'] =
+          row && !row.late
+            ? { moves: row.moves, optimalMoves: row.optimalMoves, timeMs: row.timeMs }
+            : null;
         return { friendId, displayName: friend.displayName, streak, result };
       }),
     );

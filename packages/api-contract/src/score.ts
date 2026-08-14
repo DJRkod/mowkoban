@@ -18,6 +18,9 @@
 /** Move directions, mirroring game-core's Direction (kept dependency-free). */
 export type MoveDirection = 'U' | 'D' | 'L' | 'R';
 
+/** Shape of a server-minted anonymous identity: 128 bits as lowercase hex. */
+export const ANON_ID_PATTERN = /^[0-9a-f]{32}$/;
+
 /** Body for POST /attempt/start. Signed-in: persists the attempt; anonymous: no-op. */
 export interface AttemptStartRequest {
   /** Claimed puzzle date, YYYY-MM-DD. */

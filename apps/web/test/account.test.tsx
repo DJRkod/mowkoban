@@ -3,7 +3,8 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@solidjs/testing-library';
 import type { MeResponse } from '@mowkoban/api-contract';
-import { AccountView, ANON_ID_STORAGE_KEY } from '../src/account/AccountView';
+import { AccountView } from '../src/account/AccountView';
+import { ANON_KEY as ANON_ID_STORAGE_KEY } from '../src/attempt/storage';
 
 type FetchCall = { url: string; init?: RequestInit };
 

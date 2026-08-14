@@ -19,45 +19,21 @@
  *     renders the player's invite link + explainer as the PRIMARY content.
  */
 import { Component, For, Match, Show, Switch, createSignal, onMount } from 'solid-js';
-import type {
-  ConfirmFriendResponse,
-  FriendTodayEntry,
-  FriendsTodayResponse,
-  InviteInfoResponse,
-  InviteLinkResponse,
-  MeResponse,
-} from '@mowkoban/api-contract';
-import { apiPrefix } from '../config';
+import type { FriendTodayEntry } from '@mowkoban/api-contract';
 import { dateForToday } from '../attempt/date';
 import { formatTime } from '../attempt/share';
 import { useCurrentRoute } from '../router';
+import {
+  FriendsApiError,
+  confirmFriend,
+  fetchFriendsToday,
+  fetchInviteInfo,
+  fetchInviteLink,
+  fetchSignedIn,
+  regenerateInviteLink,
+  removeFriend,
+} from './api';
 import './friends.css';
-
-async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(`${apiPrefix}${path}`, { credentials: 'same-origin' });
-  if (!res.ok) throw new Error(String(res.status));
-  return (await res.json()) as T;
-}
-
-async function postJson<T>(path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${apiPrefix}${path}`, {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'content-type': 'application/json' },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  if (!res.ok) throw new Error(String(res.status));
-  return (await res.json()) as T;
-}
-
-async function fetchSignedIn(): Promise<boolean> {
-  try {
-    const me = await getJson<MeResponse>('/me');
-    return me.signedIn === true;
-  } catch {
-    return false;
-  }
-}
 
 function inviteUrlFor(token: string): string {
   return `${window.location.origin}/#/friends/invite/${token}`;
@@ -85,7 +61,7 @@ const InviteBlock: Component<{ token: string; onToken: (token: string) => void }
 
   async function regenerate() {
     try {
-      const res = await postJson<InviteLinkResponse>('/friends/invite/regenerate');
+      const res = await regenerateInviteLink();
       setCopied(false);
       props.onToken(res.token);
     } catch {
@@ -123,7 +99,7 @@ const FriendRow: Component<{ entry: FriendTodayEntry; onRemoved: (friendId: stri
 
   async function remove() {
     try {
-      await postJson('/friends/remove', { friendId: props.entry.friendId });
+      await removeFriend(props.entry.friendId);
       props.onRemoved(props.entry.friendId);
     } catch {
       setConfirming(false);
@@ -182,8 +158,8 @@ const FriendsHome: Component = () => {
       setState('signed-in');
       try {
         const [invite, today] = await Promise.all([
-          postJson<InviteLinkResponse>('/friends/invite'),
-          getJson<FriendsTodayResponse>(`/friends/today?date=${dateForToday()}`),
+          fetchInviteLink(),
+          fetchFriendsToday(dateForToday()),
         ]);
         setToken(invite.token);
         setFriends(today.friends);
@@ -194,11 +170,10 @@ const FriendsHome: Component = () => {
   });
 
   return (
-    <>
-      <Switch>
-        <Match when={state() === 'loading'}>
-          <p>Loading…</p>
-        </Match>
+    <Switch>
+      <Match when={state() === 'loading'}>
+        <p>Loading…</p>
+      </Match>
         <Match when={state() === 'signed-out'}>
           <SignInPrompt />
         </Match>
@@ -232,8 +207,7 @@ const FriendsHome: Component = () => {
             {(tok) => <InviteBlock token={tok()} onToken={setToken} />}
           </Show>
         </Match>
-      </Switch>
-    </>
+    </Switch>
   );
 };
 
@@ -255,9 +229,7 @@ const InviteLanding: Component<{ token: string }> = (props) => {
         return;
       }
       try {
-        const info = await getJson<InviteInfoResponse>(
-          `/friends/invite-info?token=${encodeURIComponent(props.token)}`,
-        );
+        const info = await fetchInviteInfo(props.token);
         setState({ status: 'ready', displayName: info.displayName });
       } catch {
         setState({
@@ -270,15 +242,13 @@ const InviteLanding: Component<{ token: string }> = (props) => {
 
   async function confirm() {
     try {
-      const res = await postJson<ConfirmFriendResponse>('/friends/confirm', {
-        token: props.token,
-      });
+      const res = await confirmFriend(props.token);
       setState({ status: 'confirmed', displayName: res.friend.displayName });
     } catch (err) {
       setState({
         status: 'error',
         message:
-          (err as Error).message === '400'
+          err instanceof FriendsApiError && err.code === 'self-invite'
             ? 'That is your own invite link — share it with a friend instead.'
             : 'This invite link is not valid. Ask your friend for a fresh one.',
       });

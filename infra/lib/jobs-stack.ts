@@ -1,14 +1,9 @@
-import { Duration, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
+import { Duration, Stack, type StackProps } from "aws-cdk-lib";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as events from "aws-cdk-lib/aws-events";
 import * as eventTargets from "aws-cdk-lib/aws-events-targets";
-import * as lambda from "aws-cdk-lib/aws-lambda";
-import * as logs from "aws-cdk-lib/aws-logs";
 import type { Construct } from "constructs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const here = path.dirname(fileURLToPath(import.meta.url));
+import { makeStubFunction } from "./stub-fn";
 
 /**
  * EventBridge-scheduled pipeline jobs (placeholder Lambdas until U5/U16 supply
@@ -19,21 +14,12 @@ export class JobsStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
 
-    const makeJobFn = (name: string) => {
-      const logGroup = new logs.LogGroup(this, `${name}Logs`, {
-        retention: logs.RetentionDays.ONE_MONTH,
-        removalPolicy: RemovalPolicy.DESTROY,
-      });
-      return new lambda.Function(this, `${name}Fn`, {
-        runtime: lambda.Runtime.NODEJS_22_X,
-        architecture: lambda.Architecture.ARM_64,
-        handler: "index.handler",
-        code: lambda.Code.fromAsset(path.join(here, "..", "lambda-stub")),
+    const makeJobFn = (name: string) =>
+      makeStubFunction(this, `${name}Fn`, {
         memorySize: 512,
         timeout: Duration.minutes(5),
-        logGroup,
+        logsId: `${name}Logs`,
       });
-    };
 
     // Daily publish-then-verify (KTD6): runs well before the next date's gate
     // opens (a date D becomes fetchable at D-1 09:00 UTC), keeping the rolling

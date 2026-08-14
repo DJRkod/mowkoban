@@ -1,0 +1,89 @@
+/* Network layer for the friends view (U15), mirroring the
+ * archive/stats/attempt api.ts convention. Failures throw FriendsApiError
+ * carrying the shared ApiError envelope's code when one was parseable
+ * (KTD16), so views can branch on error codes, never on status strings. */
+import type {
+  ApiError,
+  ConfirmFriendResponse,
+  FriendsTodayResponse,
+  InviteInfoResponse,
+  InviteLinkResponse,
+  MeResponse,
+  RemoveFriendResponse,
+} from '@mowkoban/api-contract';
+import { apiPrefix } from '../config';
+
+export class FriendsApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code?: string,
+  ) {
+    super(String(status));
+  }
+}
+
+async function failWith(res: Response): Promise<never> {
+  let code: string | undefined;
+  try {
+    code = ((await res.json()) as ApiError).code;
+  } catch {
+    /* no parseable envelope */
+  }
+  throw new FriendsApiError(res.status, code);
+}
+
+async function getJson<T>(path: string): Promise<T> {
+  const res = await fetch(`${apiPrefix}${path}`, { credentials: 'same-origin' });
+  if (!res.ok) return failWith(res);
+  return (await res.json()) as T;
+}
+
+async function postJson<T>(path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${apiPrefix}${path}`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (!res.ok) return failWith(res);
+  return (await res.json()) as T;
+}
+
+/** Whether a live session exists; any failure renders as signed-out. */
+export async function fetchSignedIn(): Promise<boolean> {
+  try {
+    const me = await getJson<MeResponse>('/me');
+    return me.signedIn === true;
+  } catch {
+    return false;
+  }
+}
+
+/** The player's current invite token (minted server-side if absent). */
+export function fetchInviteLink(): Promise<InviteLinkResponse> {
+  return postJson<InviteLinkResponse>('/friends/invite');
+}
+
+/** A fresh invite token; the previous link dies. */
+export function regenerateInviteLink(): Promise<InviteLinkResponse> {
+  return postJson<InviteLinkResponse>('/friends/invite/regenerate');
+}
+
+/** Pre-confirmation info for an invite token: the inviter's display name only. */
+export function fetchInviteInfo(token: string): Promise<InviteInfoResponse> {
+  return getJson<InviteInfoResponse>(`/friends/invite-info?token=${encodeURIComponent(token)}`);
+}
+
+/** The explicit confirm POST — the only call that creates the connection. */
+export function confirmFriend(token: string): Promise<ConfirmFriendResponse> {
+  return postJson<ConfirmFriendResponse>('/friends/confirm', { token });
+}
+
+export function removeFriend(friendId: string): Promise<RemoveFriendResponse> {
+  return postJson<RemoveFriendResponse>('/friends/remove', { friendId });
+}
+
+/** Each friend's official result + streak for a date. */
+export function fetchFriendsToday(date: string): Promise<FriendsTodayResponse> {
+  return getJson<FriendsTodayResponse>(`/friends/today?date=${date}`);
+}

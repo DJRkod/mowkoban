@@ -8,9 +8,9 @@ import * as s3 from "aws-cdk-lib/aws-s3";
 import * as ssm from "aws-cdk-lib/aws-ssm";
 import type { Construct } from "constructs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { packageDir } from "./stub-fn";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
+const here = packageDir(import.meta.url);
 
 const DOMAIN_NAME = "mowkoban.com";
 

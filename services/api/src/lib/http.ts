@@ -83,6 +83,17 @@ export function errorResult(status: number, code: string, message: string, retry
   return { status, body };
 }
 
+/** True when `err` is a DynamoDB conditional-write failure. */
+export function isConditionalCheckFailed(err: unknown): boolean {
+  return (err as Error).name === 'ConditionalCheckFailedException';
+}
+
+/** The calling client's IP. Behind CloudFront + API Gateway the caller chain
+ * arrives in x-forwarded-for; the first entry is the client. */
+export function clientIp(ctx: { headers: Record<string, string> }): string {
+  return ctx.headers['x-forwarded-for']?.split(',')[0]?.trim() || 'unknown';
+}
+
 export interface Router<TDeps extends BaseDeps> {
   register(method: string, path: string, handler: RouteHandler<TDeps>): void;
   handle(event: ApiEventV2, deps: TDeps): Promise<ApiResponseV2>;

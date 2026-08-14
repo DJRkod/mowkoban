@@ -117,26 +117,37 @@ export async function runGenerate(deps: PipelineDeps, opts: GenerateOpts): Promi
   const assignments = bucketPopulation(scored);
 
   const createdAt = new Date().toISOString();
-  for (const { item, weekday } of assignments) {
-    const poolItem: PoolItem = {
-      date: poolKey(weekday, item.signature),
-      kind: 'pool',
-      signature: item.signature,
-      bucket: weekday,
-      seed: item.generated.seed,
-      level: item.generated.level,
-      solution: item.generated.solution,
-      moves: item.generated.moves,
-      optimalMoves: item.generated.optimalMoves,
-      metrics: item.metrics,
-      score: item.score,
-      weightsVersion: DEFAULT_WEIGHTS_V1.version,
-      createdAt,
-    };
-    await putItem(deps, poolItem as unknown as Record<string, unknown>);
-    (index.buckets[String(weekday)] ??= []).push(item.signature);
-    report.bucketCounts[weekday] = (report.bucketCounts[weekday] ?? 0) + 1;
-    report.banked++;
+  // Pool items are independent single-writer puts: write them with chunked
+  // concurrency, doing the index/report bookkeeping per completed chunk in
+  // the original assignment order.
+  const WRITE_CHUNK = 25;
+  for (let start = 0; start < assignments.length; start += WRITE_CHUNK) {
+    const chunk = assignments.slice(start, start + WRITE_CHUNK);
+    await Promise.all(
+      chunk.map(({ item, weekday }) => {
+        const poolItem: PoolItem = {
+          date: poolKey(weekday, item.signature),
+          kind: 'pool',
+          signature: item.signature,
+          bucket: weekday,
+          seed: item.generated.seed,
+          level: item.generated.level,
+          solution: item.generated.solution,
+          moves: item.generated.moves,
+          optimalMoves: item.generated.optimalMoves,
+          metrics: item.metrics,
+          score: item.score,
+          weightsVersion: DEFAULT_WEIGHTS_V1.version,
+          createdAt,
+        };
+        return putItem(deps, poolItem as unknown as Record<string, unknown>);
+      }),
+    );
+    for (const { item, weekday } of chunk) {
+      (index.buckets[String(weekday)] ??= []).push(item.signature);
+      report.bucketCounts[weekday] = (report.bucketCounts[weekday] ?? 0) + 1;
+      report.banked++;
+    }
   }
   await putItem(deps, index as unknown as Record<string, unknown>);
 

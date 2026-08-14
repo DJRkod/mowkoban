@@ -29,10 +29,11 @@ import {
   type OwnerStatsDay,
   type OwnerStatsResponse,
 } from '@mowkoban/api-contract';
-import { ApiFailure, type BaseDeps, type RequestContext, type Router } from '../lib/http';
+import { ApiFailure, clientIp, isConditionalCheckFailed, type BaseDeps, type RequestContext, type Router } from '../lib/http';
 import { hashId } from '../lib/log';
-import { getSession, type DocClientLike } from '../auth/sessions';
+import { requireSession, resolveIdentity, type DocClientLike } from '../auth/sessions';
 import { createMintLimiter, type MintLimiter } from '../score/rateLimit';
+import { aggCounterId } from '../score/routes';
 import { liveItem } from '../score/ttl';
 import { previousDate } from '../stats/streak';
 
@@ -52,15 +53,9 @@ const defaultBeaconLimiter = createMintLimiter({ capacity: 20, refillIntervalMs:
 /** Dedup markers only need to outlive their day; expire them after two. */
 const DAY2_MARKER_TTL_SECONDS = 2 * 24 * 60 * 60;
 
-const ANON_ID = /^[0-9a-f]{32}$/;
-
 /** UTC calendar date for an epoch-ms instant. */
 function utcDate(nowMs: number): string {
   return new Date(nowMs).toISOString().slice(0, 10);
-}
-
-function clientIp(ctx: Ctx): string {
-  return ctx.headers['x-forwarded-for']?.split(',')[0]?.trim() || 'unknown';
 }
 
 /** ADD-increment a plain { counterId, count } item. */
@@ -82,10 +77,7 @@ async function bumpCounter(ctx: Ctx, counterId: string): Promise<void> {
  * → no-op). The first-ever result is one ascending Query of Limit 1.
  */
 async function recordVisit(ctx: Ctx, today: string): Promise<void> {
-  const session = await getSession(ctx.ddb, ctx.config, ctx.cookies, ctx.now());
-  const anonHeader = ctx.headers['x-anon-id'];
-  const identityId =
-    session?.userId ?? (anonHeader && ANON_ID.test(anonHeader) ? anonHeader : undefined);
+  const identityId = await resolveIdentity(ctx);
   if (!identityId) return;
 
   const res = await ctx.ddb.send(
@@ -116,7 +108,7 @@ async function recordVisit(ctx: Ctx, today: string): Promise<void> {
       }),
     );
   } catch (err) {
-    if ((err as Error).name === 'ConditionalCheckFailedException') return; // already counted today
+    if (isConditionalCheckFailed(err)) return; // already counted today
     throw err;
   }
   await bumpCounter(ctx, `day2#${today}`);
@@ -143,8 +135,7 @@ export function registerCounterRoutes(router: Router<CounterDeps>): void {
   });
 
   router.register('GET', '/owner/stats', async (ctx: Ctx) => {
-    const session = await getSession(ctx.ddb, ctx.config, ctx.cookies, ctx.now());
-    if (!session) throw new ApiFailure(401, 'UNAUTHENTICATED', 'sign-in required', false);
+    const session = await requireSession(ctx);
     if (!ctx.config.ownerSub || session.userId !== ctx.config.ownerSub) {
       throw new ApiFailure(403, 'FORBIDDEN', 'owner only', false);
     }
@@ -171,7 +162,7 @@ export function registerCounterRoutes(router: Router<CounterDeps>): void {
       const [shareTaps, day2Returns, flagged] = await Promise.all([
         count(`share-tap#${date}`, 'count'),
         count(`day2#${date}`, 'count'),
-        count(`agg#${date}`, 'flaggedCount'),
+        count(aggCounterId(date), 'flaggedCount'),
       ]);
       days.push({ date, shareTaps, day2Returns });
       flaggedResults += flagged;

@@ -39,7 +39,7 @@ import {
 
 import { getDayItem, getItem, getPoolIndex, getPoolItem, isConditionFailure, putItem } from '../bankIo.js';
 import { send, type CommandSender, type PipelineDeps } from '../deps.js';
-import { addDaysISO, poolKey, type DayItem } from '../layout.js';
+import { addDaysISO, pickBankRecordFields, poolKey, type DayItem } from '../layout.js';
 import { GetCommand } from '@aws-sdk/lib-dynamodb';
 import {
   ANOMALY_MARGIN,
@@ -250,14 +250,7 @@ export async function runRecalibrate(
       const item: DayItem = {
         date: slot.date,
         kind: 'day',
-        signature: next.day.signature,
-        bucket: next.day.bucket,
-        seed: next.day.seed,
-        level: next.day.level,
-        solution: next.day.solution,
-        moves: next.day.moves,
-        optimalMoves: next.day.optimalMoves,
-        metrics: next.day.metrics,
+        ...pickBankRecordFields(next.day),
         score: next.score,
         weightsVersion: newWeights.version,
         // The date keeps its original assignment instant; only the puzzle moved.

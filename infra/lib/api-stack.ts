@@ -1,13 +1,8 @@
-import { Duration, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
+import { Duration, Stack, type StackProps } from "aws-cdk-lib";
 import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
-import * as lambda from "aws-cdk-lib/aws-lambda";
-import * as logs from "aws-cdk-lib/aws-logs";
 import type { Construct } from "constructs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const here = path.dirname(fileURLToPath(import.meta.url));
+import { makeStubFunction } from "./stub-fn";
 
 /**
  * API Gateway HTTP API fronting a placeholder Node.js 22 arm64 Lambda.
@@ -21,19 +16,9 @@ export class ApiStack extends Stack {
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
 
-    const logGroup = new logs.LogGroup(this, "ApiFnLogs", {
-      retention: logs.RetentionDays.ONE_MONTH,
-      removalPolicy: RemovalPolicy.DESTROY,
-    });
-
-    const apiFn = new lambda.Function(this, "ApiFn", {
-      runtime: lambda.Runtime.NODEJS_22_X,
-      architecture: lambda.Architecture.ARM_64,
-      handler: "index.handler",
-      code: lambda.Code.fromAsset(path.join(here, "..", "lambda-stub")),
+    const apiFn = makeStubFunction(this, "ApiFn", {
       memorySize: 256,
       timeout: Duration.seconds(10),
-      logGroup,
     });
 
     this.httpApi = new apigwv2.HttpApi(this, "HttpApi", {

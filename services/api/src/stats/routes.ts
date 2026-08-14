@@ -16,10 +16,10 @@
  */
 import { QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { DISTRIBUTION_BUCKETS, type StatsResponse, type StreakResponse } from '@mowkoban/api-contract';
-import { ApiFailure, type BaseDeps, type RequestContext, type Router } from '../lib/http';
-import { getSession, type DocClientLike } from '../auth/sessions';
+import { type BaseDeps, type RequestContext, type Router } from '../lib/http';
+import { resolveIdentity, type DocClientLike } from '../auth/sessions';
 import { liveItem } from '../score/ttl';
-import { isValidIsoDate } from '../score/window';
+import { requireDate } from '../score/window';
 import { deriveStreak } from './streak';
 
 export interface StatsDeps extends BaseDeps {
@@ -30,8 +30,6 @@ export interface StatsDeps extends BaseDeps {
 
 type Ctx = RequestContext & StatsDeps;
 
-const ANON_ID = /^[0-9a-f]{32}$/;
-
 /** Result-row fields the stats aggregation reads. */
 interface HistoryRow {
   date: string;
@@ -39,14 +37,6 @@ interface HistoryRow {
   optimalMoves: number;
   late: boolean;
   expiresAt?: number;
-}
-
-/** Session first, x-anon-id header otherwise — exactly GET /result's rule. */
-async function readIdentity(ctx: Ctx): Promise<string | undefined> {
-  const session = await getSession(ctx.ddb, ctx.config, ctx.cookies, ctx.now());
-  if (session) return session.userId;
-  const anonHeader = ctx.headers['x-anon-id'];
-  return anonHeader && ANON_ID.test(anonHeader) ? anonHeader : undefined;
 }
 
 /** Full official history: paginated Query (the documented full-read cost). */
@@ -82,10 +72,8 @@ const ZERO_STATS: StatsResponse = {
 export function registerStatsRoutes(router: Router<StatsDeps>): void {
   router.register('GET', '/streak', async (ctx: Ctx) => {
     const asOf = ctx.query['date'];
-    if (asOf !== undefined && !isValidIsoDate(asOf)) {
-      throw new ApiFailure(400, 'BAD_REQUEST', 'date must be a valid YYYY-MM-DD', false);
-    }
-    const identityId = await readIdentity(ctx);
+    if (asOf !== undefined) requireDate(asOf);
+    const identityId = await resolveIdentity(ctx);
     const streak = identityId
       ? await deriveStreak(ctx.ddb, ctx.config.tables.results, identityId, ctx.now(), asOf)
       : 0;
@@ -94,10 +82,14 @@ export function registerStatsRoutes(router: Router<StatsDeps>): void {
   });
 
   router.register('GET', '/stats', async (ctx: Ctx) => {
-    const identityId = await readIdentity(ctx);
+    const identityId = await resolveIdentity(ctx);
     if (!identityId) return { status: 200, body: ZERO_STATS };
 
-    const history = await loadOfficialHistory(ctx, identityId);
+    // The full history and the streak are independent derivations.
+    const [history, streak] = await Promise.all([
+      loadOfficialHistory(ctx, identityId),
+      deriveStreak(ctx.ddb, ctx.config.tables.results, identityId, ctx.now()),
+    ]);
     if (history.length === 0) return { status: 200, body: ZERO_STATS };
 
     const distribution = new Array<number>(DISTRIBUTION_BUCKETS).fill(0);
@@ -110,7 +102,6 @@ export function registerStatsRoutes(router: Router<StatsDeps>): void {
       const bucket = Math.min(over, DISTRIBUTION_BUCKETS - 1);
       distribution[bucket] = (distribution[bucket] ?? 0) + 1;
     }
-    const streak = await deriveStreak(ctx.ddb, ctx.config.tables.results, identityId, ctx.now());
     const response: StatsResponse = {
       gamesPlayed: history.length,
       averageOverOptimal: sum / history.length,

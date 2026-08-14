@@ -15,6 +15,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { ANON_ID_PATTERN } from '@mowkoban/api-contract';
 import type {
   AttemptAckResponse,
   AttemptMovesRequest,
@@ -25,13 +26,13 @@ import type {
   ScoreSubmitResponse,
 } from '@mowkoban/api-contract';
 import { replay, type Direction, type Level } from '@mowkoban/game-core';
-import { ApiFailure, type BaseDeps, type RequestContext, type Router } from '../lib/http';
+import { ApiFailure, clientIp, isConditionalCheckFailed, type BaseDeps, type RequestContext, type Router } from '../lib/http';
 import { hashId } from '../lib/log';
-import { getSession, type DocClientLike } from '../auth/sessions';
+import { getSession, resolveIdentity, type DocClientLike } from '../auth/sessions';
 import { deriveStreak } from '../stats/streak';
 import { createMintLimiter, type MintLimiter } from './rateLimit';
-import { liveItem } from './ttl';
-import { dateWindow, isValidIsoDate, withinWindow, IN_WINDOW_START_EXTENSION_MS } from './window';
+import { ANON_TTL_SECONDS, liveItem } from './ttl';
+import { dateWindow, requireDate, withinWindow, IN_WINDOW_START_EXTENSION_MS } from './window';
 
 export interface ScoreDeps extends BaseDeps {
   ddb: DocClientLike;
@@ -48,11 +49,6 @@ const defaultMintLimiter = createMintLimiter();
 
 /** Below this many milliseconds per move a result is flagged (never rejected). */
 export const DEFAULT_FLAG_MS_PER_MOVE = 150;
-
-/** Anonymous rows expire 90 days after creation (KTD10). */
-export const ANON_TTL_SECONDS = 90 * 24 * 60 * 60;
-
-const ANON_ID = /^[0-9a-f]{32}$/;
 
 /** Query page size for GET /results (U14 archive listing). */
 export const RESULTS_PAGE_SIZE = 100;
@@ -95,13 +91,6 @@ function badRequest(message: string): ApiFailure {
   return new ApiFailure(400, 'BAD_REQUEST', message, false);
 }
 
-function requireDate(raw: unknown): string {
-  if (typeof raw !== 'string' || !isValidIsoDate(raw)) {
-    throw badRequest('date must be a valid YYYY-MM-DD');
-  }
-  return raw;
-}
-
 function requireAttemptId(raw: unknown): string {
   if (typeof raw !== 'string' || raw.length === 0 || raw.length > MAX_ATTEMPT_ID_LENGTH) {
     throw badRequest('attemptId is required');
@@ -123,12 +112,6 @@ function requireDirections(raw: unknown, field: string): Direction[] {
 
 function mintAnonId(): string {
   return randomBytes(16).toString('hex'); // 128 bits
-}
-
-function clientIp(ctx: Ctx): string {
-  // Behind CloudFront + API Gateway the caller chain arrives in
-  // x-forwarded-for; the first entry is the client.
-  return ctx.headers['x-forwarded-for']?.split(',')[0]?.trim() || 'unknown';
 }
 
 async function loadDay(ctx: Ctx, date: string): Promise<DayItem> {
@@ -199,6 +182,11 @@ function currentStreak(ctx: Ctx, identityId: string): Promise<number> {
   return deriveStreak(ctx.ddb, ctx.config.tables.results, identityId, ctx.now());
 }
 
+/** Counters-table PK of a date's per-date aggregate (shape on bumpAggregate). */
+export function aggCounterId(date: string): string {
+  return `agg#${date}`;
+}
+
 /**
  * Per-date aggregate item (counters table) — consumed by U16 recalibration:
  *   { counterId: 'agg#<YYYY-MM-DD>',
@@ -214,7 +202,7 @@ async function bumpAggregate(ctx: Ctx, row: ResultItem, anonymous: boolean): Pro
   await ctx.ddb.send(
     new UpdateCommand({
       TableName: ctx.config.tables.counters,
-      Key: { counterId: `agg#${row.date}` },
+      Key: { counterId: aggCounterId(row.date) },
       UpdateExpression:
         'ADD resultCount :one, deviationSum :dev, anonCount :anon, signedInCount :signed, flaggedCount :flag',
       ExpressionAttributeValues: {
@@ -272,7 +260,7 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
         }),
       );
     } catch (err) {
-      if ((err as Error).name === 'ConditionalCheckFailedException') {
+      if (isConditionalCheckFailed(err)) {
         throw new ApiFailure(409, 'attempt-mismatch', 'no matching attempt for that date', false);
       }
       throw err;
@@ -290,15 +278,25 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
     }
     const timeMs = Math.floor(body.clientElapsedMs);
 
+    // 1 + 2. The session read and the bank read are independent; fetch them
+    // concurrently. The day lookup's failure is deferred until after identity
+    // resolution so client-visible error precedence is unchanged.
+    const [session, dayOutcome] = await Promise.all([
+      getSession(ctx.ddb, ctx.config, ctx.cookies, ctx.now()),
+      loadDay(ctx, date).then(
+        (day) => ({ ok: true as const, day }),
+        (err: unknown) => ({ ok: false as const, err }),
+      ),
+    ]);
+
     // 1. Identity (KTD10): session first; a stale anonId beside it is ignored.
-    const session = await getSession(ctx.ddb, ctx.config, ctx.cookies, ctx.now());
     let identityId: string;
     let anonymous: boolean;
     let mintedAnonId: string | undefined;
     if (session) {
       identityId = session.userId;
       anonymous = false;
-    } else if (typeof body.anonId === 'string' && ANON_ID.test(body.anonId)) {
+    } else if (typeof body.anonId === 'string' && ANON_ID_PATTERN.test(body.anonId)) {
       identityId = body.anonId;
       anonymous = true;
     } else {
@@ -312,7 +310,8 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
     }
 
     // 2. The day's puzzle from the bank.
-    const day = await loadDay(ctx, date);
+    if (!dayOutcome.ok) throw dayOutcome.err;
+    const day = dayOutcome.day;
 
     // 3. Replay is the referee: illegal or incomplete routes record nothing,
     //    and the attempt row stays intact so the player can resume (AE5).
@@ -355,7 +354,7 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
         }),
       );
     } catch (err) {
-      if ((err as Error).name !== 'ConditionalCheckFailedException') throw err;
+      if (!isConditionalCheckFailed(err)) throw err;
       const stored = await loadResult(ctx, identityId, date);
       if (stored) {
         if (stored.attemptId === attemptId) {
@@ -390,10 +389,7 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
    * GET /result (session first, else x-anon-id); no identity → empty list.
    * TTL-expired anonymous rows are filtered out (DynamoDB deletes lazily). */
   router.register('GET', '/results', async (ctx: Ctx) => {
-    const session = await getSession(ctx.ddb, ctx.config, ctx.cookies, ctx.now());
-    const anonHeader = ctx.headers['x-anon-id'];
-    const identityId =
-      session?.userId ?? (anonHeader && ANON_ID.test(anonHeader) ? anonHeader : undefined);
+    const identityId = await resolveIdentity(ctx);
     const body: ResultListEntry[] = [];
     if (identityId) {
       const nowMs = ctx.now();
@@ -427,12 +423,9 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
 
   router.register('GET', '/result', async (ctx: Ctx) => {
     const date = requireDate(ctx.query['date']);
-    const session = await getSession(ctx.ddb, ctx.config, ctx.cookies, ctx.now());
     // Anonymous identity travels in the x-anon-id header (documented in the
     // contract); ignored when a session is present (KTD10).
-    const anonHeader = ctx.headers['x-anon-id'];
-    const identityId =
-      session?.userId ?? (anonHeader && ANON_ID.test(anonHeader) ? anonHeader : undefined);
+    const identityId = await resolveIdentity(ctx);
     const stored = identityId ? await loadResult(ctx, identityId, date) : undefined;
     if (!stored) throw new ApiFailure(404, 'not-found', 'no result for that date', false);
     const response: ResultResponse = {

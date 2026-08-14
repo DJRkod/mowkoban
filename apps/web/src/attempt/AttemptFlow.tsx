@@ -174,10 +174,9 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
   }
   onMount(() => void load());
 
-  /** Streak is not in the U10 contract yet; read it defensively (U13). */
-  function streakOf(value: unknown): { streak?: number } {
-    const streak = (value as { streak?: unknown }).streak;
-    return typeof streak === 'number' ? { streak } : {};
+  /** The streak spread, exactOptionalPropertyTypes-safe (omitted when absent). */
+  function streakOf(value: { streak?: number }): { streak?: number } {
+    return typeof value.streak === 'number' ? { streak: value.streak } : {};
   }
 
   // ---- start / resume -----------------------------------------------------

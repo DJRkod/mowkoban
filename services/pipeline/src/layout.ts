@@ -76,6 +76,22 @@ export interface DayItem extends BankRecordFields {
   publishedAt?: string;
 }
 
+/** Exactly the shared BankRecordFields of a pool/day record, nothing else. */
+export function pickBankRecordFields(item: BankRecordFields): BankRecordFields {
+  return {
+    signature: item.signature,
+    bucket: item.bucket,
+    seed: item.seed,
+    level: item.level,
+    solution: item.solution,
+    moves: item.moves,
+    optimalMoves: item.optimalMoves,
+    metrics: item.metrics,
+    score: item.score,
+    weightsVersion: item.weightsVersion,
+  };
+}
+
 export const POOL_INDEX_KEY = 'pool-index';
 
 export function poolKey(bucket: Weekday, signature: string): string {

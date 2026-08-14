@@ -6,51 +6,23 @@
  * from the first activation (R31).
  */
 import { Component, Match, Switch, Show, createSignal, onMount } from 'solid-js';
-import type { MeResponse, SessionUser, UpdateNameResponse } from '@mowkoban/api-contract';
+import type { SessionUser } from '@mowkoban/api-contract';
 import { DISPLAY_NAME_MAX_LENGTH } from '@mowkoban/api-contract';
-import { apiPrefix, googleClientId } from '../config';
+import { googleClientId } from '../config';
+import {
+  claimAnonHistory,
+  deleteAccount,
+  fetchMe,
+  signInWithGoogle,
+  signOut as apiSignOut,
+  updateName,
+} from './api';
 import { renderSignInButton } from './gis';
 
 type MeState =
   | { status: 'loading' }
   | { status: 'signed-out' }
   | { status: 'signed-in'; user: SessionUser };
-
-/**
- * The server-minted anonymous identity (returned once by POST /score/submit)
- * lives in the attempt storage module — one source of truth for the key. It is
- * a one-time claim credential (U12/KTD10), cleared as soon as a claim succeeds.
- */
-import { storedAnonId, clearAnonId, ANON_KEY as ANON_ID_STORAGE_KEY } from '../attempt/storage';
-export { ANON_ID_STORAGE_KEY };
-
-async function post<T>(path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${apiPrefix}${path}`, {
-    method: 'POST',
-    credentials: 'same-origin',
-    headers: { 'content-type': 'application/json' },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  if (!res.ok) throw new Error(`request failed: ${res.status}`);
-  return (await res.json()) as T;
-}
-
-/**
- * U12 claim-on-sign-in: hand the stored anonId to the server so the visitor's
- * verified history follows them into the account, then forget the credential.
- * Failures keep the key so the next sign-in retries; sign-in itself never
- * fails because of the claim.
- */
-async function claimAnonHistory(): Promise<void> {
-  const anonId = storedAnonId();
-  if (!anonId) return;
-  try {
-    await post('/claim', { anonId });
-    clearAnonId();
-  } catch {
-    /* claim retried on a later sign-in */
-  }
-}
 
 export const AccountView: Component = () => {
   const [state, setState] = createSignal<MeState>({ status: 'loading' });
@@ -61,8 +33,7 @@ export const AccountView: Component = () => {
 
   async function refresh() {
     try {
-      const res = await fetch(`${apiPrefix}/me`, { credentials: 'same-origin' });
-      const me = (await res.json()) as MeResponse;
+      const me = await fetchMe();
       if (me.signedIn && me.user) {
         setState({ status: 'signed-in', user: me.user });
         setNameDraft(me.user.displayName);
@@ -82,7 +53,7 @@ export const AccountView: Component = () => {
     void renderSignInButton(container, googleClientId, (credential) => {
       void (async () => {
         try {
-          await post('/auth/google', { credential });
+          await signInWithGoogle(credential);
           await claimAnonHistory();
           await refresh();
         } catch {
@@ -96,7 +67,7 @@ export const AccountView: Component = () => {
     const displayName = nameDraft().trim();
     if (!displayName) return;
     try {
-      const res = await post<UpdateNameResponse>('/account/name', { displayName });
+      const res = await updateName(displayName);
       setState({ status: 'signed-in', user: res.user });
       setNameDraft(res.user.displayName);
       setError(undefined);
@@ -107,7 +78,7 @@ export const AccountView: Component = () => {
 
   async function signOut() {
     try {
-      await post('/auth/logout');
+      await apiSignOut();
     } catch {
       /* signed-out either way from the client's perspective */
     }
@@ -117,7 +88,7 @@ export const AccountView: Component = () => {
   async function confirmDelete() {
     if (confirmText() !== 'DELETE') return;
     try {
-      await post('/account/delete');
+      await deleteAccount();
       await refresh();
     } catch {
       setError('Deletion did not complete. It is safe to try again.');

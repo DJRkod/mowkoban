@@ -16,7 +16,7 @@ import { weekdayOfDate } from '@mowkoban/game-core/difficulty';
 
 import { getDayItem, getPoolIndex, getPoolItem, isConditionFailure } from './bankIo.js';
 import { send, type PipelineDeps } from './deps.js';
-import { addDaysISO, poolKey, type DayItem } from './layout.js';
+import { addDaysISO, pickBankRecordFields, poolKey, type DayItem } from './layout.js';
 
 export interface AssignOpts {
   /** First date to assign (YYYY-MM-DD, UTC calendar). */
@@ -63,16 +63,7 @@ export async function runAssignCalendar(
       const dayItem: DayItem = {
         date,
         kind: 'day',
-        signature: pool.signature,
-        bucket: pool.bucket,
-        seed: pool.seed,
-        level: pool.level,
-        solution: pool.solution,
-        moves: pool.moves,
-        optimalMoves: pool.optimalMoves,
-        metrics: pool.metrics,
-        score: pool.score,
-        weightsVersion: pool.weightsVersion,
+        ...pickBankRecordFields(pool),
         assignedAt,
       };
       try {

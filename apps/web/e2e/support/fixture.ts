@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Level } from '@mowkoban/game-core/engine';
+import { dateForToday } from '../../src/attempt/date';
 
 export interface Fixture {
   level: Level;
@@ -22,17 +23,11 @@ export function loadFixture(): Fixture {
   return cached;
 }
 
-/** The client-local ISO date, matching the app's dateForToday(). */
-export function localToday(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
+/** The client-local ISO date — the app's own dateForToday(), reused. */
+export { dateForToday as localToday };
 
 /** The ISO date `days` before the client-local today (DST-safe via UTC math). */
 export function localDaysAgo(days: number): string {
-  const [y, m, d] = localToday().split('-').map(Number);
+  const [y, m, d] = dateForToday().split('-').map(Number);
   return new Date(Date.UTC(y!, m! - 1, d! - days)).toISOString().slice(0, 10);
 }

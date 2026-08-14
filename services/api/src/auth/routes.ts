@@ -17,7 +17,7 @@ import {
   type UpdateNameRequest,
   type UpdateNameResponse,
 } from '@mowkoban/api-contract';
-import { ApiFailure, type BaseDeps, type RequestContext, type Router } from '../lib/http';
+import { ApiFailure, isConditionalCheckFailed, type BaseDeps, type Router } from '../lib/http';
 import { hashId } from '../lib/log';
 import { InvalidCredentialError, type GoogleVerifier } from './google';
 import { deleteAccountData } from './deleteAccount';
@@ -26,8 +26,8 @@ import {
   createSession,
   deleteSession,
   getSession,
+  requireSession,
   type DocClientLike,
-  type Session,
 } from './sessions';
 
 export interface AuthDeps extends BaseDeps {
@@ -37,18 +37,10 @@ export interface AuthDeps extends BaseDeps {
   now: () => number;
 }
 
-type Ctx = RequestContext & AuthDeps;
-
 interface UserRow {
   userId: string;
   displayName: string;
   createdAt: number;
-}
-
-async function requireSession(ctx: Ctx): Promise<Session> {
-  const session = await getSession(ctx.ddb, ctx.config, ctx.cookies, ctx.now());
-  if (!session) throw new ApiFailure(401, 'UNAUTHENTICATED', 'sign-in required', false);
-  return session;
 }
 
 function normalizeName(raw: unknown): string | undefined {
@@ -153,7 +145,7 @@ export function registerAuthRoutes(router: Router<AuthDeps>): void {
         }),
       );
     } catch (err) {
-      if ((err as Error).name === 'ConditionalCheckFailedException') {
+      if (isConditionalCheckFailed(err)) {
         throw new ApiFailure(401, 'UNAUTHENTICATED', 'sign-in required', false);
       }
       throw err;
