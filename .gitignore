@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+cdk.out/
+.env
+.env.*
+*.log
+playwright-report/
+test-results/
+.vite/

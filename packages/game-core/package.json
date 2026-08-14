@@ -1,0 +1,21 @@
+{
+  "name": "@mowkoban/game-core",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./engine": "./src/engine/index.ts",
+    "./generate": "./src/generate/index.ts",
+    "./difficulty": "./src/difficulty/index.ts",
+    "./signature": "./src/signature.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
