@@ -5,5 +5,7 @@
     "jsxImportSource": "solid-js",
     "lib": ["ES2023", "DOM", "DOM.Iterable"]
   },
-  "include": ["src", "test", "e2e", "vite.config.ts", "playwright.config.ts"]
+  "include": ["src", "test", "e2e", "dev", "vite.config.ts", "playwright.config.ts"],
+  // generate-fixture.ts is a tsx-run utility with an explicit .ts import path.
+  "exclude": ["dev/generate-fixture.ts"]
 }

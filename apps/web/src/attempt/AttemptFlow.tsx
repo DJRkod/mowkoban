@@ -114,8 +114,16 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
   const [elapsedMs, setElapsedMs] = createSignal(0);
   const [announcement, setAnnouncement] = createSignal('');
   const [displayResult, setDisplayResult] = createSignal<DisplayResult | null>(null);
-  const [freePlayOpen, setFreePlayOpen] = createSignal(false);
+  const [replaying, setReplaying] = createSignal(false);
   const [copied, setCopied] = createSignal(false);
+
+  /** The lawn shown under the score overlay: the finished board when we have
+   * it (right after a run), else the day's starting lawn (recap after a
+   * reload — the final state isn't persisted once the result is recorded). */
+  const finishedBoard = () => {
+    const lvl = level();
+    return board() ?? (lvl ? createBoardState(lvl) : null);
+  };
 
   // Non-reactive attempt bookkeeping.
   let moves: Direction[] = [];
@@ -386,8 +394,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
       <section data-testid={p.testid} class="attempt__result">
         <p class="attempt__date">{props.date}</p>
         <p class="attempt__score">
-          <strong>+{r().moves - r().optimalMoves}</strong> — {r().moves} moves (par{' '}
-          {r().optimalMoves})
+          <strong>+{r().moves - r().optimalMoves}</strong> {r().moves} moves · par {r().optimalMoves}
         </p>
         <p>Time {formatTime(r().timeMs)}</p>
         <Show when={r().late}>
@@ -401,9 +408,9 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
           <button type="button" onClick={() => void copyShareCard()}>
             {copied() ? 'Copied!' : 'Copy share card'}
           </button>
-          <Show when={level() && !freePlayOpen()}>
-            <button type="button" onClick={() => setFreePlayOpen(true)}>
-              Free play
+          <Show when={level()}>
+            <button type="button" onClick={() => setReplaying(true)}>
+              Replay
             </button>
           </Show>
         </div>
@@ -463,16 +470,34 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
             </Show>
           </section>
         </Match>
-        <Match when={phase() === 'result'}>
-          <ResultSummary testid="attempt-result" />
-          <Show when={freePlayOpen() && level()}>
-            <FreePlay level={level()!} />
-          </Show>
-        </Match>
-        <Match when={phase() === 'recap'}>
-          <ResultSummary testid="attempt-recap" />
-          <Show when={freePlayOpen() && level()}>
-            <FreePlay level={level()!} />
+        {/* Finished day: the lawn STAYS on screen with the score floating
+            over it; Replay swaps the view to an undo-friendly practice run.
+            Both keep the active view's date + HUD header, so the board never
+            reflows between playing, finishing, and replaying. */}
+        <Match when={phase() === 'result' || phase() === 'recap'}>
+          <Show
+            when={replaying() && level()}
+            fallback={
+              <Show when={finishedBoard()} fallback={<ResultSummary testid={phase() === 'recap' ? 'attempt-recap' : 'attempt-result'} />}>
+                <section class="attempt__active">
+                  <p class="attempt__date">{props.date}</p>
+                  <div class="attempt__hud">
+                    <span>{formatClock(displayResult()?.timeMs ?? 0)}</span>
+                    <span>
+                      {displayResult()?.moves} {displayResult()?.moves === 1 ? 'move' : 'moves'}
+                    </span>
+                  </div>
+                  <div class="attempt__finish">
+                    <Board level={level()!} state={finishedBoard()!} onMove={() => {}} disabled />
+                    <div class="attempt__overlay">
+                      <ResultSummary testid={phase() === 'recap' ? 'attempt-recap' : 'attempt-result'} />
+                    </div>
+                  </div>
+                </section>
+              </Show>
+            }
+          >
+            <Replay date={props.date} level={level()!} onBack={() => setReplaying(false)} />
           </Show>
         </Match>
         <Match when={phase() === 'rejected'}>
@@ -484,7 +509,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
           </section>
           {/* The player has already seen the board — no spoiler risk. */}
           <Show when={level()}>
-            <FreePlay level={level()!} />
+            <Replay date={props.date} level={level()!} />
           </Show>
         </Match>
       </Switch>
@@ -492,31 +517,72 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
   );
 };
 
-/** R8: replay the same board, visibly unscored. No persistence, no submission. */
-const FreePlay: Component<{ level: Level }> = (props) => {
-  const [state, setState] = createSignal(createBoardState(props.level));
-  const [count, setCount] = createSignal(0);
+/** R8: replay the same board, visibly unscored — and WITH undo (button or Z),
+ * so perfectionists can hunt the optimal route. No persistence, no submission.
+ * The "not scored" notice lives in the top bar's mode slot, and the header
+ * matches the active view (date + HUD) so the board doesn't reflow. */
+const Replay: Component<{ date: string; level: Level; onBack?: () => void }> = (props) => {
+  // Full state history: index 0 is the fresh lawn, the last entry is current.
+  const [history, setHistory] = createSignal<BoardState[]>([createBoardState(props.level)]);
   const [announcement, setAnnouncement] = createSignal('');
+  const state = () => history()[history().length - 1]!;
+  const count = () => history().length - 1;
+
+  const setModeSlot = (text: string) => {
+    const slot = document.querySelector('[data-slot="mode"]');
+    if (slot) slot.textContent = text;
+  };
 
   const onMove = (direction: Direction) => {
     const result = applyMove(props.level, state(), direction);
     if (!result.legal) return;
-    setState(result.state);
-    setCount((c) => c + 1);
+    setHistory((h) => [...h, result.state]);
     setAnnouncement(
       isComplete(result.state.grid) ? 'lawn complete' : `moved ${DIRECTION_WORD[direction]}`,
     );
   };
 
+  const undo = () => {
+    if (count() === 0) return;
+    setHistory((h) => h.slice(0, -1));
+    setAnnouncement('move undone');
+  };
+
   const restart = () => {
-    setState(createBoardState(props.level));
-    setCount(0);
+    setHistory([createBoardState(props.level)]);
     setAnnouncement('board reset');
   };
 
+  // Z = undo (same input guards as the Board's arrow/WASD listener).
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'z' && event.key !== 'Z') return;
+    const target = event.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+      return;
+    }
+    event.preventDefault();
+    undo();
+  };
+  onMount(() => {
+    window.addEventListener('keydown', onKeyDown);
+    setModeSlot('Replay — not scored');
+  });
+  onCleanup(() => {
+    window.removeEventListener('keydown', onKeyDown);
+    setModeSlot('');
+  });
+
   return (
-    <section data-testid="free-play" class="attempt__freeplay">
-      <p class="attempt__banner">Free play — not scored</p>
+    <section data-testid="attempt-replay" class="attempt__replay">
+      <p class="attempt__date">{props.date}</p>
+      <div class="attempt__hud">
+        <span>
+          {count()} {count() === 1 ? 'move' : 'moves'}
+        </span>
+        <Show when={isComplete(state().grid)}>
+          <span>lawn complete (not scored)</span>
+        </Show>
+      </div>
       <Board
         level={props.level}
         state={state()}
@@ -524,14 +590,18 @@ const FreePlay: Component<{ level: Level }> = (props) => {
         onRejected={(reason) => setAnnouncement(REJECT_WORD[reason])}
         announcement={announcement()}
       />
-      <p>
-        {count()} {count() === 1 ? 'move' : 'moves'}
-        <Show when={isComplete(state().grid)}> — lawn complete (not scored)</Show>
-      </p>
       <div class="actions">
+        <button type="button" onClick={undo} disabled={count() === 0}>
+          Undo (Z)
+        </button>
         <button type="button" onClick={restart}>
           Restart
         </button>
+        <Show when={props.onBack}>
+          <button type="button" onClick={() => props.onBack?.()}>
+            Back to result
+          </button>
+        </Show>
       </div>
     </section>
   );

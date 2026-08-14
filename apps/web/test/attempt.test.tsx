@@ -286,8 +286,8 @@ describe('already-played landing (F6)', () => {
     fireEvent.click(r.getByRole('button', { name: /copy/i }));
     await vi.waitFor(() => expect(clipboardWrites).toHaveLength(1));
     expect(clipboardWrites[0]).toBe(`Mowkoban ${DATE}\n+1 (2:10)\nhttps://mowkoban.com/?s=share`);
-    // Entry into free play exists.
-    expect(r.getByRole('button', { name: /free play/i })).toBeTruthy();
+    // Entry into replay exists.
+    expect(r.getByRole('button', { name: /replay/i })).toBeTruthy();
   });
 });
 
@@ -356,8 +356,9 @@ describe('submission retry (R30)', () => {
     expect(rejected.textContent).toMatch(/couldn't be recorded/i);
     // No result screen; the day has no official result.
     expect(r.queryByTestId('attempt-result')).toBeNull();
-    // Board immediately available for free play, visibly unscored.
-    expect(r.container.textContent).toMatch(/free play — not scored/i);
+    // Board immediately available for replay (its "not scored" notice lives
+    // in the top bar's mode slot, outside this component's container).
+    expect(r.getByTestId('attempt-replay')).toBeTruthy();
     expect(await r.findByRole('grid')).toBeTruthy();
     // Terminal: the localStorage attempt is cleared and submit is not retried.
     expect(localStorage.getItem(ATTEMPT_KEY)).toBeNull();
@@ -365,27 +366,59 @@ describe('submission retry (R30)', () => {
   });
 });
 
-describe('free play (R8 / AE7)', () => {
-  it('after the result, free play is visibly unscored and never calls submit again', async () => {
+describe('replay (R8 / AE7)', () => {
+  it('the finished lawn stays on screen with the score as an overlay', async () => {
     localStorage.setItem(HOWTO_KEY, '1');
     const r = renderFlow();
     await startAttempt(r);
     solve();
     await r.findByTestId('attempt-result');
 
-    fireEvent.click(r.getByRole('button', { name: /free play/i }));
-    expect(r.container.textContent).toMatch(/free play — not scored/i);
+    // The board did NOT disappear on finish: grid still rendered under the card.
+    expect(r.getByRole('grid')).toBeTruthy();
+  });
+
+  it('after the result, replay is visibly unscored, has undo, and never calls submit again', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    // The shell's top-bar mode slot, which Replay fills while mounted.
+    const modeSlot = document.createElement('span');
+    modeSlot.setAttribute('data-slot', 'mode');
+    document.body.appendChild(modeSlot);
+
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    await r.findByTestId('attempt-result');
+    expect(modeSlot.textContent).toBe('');
+
+    fireEvent.click(r.getByRole('button', { name: /replay/i }));
+    expect(modeSlot.textContent).toMatch(/replay — not scored/i);
     const grid = await r.findByRole('grid');
     expect(grid).toBeTruthy();
 
-    // Solve it again in free play: no new submission, no persistence.
+    // Undo: one move on, then back off via the button, then again via Z.
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(r.container.textContent).toMatch(/1 move(?!s)/);
+    fireEvent.click(r.getByRole('button', { name: /undo/i }));
+    expect(r.container.textContent).toMatch(/0 moves/);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'z' });
+    expect(r.container.textContent).toMatch(/0 moves/);
+
+    // Solve it again in replay: no new submission, no persistence.
     solve();
     expect(submitCalls()).toHaveLength(1);
     expect(localStorage.getItem(ATTEMPT_KEY)).toBeNull();
-    // The official result stays on screen territory: still no second submit even after restart.
+    // Still no second submit even after restart.
     fireEvent.click(r.getByRole('button', { name: /restart/i }));
     solve();
     expect(submitCalls()).toHaveLength(1);
+
+    // Back to result restores the overlay view and clears the mode badge.
+    fireEvent.click(r.getByRole('button', { name: /back to result/i }));
+    expect(r.getByTestId('attempt-result')).toBeTruthy();
+    expect(modeSlot.textContent).toBe('');
+    modeSlot.remove();
   });
 });
 

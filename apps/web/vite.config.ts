@@ -1,8 +1,10 @@
 import { defineConfig } from 'vitest/config';
 import solid from 'vite-plugin-solid';
+import { mockApi } from './dev/mock-api';
 
 export default defineConfig({
-  plugins: [solid()],
+  // mockApi is dev-server-only (apply: 'serve'); production builds are untouched.
+  plugins: [solid(), mockApi()],
   build: {
     target: 'es2022',
     sourcemap: true,

@@ -4,47 +4,62 @@
   list-style: none;
   margin: 0;
   padding: 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius, 1rem);
+  overflow: hidden;
 }
 
-.archive__row {
-  border-bottom: 1px solid rgba(127, 127, 127, 0.25);
+.archive__row + .archive__row {
+  border-top: 1px solid var(--color-border);
 }
 
-.archive__link {
+/* Row links are quiet (text-colored); .content's accent-link rule is for
+ * inline links, so this override needs the extra specificity. */
+.content a.archive__link {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 0.5rem;
-  padding: 0.6rem 0.25rem;
+  padding: 0.65rem 0.9rem;
   color: inherit;
+  font-weight: inherit;
+  text-decoration: none;
+  transition: background-color var(--motion-duration, 150ms) ease;
+}
+
+.content a.archive__link:hover,
+.content a.archive__link:focus-visible {
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
   text-decoration: none;
 }
 
 .archive__play {
   font-weight: 600;
+  color: var(--color-accent);
 }
 
 .archive__late {
   font-size: 0.75em;
-  opacity: 0.65;
+  color: var(--color-text-muted);
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
 
 .archive__unofficial {
   font-size: 0.85em;
-  opacity: 0.75;
+  color: var(--color-text-muted);
 }
 
 .archive__row--skeleton {
-  padding: 0.6rem 0.25rem;
+  padding: 0.65rem 0.9rem;
 }
 
 .archive__skeleton {
   display: block;
   height: 1em;
   border-radius: 4px;
-  background: rgba(127, 127, 127, 0.2);
+  background: color-mix(in srgb, var(--color-text) 14%, transparent);
   animation: archive-pulse 1.2s ease-in-out infinite;
 }
 
