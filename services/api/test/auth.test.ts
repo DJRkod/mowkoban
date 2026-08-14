@@ -422,6 +422,27 @@ describe('POST /account/delete', () => {
     }
   });
 
+  it('re-sweeps history after the user row is gone: a result landing mid-deletion cannot resurrect', async () => {
+    const h = makeHarness();
+    const { cookie } = await signIn(h);
+    await seedUserData(h, 'sub-1');
+
+    // Snapshot race: a submit commits its TTL-less row AFTER the stage-2
+    // sweep read its snapshot but before stage 4 removes the user row.
+    let injected = false;
+    h.ddb.onDelete((table) => {
+      if (table === 'users' && !injected) {
+        injected = true;
+        h.ddb.seed('results', { identityId: 'sub-1', date: '2026-08-14', moves: 11 });
+      }
+    });
+
+    const res = await call(h.app, 'POST', '/account/delete', { cookie });
+    expect(res.status).toBe(200);
+    expect(injected).toBe(true);
+    expect(rowsForUser(h, 'sub-1')).toBe(0);
+  });
+
   it('requires a session', async () => {
     const h = makeHarness();
     const res = await call(h.app, 'POST', '/account/delete', {});

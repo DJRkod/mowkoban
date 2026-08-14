@@ -18,6 +18,7 @@
 import { QueryCommand } from '@aws-sdk/lib-dynamodb';
 import type { DocClientLike } from '../auth/sessions';
 import { liveItem } from '../score/ttl';
+import { isPuzzleDate } from '../score/window';
 
 /** Items fetched per page while walking backwards (bounds one round trip). */
 export const STREAK_PAGE_SIZE = 32;
@@ -70,6 +71,7 @@ export async function deriveStreak(
     for (const raw of (res.Items ?? []) as StreakRow[]) {
       const item = liveItem(raw, nowMs);
       if (!item) continue; // past-TTL anonymous row: absent
+      if (!isPuzzleDate(item.date)) continue; // claim marker row: not a result
       if (asOfDate !== undefined && item.date > asOfDate) continue;
       if (expected === undefined) {
         // Anchoring: the newest OFFICIAL result starts the streak; newer late

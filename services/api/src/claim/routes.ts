@@ -17,7 +17,7 @@
  * with `if_not_exists(claimedBy, :me)` — exactly one account can ever become
  * the owner, and a repeat claim by the same owner proceeds idempotently.
  *
- * Contract with U10's submit path (to be honored there later): before
+ * Contract with U10's submit path (honored in score/routes.ts): before
  * recording an anonymous result, a submit may Get {identityId: anonId,
  * date: 'meta'}; a live marker with `claimedBy` means the credential is
  * consumed — the submission should be redirected to the owning account or

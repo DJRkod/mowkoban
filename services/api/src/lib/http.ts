@@ -88,10 +88,21 @@ export function isConditionalCheckFailed(err: unknown): boolean {
   return (err as Error).name === 'ConditionalCheckFailedException';
 }
 
-/** The calling client's IP. Behind CloudFront + API Gateway the caller chain
- * arrives in x-forwarded-for; the first entry is the client. */
+/** The calling client's IP for rate-limit keying.
+ *
+ * x-forwarded-for is APPENDED to by each trusted hop, so any leading entries
+ * are client-supplied and freely spoofable — keying on the FIRST entry would
+ * let one machine mint unlimited identities. Behind CloudFront + API Gateway
+ * the trustworthy viewer address is the one CloudFront observed and appended:
+ * with the API Gateway hop's own entry after it, that is the second-from-last
+ * entry; with a single entry (direct/test traffic) it is the entry itself. */
 export function clientIp(ctx: { headers: Record<string, string> }): string {
-  return ctx.headers['x-forwarded-for']?.split(',')[0]?.trim() || 'unknown';
+  const parts = (ctx.headers['x-forwarded-for'] ?? '')
+    .split(',')
+    .map((p) => p.trim())
+    .filter((p) => p !== '');
+  if (parts.length === 0) return 'unknown';
+  return parts.length >= 2 ? parts[parts.length - 2]! : parts[0]!;
 }
 
 export interface Router<TDeps extends BaseDeps> {

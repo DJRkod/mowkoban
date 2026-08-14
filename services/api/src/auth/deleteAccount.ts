@@ -57,11 +57,14 @@ export async function deleteAccountData(
   log.info('account_delete_stage', { stage: 'sessions', userHash, count: sessions.length });
 
   // Stage 2: results, then attempts (identityId = userId for signed-in rows).
-  for (const table of [config.tables.results, config.tables.attempts]) {
-    const rows = await queryAll(ddb, table, 'identityId', userId);
-    await Promise.all(rows.map((r) => del(table, { identityId: r.identityId, date: r.date })));
-    log.info('account_delete_stage', { stage: 'history', table, userHash, count: rows.length });
-  }
+  const sweepHistory = async (stage: string) => {
+    for (const table of [config.tables.results, config.tables.attempts]) {
+      const rows = await queryAll(ddb, table, 'identityId', userId);
+      await Promise.all(rows.map((r) => del(table, { identityId: r.identityId, date: r.date })));
+      log.info('account_delete_stage', { stage, table, userHash, count: rows.length });
+    }
+  };
+  await sweepHistory('history');
 
   // Stage 3: both directions of every friend edge, plus invite-token rows.
   // The reverse row is the mirrored edge for a friend, the lookup row for an
@@ -81,4 +84,10 @@ export async function deleteAccountData(
   // Stage 4: the user row — the completion marker — last.
   await del(config.tables.users, { userId });
   log.info('account_delete_stage', { stage: 'user', userHash });
+
+  // Snapshot race: a submit that landed after the stage-2 sweep read its
+  // snapshot would leave a TTL-less result row that resurrects after deletion.
+  // Re-run the sweep once now that the user row is gone (deletes are
+  // idempotent, so this is safe on every rerun).
+  await sweepHistory('history-resweep');
 }

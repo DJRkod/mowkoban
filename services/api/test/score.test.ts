@@ -395,6 +395,50 @@ describe('POST /score/submit — anonymous identity', () => {
     expect(rows[0]).not.toHaveProperty('expiresAt');
   });
 
+  it('records under the owning account when the anonId carries a live claim marker', async () => {
+    const h = makeHarness();
+    const anonId = 'a'.repeat(32);
+    const nowSec = Math.floor(h.clock.now / 1000);
+    // The marker the claim flow writes (claim/routes.ts): credential consumed.
+    h.ddb.seed('results', {
+      identityId: anonId,
+      date: 'meta',
+      claimedBy: 'sub-1',
+      claimedAt: nowSec,
+      expiresAt: nowSec + 90 * 24 * 60 * 60,
+    });
+
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody({ anonId }) });
+    expect(res.status).toBe(200);
+    // No minted anonId rides back: the credential is dead.
+    expect(res.body).not.toHaveProperty('anonId');
+
+    const rows = h.ddb.items('results').filter((r) => r.date !== 'meta');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ identityId: 'sub-1', date: TODAY });
+    // Account row: never a TTL.
+    expect(rows[0]).not.toHaveProperty('expiresAt');
+    const agg = h.ddb.items('counters').find((i) => i.counterId === `agg#${TODAY}`);
+    expect(agg).toMatchObject({ signedInCount: 1, anonCount: 0 });
+  });
+
+  it('ignores an EXPIRED claim marker: records under the anonId as before', async () => {
+    const h = makeHarness();
+    const anonId = 'a'.repeat(32);
+    h.ddb.seed('results', {
+      identityId: anonId,
+      date: 'meta',
+      claimedBy: 'sub-1',
+      claimedAt: 0,
+      expiresAt: Math.floor(h.clock.now / 1000) - 1, // lapsed with the identity
+    });
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody({ anonId }) });
+    expect(res.status).toBe(200);
+    const rows = h.ddb.items('results').filter((r) => r.date !== 'meta');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.identityId).toBe(anonId);
+  });
+
   it('rate-limits an anonymous-ID minting burst from one IP with 429 retryable', async () => {
     const h = makeHarness();
     let limited;
@@ -413,6 +457,41 @@ describe('POST /score/submit — anonymous identity', () => {
       headers: { 'x-forwarded-for': '198.51.100.1' },
     });
     expect(other.status).toBe(200);
+  });
+
+  it('keys the mint limiter on the infrastructure-appended XFF entry, not the spoofable first one', async () => {
+    const h = makeHarness();
+    // The client controls the leading entries; CloudFront appends the viewer
+    // address (second-from-last once API Gateway adds its own hop entry).
+    let limited;
+    for (let i = 0; i < 25; i++) {
+      limited = await call(h.app, 'POST', '/score/submit', {
+        body: submitBody(),
+        headers: { 'x-forwarded-for': `10.${i}.0.1, 203.0.113.50, 172.31.0.9` },
+      });
+      if (limited.status === 429) break;
+    }
+    expect(limited!.status).toBe(429); // spoofed first entries did not evade
+    // A genuinely different viewer address still mints.
+    const other = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody(),
+      headers: { 'x-forwarded-for': '10.0.0.1, 198.51.100.77, 172.31.0.9' },
+    });
+    expect(other.status).toBe(200);
+  });
+});
+
+describe('POST /score/submit — aggregate bump is best-effort', () => {
+  it('still returns 200 with the recorded score when the counters update throws', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    h.ddb.failOnce((op) => op.type === 'update' && op.table === 'counters');
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ moves: SOLUTION.length, late: false });
+    // The result committed; only the aggregate increment was lost.
+    expect(h.ddb.items('results')).toHaveLength(1);
+    expect(h.ddb.items('counters')).toHaveLength(0);
   });
 });
 
@@ -607,6 +686,25 @@ describe('GET /results (U14 archive listing)', () => {
     const anonymous = await call(h.app, 'GET', '/results', {});
     expect(anonymous.status).toBe(200);
     expect(anonymous.body).toEqual([]);
+  });
+
+  it('never emits the claim marker row as a phantom entry', async () => {
+    const h = makeHarness();
+    const anonId = 'a'.repeat(32);
+    const nowSec = Math.floor(h.clock.now / 1000);
+    h.ddb.seed('results', resultRow(anonId, '2026-08-13', { expiresAt: nowSec + 60 }));
+    // The claim flow's marker row shares the identity's partition ('meta'
+    // sorts after every YYYY-MM-DD, so it is the first row descending).
+    h.ddb.seed('results', {
+      identityId: anonId,
+      date: 'meta',
+      claimedBy: 'sub-9',
+      claimedAt: nowSec,
+      expiresAt: nowSec + 60,
+    });
+    const res = await call(h.app, 'GET', '/results', { headers: { 'x-anon-id': anonId } });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([{ date: '2026-08-13', moves: 12, optimalMoves: 10, late: false }]);
   });
 
   it('pages through a history larger than one Query page, still descending', async () => {

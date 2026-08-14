@@ -19,7 +19,7 @@ import { DISTRIBUTION_BUCKETS, type StatsResponse, type StreakResponse } from '@
 import { type BaseDeps, type RequestContext, type Router } from '../lib/http';
 import { resolveIdentity, type DocClientLike } from '../auth/sessions';
 import { liveItem } from '../score/ttl';
-import { requireDate } from '../score/window';
+import { isPuzzleDate, requireDate } from '../score/window';
 import { deriveStreak } from './streak';
 
 export interface StatsDeps extends BaseDeps {
@@ -54,7 +54,7 @@ async function loadOfficialHistory(ctx: Ctx, identityId: string): Promise<Histor
     );
     for (const raw of (res.Items ?? []) as HistoryRow[]) {
       const item = liveItem(raw, ctx.now());
-      if (item && !item.late) rows.push(item);
+      if (item && !item.late && isPuzzleDate(item.date)) rows.push(item);
     }
     startKey = res.LastEvaluatedKey as Record<string, unknown> | undefined;
   } while (startKey !== undefined);

@@ -29,10 +29,11 @@ import { replay, type Direction, type Level } from '@mowkoban/game-core';
 import { ApiFailure, clientIp, isConditionalCheckFailed, type BaseDeps, type RequestContext, type Router } from '../lib/http';
 import { hashId } from '../lib/log';
 import { getSession, resolveIdentity, type DocClientLike } from '../auth/sessions';
+import { CLAIM_MARKER_DATE } from '../claim/routes';
 import { deriveStreak } from '../stats/streak';
 import { createMintLimiter, type MintLimiter } from './rateLimit';
 import { ANON_TTL_SECONDS, liveItem } from './ttl';
-import { dateWindow, requireDate, withinWindow, IN_WINDOW_START_EXTENSION_MS } from './window';
+import { dateWindow, isPuzzleDate, requireDate, withinWindow, IN_WINDOW_START_EXTENSION_MS } from './window';
 
 export interface ScoreDeps extends BaseDeps {
   ddb: DocClientLike;
@@ -297,8 +298,26 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
       identityId = session.userId;
       anonymous = false;
     } else if (typeof body.anonId === 'string' && ANON_ID_PATTERN.test(body.anonId)) {
-      identityId = body.anonId;
-      anonymous = true;
+      // Claim contract (documented in claim/routes.ts): a live marker row means
+      // the anonId is a consumed one-time credential — record the result under
+      // the owning account (no TTL, no minted anonId), never the dead anonId.
+      const markerRes = await ctx.ddb.send(
+        new GetCommand({
+          TableName: ctx.config.tables.results,
+          Key: { identityId: body.anonId, date: CLAIM_MARKER_DATE },
+        }),
+      );
+      const marker = liveItem(
+        markerRes.Item as { claimedBy?: string; expiresAt?: number } | undefined,
+        ctx.now(),
+      );
+      if (marker && typeof marker.claimedBy === 'string') {
+        identityId = marker.claimedBy;
+        anonymous = false;
+      } else {
+        identityId = body.anonId;
+        anonymous = true;
+      }
     } else {
       const limiter = ctx.mintLimiter ?? defaultMintLimiter;
       if (!limiter.tryTake(clientIp(ctx), ctx.now())) {
@@ -372,7 +391,18 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
     }
 
     // 7. Per-date aggregate (shape documented on bumpAggregate; U16 reads it).
-    await bumpAggregate(ctx, row, anonymous);
+    // Best-effort: the result row is already committed, so failing the whole
+    // request here would 500 a recorded score AND permanently drop the
+    // increment (the idempotent-resubmission path never re-bumps). The
+    // aggregate is eventually consistent by design; log and move on.
+    try {
+      await bumpAggregate(ctx, row, anonymous);
+    } catch (err) {
+      ctx.log.warn('aggregate-bump-failed', {
+        identityHash: hashId(identityId),
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
 
     ctx.log.info('score-recorded', { identityHash: hashId(identityId) });
 
@@ -408,6 +438,7 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
         for (const raw of (res.Items ?? []) as ResultItem[]) {
           const item = liveItem(raw, nowMs);
           if (!item) continue;
+          if (!isPuzzleDate(item.date)) continue; // claim marker row: not a result
           body.push({
             date: item.date,
             moves: item.moves,

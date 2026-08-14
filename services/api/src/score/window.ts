@@ -32,6 +32,15 @@ export function isValidIsoDate(date: string): boolean {
   return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === date;
 }
 
+/** True for a results-table sort key that is a real puzzle date. The claim
+ * marker row (date: 'meta', see claim/routes.ts) shares the results table, so
+ * every history/streak walk must skip non-date sort keys or it would anchor a
+ * streak on the marker (previousDate('meta') throws) and emit phantom archive
+ * entries. */
+export function isPuzzleDate(date: string): boolean {
+  return isValidIsoDate(date);
+}
+
 /** A request-supplied date, or the shared 400 failure every route uses. */
 export function requireDate(raw: unknown): string {
   if (typeof raw !== 'string' || !isValidIsoDate(raw)) {
