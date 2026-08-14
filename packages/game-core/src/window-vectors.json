@@ -1,0 +1,65 @@
+[
+  {
+    "nowUtc": "2026-08-14T12:00:00Z",
+    "date": "2026-08-01",
+    "withinWindow": false,
+    "futureBlocked": false,
+    "note": "clearly past date: window long closed, but the edge gate always lets past dates through for the archive"
+  },
+  {
+    "nowUtc": "2026-08-14T12:00:00Z",
+    "date": "2026-08-14",
+    "withinWindow": true,
+    "futureBlocked": false,
+    "note": "date valid now (it is 2026-08-14 in every timezone at 12:00Z)"
+  },
+  {
+    "nowUtc": "2026-08-14T08:59:59Z",
+    "date": "2026-08-15",
+    "withinWindow": false,
+    "futureBlocked": true,
+    "note": "tomorrow, one second before its earliest valid instant minus grace (gate opens 2026-08-14T09:00:00Z = 2026-08-15T00:00 UTC+14 minus 1h grace)"
+  },
+  {
+    "nowUtc": "2026-08-14T09:00:00Z",
+    "date": "2026-08-15",
+    "withinWindow": true,
+    "futureBlocked": false,
+    "note": "tomorrow, exactly at the gate-open instant: reject only while still strictly in the future"
+  },
+  {
+    "nowUtc": "2026-08-14T09:00:01Z",
+    "date": "2026-08-15",
+    "withinWindow": true,
+    "futureBlocked": false,
+    "note": "tomorrow, one second after the gate opened"
+  },
+  {
+    "nowUtc": "2026-08-14T12:00:00Z",
+    "date": "2026-08-16",
+    "withinWindow": false,
+    "futureBlocked": true,
+    "note": "day after tomorrow: gate opens 2026-08-15T09:00:00Z, still far in the future"
+  },
+  {
+    "nowUtc": "2026-08-31T08:00:00Z",
+    "date": "2026-09-01",
+    "withinWindow": false,
+    "futureBlocked": true,
+    "note": "month boundary, before the gate opens at 2026-08-31T09:00:00Z"
+  },
+  {
+    "nowUtc": "2026-08-31T10:30:00Z",
+    "date": "2026-09-01",
+    "withinWindow": true,
+    "futureBlocked": false,
+    "note": "month boundary, after 2026-09-01 became valid at UTC+14 (2026-08-31T10:00:00Z)"
+  },
+  {
+    "nowUtc": "2027-01-01T02:00:00Z",
+    "date": "2026-12-30",
+    "withinWindow": false,
+    "futureBlocked": false,
+    "note": "year boundary, past date: window ended 2026-12-31T13:00:00Z (24:00 UTC-12 plus 1h grace), edge gate still passes it"
+  }
+]
