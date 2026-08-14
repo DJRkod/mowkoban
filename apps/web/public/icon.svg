@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Placeholder icon: a geometric grass tile. Clearly not final art; the
+       owner's real icon replaces this file (same name) with no code changes. -->
+  <rect width="64" height="64" rx="8" fill="#4a8f3c" />
+  <rect x="8" y="8" width="16" height="16" fill="#5da34c" />
+  <rect x="40" y="8" width="16" height="16" fill="#5da34c" />
+  <rect x="24" y="24" width="16" height="16" fill="#5da34c" />
+  <rect x="8" y="40" width="16" height="16" fill="#5da34c" />
+  <rect x="40" y="40" width="16" height="16" fill="#5da34c" />
+</svg>

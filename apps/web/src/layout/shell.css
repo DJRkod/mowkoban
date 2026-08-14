@@ -1,0 +1,190 @@
+/* ==========================================================================
+ * SHELL LAYOUT — mobile-first, portrait phone and desktop as equals (R22).
+ * Palette lives in CSS custom properties; light and dark token sets follow
+ * prefers-color-scheme. prefers-reduced-motion zeroes the shared motion token.
+ * ========================================================================== */
+
+:root {
+  /* palette (light) */
+  --color-bg: #f2f0e6;
+  --color-surface: #ffffff;
+  --color-text: #24301f;
+  --color-text-muted: #5c6653;
+  --color-accent: #4a8f3c;
+  --color-accent-contrast: #ffffff;
+  --color-border: #d6d2c2;
+
+  /* tile palette (consumed by styles/tiles.css) */
+  --color-rock: #8a8577;
+  --color-rock-dot: #6b675c;
+  --color-mowed: #d9e8c4;
+  --color-grass: #7cba5d;
+  --color-grass-check: #6fae51;
+  --color-tallgrass: #3e7d33;
+  --color-tallgrass-stripe: #2f6127;
+
+  /* geometry & motion */
+  --tile-radius: 4px;
+  --space: 0.75rem;
+  --topbar-height: 3.25rem;
+  --content-max-width: 40rem;
+  --motion-duration: 150ms;
+
+  /* safe areas (viewport-fit=cover) */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #161b12;
+    --color-surface: #1c2b18;
+    --color-text: #e4e9dc;
+    --color-text-muted: #9aa78e;
+    --color-accent: #6cb257;
+    --color-accent-contrast: #10160c;
+    --color-border: #33402b;
+
+    --color-rock: #5c594f;
+    --color-rock-dot: #47453d;
+    --color-mowed: #a6b98c;
+    --color-grass: #5d9a43;
+    --color-grass-check: #518a3a;
+    --color-tallgrass: #2f6127;
+    --color-tallgrass-stripe: #24491e;
+  }
+}
+
+/* Motion hook: components animate with var(--motion-duration); reduced motion
+ * collapses every shell transition to instant. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-duration: 0ms;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  line-height: 1.4;
+}
+
+/* --- shell grid: top bar / main / ad slot ------------------------------- */
+
+.shell {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+}
+
+/* --- top bar ------------------------------------------------------------- */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space);
+  min-height: var(--topbar-height);
+  padding: calc(var(--safe-top) + 0.25rem) var(--space) 0.25rem;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.topbar__title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.topbar__date {
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+  margin-inline-end: auto;
+}
+
+.topbar__nav {
+  display: flex;
+  gap: calc(var(--space) * 0.75);
+}
+
+.topbar__nav a {
+  color: var(--color-text-muted);
+  text-decoration: none;
+  font-size: 0.85rem;
+  padding: 0.35rem 0.4rem;
+  border-radius: 4px;
+}
+
+.topbar__nav a:hover,
+.topbar__nav a:focus-visible {
+  color: var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* --- main content region -------------------------------------------------- */
+
+.content {
+  width: 100%;
+  max-width: var(--content-max-width);
+  margin-inline: auto;
+  padding: var(--space);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space);
+}
+
+/* Primary actions sit at the bottom of the content column on small
+ * viewports so they stay thumb-reachable; on desktop they flow inline. */
+.actions {
+  display: flex;
+  gap: var(--space);
+  justify-content: center;
+}
+
+@media (max-width: 480px) {
+  .content {
+    /* push .actions (last child) to the bottom of the viewport column */
+    min-height: calc(100dvh - var(--topbar-height));
+  }
+
+  .actions {
+    margin-top: auto;
+    position: sticky;
+    bottom: 0;
+    padding-bottom: calc(var(--safe-bottom) + var(--space));
+  }
+}
+
+/* --- ad slot (R23) -------------------------------------------------------- *
+ * Documented ad surface: a collapsed region below the board/result area in
+ * both layouts. When ads are enabled it becomes a horizontally centered
+ * banner (mobile: 320x50-class, desktop: 728x90-class). While adsEnabled is
+ * false the component renders NOTHING, so this region occupies zero height. */
+
+.ad-slot {
+  display: flex;
+  justify-content: center;
+  padding: var(--space);
+  min-height: 50px;
+}
+
+@media (min-width: 768px) {
+  .ad-slot {
+    min-height: 90px;
+  }
+}
