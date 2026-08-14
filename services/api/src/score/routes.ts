@@ -27,6 +27,7 @@ import { replay, type Direction, type Level } from '@mowkoban/game-core';
 import { ApiFailure, type BaseDeps, type RequestContext, type Router } from '../lib/http';
 import { hashId } from '../lib/log';
 import { getSession, type DocClientLike } from '../auth/sessions';
+import { deriveStreak } from '../stats/streak';
 import { createMintLimiter, type MintLimiter } from './rateLimit';
 import { liveItem } from './ttl';
 import { dateWindow, isValidIsoDate, withinWindow, IN_WINDOW_START_EXTENSION_MS } from './window';
@@ -175,15 +176,23 @@ async function isLate(ctx: Ctx, identityId: string, date: string, signedIn: bool
   return !(attempt && attempt.startedAt >= w.startMs && attempt.startedAt <= w.endMs);
 }
 
-function toSubmitResponse(row: ResultItem, mintedAnonId?: string): ScoreSubmitResponse {
+function toSubmitResponse(row: ResultItem, streak: number, mintedAnonId?: string): ScoreSubmitResponse {
   return {
     moves: row.moves,
     optimalMoves: row.optimalMoves,
     wasted: row.wasted,
     timeMs: row.timeMs,
     late: row.late,
+    streak,
     ...(mintedAnonId !== undefined ? { anonId: mintedAnonId } : {}),
   };
+}
+
+/** U13 wiring: the current streak, derived AFTER recording, rides on the
+ * submit and result responses so the share card and recap screen show it
+ * without extra round trips. One derivation everywhere (stats/streak.ts). */
+function currentStreak(ctx: Ctx, identityId: string): Promise<number> {
+  return deriveStreak(ctx.ddb, ctx.config.tables.results, identityId, ctx.now());
 }
 
 /**
@@ -348,7 +357,10 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
         if (stored.attemptId === attemptId) {
           // Idempotent resubmission after a lost response: same score, no
           // second aggregate increment.
-          return { status: 200, body: toSubmitResponse(stored, mintedAnonId) };
+          return {
+            status: 200,
+            body: toSubmitResponse(stored, await currentStreak(ctx, identityId), mintedAnonId),
+          };
         }
         throw new ApiFailure(409, 'already-played', 'a result is already recorded for that date', false);
       }
@@ -361,8 +373,12 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
 
     ctx.log.info('score-recorded', { identityHash: hashId(identityId) });
 
-    // 8. Post-result response: first reveal of optimalMoves, never the solution.
-    return { status: 200, body: toSubmitResponse(row, mintedAnonId) };
+    // 8. Post-result response: first reveal of optimalMoves, never the
+    //    solution — plus the streak the share card consumes (U13).
+    return {
+      status: 200,
+      body: toSubmitResponse(row, await currentStreak(ctx, identityId), mintedAnonId),
+    };
   });
 
   router.register('GET', '/result', async (ctx: Ctx) => {
@@ -382,6 +398,8 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
       wasted: stored.wasted,
       timeMs: stored.timeMs,
       late: stored.late,
+      // U13: the recap screen reads the streak straight off this response.
+      streak: await currentStreak(ctx, stored.identityId),
     };
     return { status: 200, body: response };
   });
