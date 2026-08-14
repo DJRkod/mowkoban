@@ -6,6 +6,7 @@
  *   tsx src/cli.ts publish        [--start YYYY-MM-DD] [--dry-run]
  *   tsx src/cli.ts verify         [--start YYYY-MM-DD] [--dry-run]
  *   tsx src/cli.ts depth-report   [--min-days N] [--dry-run]
+ *   tsx src/cli.ts recalibrate    [--dry-run --min-results N --today YYYY-MM-DD]
  *   tsx src/cli.ts all            (generate -> assign -> publish -> verify -> depth)
  *
  * With flags but no subcommand (the Verification Contract gate:
@@ -23,6 +24,7 @@ import { runGenerate } from './generate.js';
 import { realDeps } from './handler.js';
 import { isoDateUTC } from './layout.js';
 import { runPublish, runVerify } from './publish.js';
+import { MIN_RESULTS_DEFAULT, runRecalibrate, type RecalibrateDeps } from './recalibrate/index.js';
 
 interface Flags {
   dryRun: boolean;
@@ -31,6 +33,8 @@ interface Flags {
   years: number;
   start: string;
   minDays: number;
+  minResults: number;
+  today: string;
   table: string | undefined;
   bucket: string | undefined;
 }
@@ -44,6 +48,8 @@ function parseArgs(argv: string[]): { command: string | undefined; flags: Flags 
     years: 3,
     start: isoDateUTC(new Date()),
     minDays: 180,
+    minResults: MIN_RESULTS_DEFAULT,
+    today: isoDateUTC(new Date()),
     table: undefined,
     bucket: undefined,
   };
@@ -62,6 +68,8 @@ function parseArgs(argv: string[]): { command: string | undefined; flags: Flags 
     else if (arg === '--years') flags.years = Number(next());
     else if (arg === '--start') flags.start = next();
     else if (arg === '--min-days') flags.minDays = Number(next());
+    else if (arg === '--min-results') flags.minResults = Number(next());
+    else if (arg === '--today') flags.today = next();
     else if (arg === '--table') flags.table = next();
     else if (arg === '--bucket') flags.bucket = next();
     else if (!arg.startsWith('-') && command === undefined) command = arg;
@@ -92,9 +100,27 @@ async function makeDeps(flags: Flags): Promise<PipelineDeps> {
   return deps;
 }
 
+/**
+ * Recalibrate needs one extra client surface (the counters table). With
+ * --dry-run the counters fake is injected alongside the other fakes;
+ * otherwise the bank's DocumentClient serves both tables.
+ */
+async function makeRecalibrateDeps(flags: Flags, deps: PipelineDeps): Promise<RecalibrateDeps> {
+  if (flags.dryRun) {
+    const { FakeCountersTable } = await import('../test/fakes/counters.js');
+    return { ...deps, counters: new FakeCountersTable(), countersTableName: 'dry-run-counters' };
+  }
+  return {
+    ...deps,
+    counters: deps.bank,
+    countersTableName: process.env['COUNTERS_TABLE'] ?? 'mowkoban-counters',
+  };
+}
+
 const USAGE =
-  'usage: cli.ts <generate|assign-calendar|publish|verify|depth-report|all> [flags]\n' +
-  'flags: --dry-run --count N --seed N --years X --start YYYY-MM-DD --min-days N --table T --bucket B';
+  'usage: cli.ts <generate|assign-calendar|publish|verify|depth-report|recalibrate|all> [flags]\n' +
+  'flags: --dry-run --count N --seed N --years X --start YYYY-MM-DD --min-days N ' +
+  '--min-results N --today YYYY-MM-DD --table T --bucket B';
 
 async function main(): Promise<number> {
   const { command: parsed, flags } = parseArgs(process.argv.slice(2));
@@ -153,6 +179,15 @@ async function main(): Promise<number> {
     case 'depth-report':
       await doDepth();
       break;
+    case 'recalibrate': {
+      const recalDeps = await makeRecalibrateDeps(flags, deps);
+      await runRecalibrate(recalDeps, {
+        today: flags.today,
+        dryRun: flags.dryRun,
+        minResults: flags.minResults,
+      });
+      break;
+    }
     case 'all': {
       await doGenerate();
       await doAssign();
