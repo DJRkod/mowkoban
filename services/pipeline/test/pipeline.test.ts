@@ -1,0 +1,242 @@
+import { describe, expect, it } from 'vitest';
+
+import { generateLevel } from '@mowkoban/game-core/generate';
+import { weekdayOfDate } from '@mowkoban/game-core/difficulty';
+
+import { runGenerate, type GenerateDeps } from '../src/generate.js';
+import { runAssignCalendar } from '../src/assign.js';
+import { runPublish, runVerify } from '../src/publish.js';
+import { runDepthReport } from '../src/depth.js';
+import { addDaysISO, isDayItem, isPoolItem, type DayItem, type PoolItem } from '../src/layout.js';
+import { FakeBankTable } from './fakes/dynamo.js';
+import { FakePuzzleBucket } from './fakes/s3.js';
+
+const TABLE = 'mowkoban-bank';
+const BUCKET = 'mowkoban-puzzles';
+const TODAY = '2026-09-07';
+
+function makeDeps(overrides: Partial<GenerateDeps> = {}) {
+  const bank = new FakeBankTable();
+  const s3 = new FakePuzzleBucket();
+  const logs: string[] = [];
+  const deps = {
+    bank,
+    tableName: TABLE,
+    s3,
+    bucketName: BUCKET,
+    log: (line: string) => logs.push(line),
+    ...overrides,
+  };
+  return { deps, bank, s3, logs };
+}
+
+async function seedBank(deps: GenerateDeps, count = 80) {
+  return runGenerate(deps, { count, baseSeed: 12345 });
+}
+
+function dayItems(bank: FakeBankTable): DayItem[] {
+  return [...bank.items.values()].filter(isDayItem) as unknown as DayItem[];
+}
+
+describe('generate', () => {
+  it('banks only validated, deduplicated levels bucketed into 7 pools', async () => {
+    const { deps, bank } = makeDeps();
+    const report = await seedBank(deps, 80);
+    expect(report.banked).toBeGreaterThan(0);
+    expect(report.banked + report.rejected.length + report.duplicates).toBe(80);
+    expect(report.rejected).toHaveLength(0);
+    // Every banked pool item is stored under its pool keyspace with a full record.
+    const pools = [...bank.items.values()].filter(isPoolItem) as unknown as PoolItem[];
+    expect(pools).toHaveLength(report.banked);
+    for (const item of pools) {
+      expect(item.date).toBe(`pool#${item.bucket}#${item.signature}`);
+      expect(item.level).toBeDefined();
+      expect(item.solution.cells.length).toBe(item.moves + 1);
+      expect(item.solution.directions.length).toBe(item.moves);
+      expect(item.moves).toBe(item.optimalMoves);
+      expect(item.metrics).toBeDefined();
+      expect(item.score).toBeGreaterThanOrEqual(0);
+      expect(item.weightsVersion).toBe('v1');
+    }
+    // All 7 weekday pools are populated.
+    const buckets = new Set(pools.map((p) => p.bucket));
+    expect(buckets.size).toBe(7);
+    // No duplicate signatures banked.
+    const signatures = pools.map((p) => p.signature);
+    expect(new Set(signatures).size).toBe(signatures.length);
+  });
+
+  it('rejects and reports a corrupted level, never banking it', async () => {
+    const { deps, bank } = makeDeps();
+    let corruptedSignature = '';
+    let calls = 0;
+    const generator: NonNullable<GenerateDeps['generator']> = (rows, cols, d, t, options) => {
+      const generated = generateLevel(rows, cols, d, t, options);
+      if (calls++ === 3) {
+        // Corrupt the level: overgrow a mowed-path tile so the stored
+        // solution no longer mows the board within the stored move count.
+        const cell = generated.solution.cells[1]!;
+        generated.level.grid[cell.row]![cell.col] = 'TallGrass';
+        corruptedSignature = generated.signature;
+      }
+      return generated;
+    };
+    const report = await runGenerate({ ...deps, generator }, { count: 20, baseSeed: 777 });
+    expect(corruptedSignature).not.toBe('');
+    expect(report.rejected).toHaveLength(1);
+    expect(report.rejected[0]!.issues.length).toBeGreaterThan(0);
+    expect(report.banked).toBe(19);
+    for (const item of bank.items.values()) {
+      expect(item['signature']).not.toBe(corruptedSignature);
+    }
+  });
+});
+
+describe('assign-calendar', () => {
+  it('end to end: 30-day calendar has unique puzzles matching weekday buckets, published files are stripped', async () => {
+    const { deps, bank, s3 } = makeDeps();
+    await seedBank(deps);
+    const report = await runAssignCalendar(deps, { startDate: TODAY, days: 30 });
+    expect(report.assigned).toBe(30);
+    expect(report.shortages).toHaveLength(0);
+
+    const days = dayItems(bank);
+    expect(days).toHaveLength(30);
+    // No puzzle on two dates.
+    const signatures = days.map((d) => d.signature);
+    expect(new Set(signatures).size).toBe(30);
+    // Each date's weekday matches its puzzle's bucket, and the pool item is flagged.
+    for (const day of days) {
+      expect(day.bucket).toBe(weekdayOfDate(day.date));
+      const pool = bank.get(`pool#${day.bucket}#${day.signature}`)!;
+      expect(pool['scheduled']).toBe(day.date);
+    }
+
+    const published = await runPublish(deps, { today: TODAY });
+    expect(published.published).toHaveLength(7);
+    expect(published.missing).toHaveLength(0);
+    for (let i = 0; i < 7; i++) {
+      const date = addDaysISO(TODAY, i);
+      const object = s3.objects.get(`puzzles/${date}.json`)!;
+      expect(object).toBeDefined();
+      expect(object.contentType).toBe('application/json');
+      expect(object.cacheControl).toBe('public, max-age=31536000, immutable');
+      const payload = JSON.parse(object.body) as Record<string, unknown>;
+      expect(Object.keys(payload).sort()).toEqual(['fences', 'grid', 'size', 'start']);
+      for (const forbidden of ['solution', 'optimalMoves', 'moves', 'metrics', 'score']) {
+        expect(object.body.includes(`"${forbidden}"`)).toBe(false);
+      }
+      // The bank item is stamped publishedAt.
+      expect(bank.get(date)!['publishedAt']).toBeDefined();
+    }
+
+    const verify = await runVerify(deps, { today: TODAY });
+    expect(verify.gaps).toHaveLength(0);
+  });
+
+  it('re-running assignment is a byte-identical no-op for assigned dates', async () => {
+    const { deps, bank } = makeDeps();
+    await seedBank(deps);
+    await runAssignCalendar(deps, { startDate: TODAY, days: 30 });
+    const before = bank.snapshot();
+    const rerun = await runAssignCalendar(deps, { startDate: TODAY, days: 30 });
+    expect(rerun.assigned).toBe(0);
+    expect(rerun.skippedExisting).toBe(30);
+    expect(bank.snapshot()).toBe(before);
+  });
+
+  it('a crash mid-assignment followed by a rerun never puts a puzzle on two dates', async () => {
+    const { deps, bank } = makeDeps();
+    await seedBank(deps);
+    bank.failBeforeTransact = 11; // crash after 11 committed assignments
+    await expect(runAssignCalendar(deps, { startDate: TODAY, days: 30 })).rejects.toThrow(
+      'Injected crash',
+    );
+    expect(dayItems(bank).length).toBe(11);
+    bank.failBeforeTransact = -1;
+    const rerun = await runAssignCalendar(deps, { startDate: TODAY, days: 30 });
+    expect(rerun.assigned).toBe(19);
+    expect(rerun.skippedExisting).toBe(11);
+    const days = dayItems(bank);
+    expect(days).toHaveLength(30);
+    const signatures = days.map((d) => d.signature);
+    expect(new Set(signatures).size).toBe(30);
+    for (const day of days) expect(day.bucket).toBe(weekdayOfDate(day.date));
+  });
+});
+
+describe('publish', () => {
+  it('is idempotent: a second run uploads nothing and never mutates publishedAt', async () => {
+    const { deps, bank, s3 } = makeDeps();
+    await seedBank(deps);
+    await runAssignCalendar(deps, { startDate: TODAY, days: 30 });
+    const first = await runPublish(deps, { today: TODAY });
+    expect(first.published).toHaveLength(7);
+    const puts = s3.putCount;
+    const before = bank.snapshot();
+    const second = await runPublish(deps, { today: TODAY });
+    expect(second.published).toHaveLength(0);
+    expect(second.skipped).toHaveLength(7);
+    expect(s3.putCount).toBe(puts);
+    expect(bank.snapshot()).toBe(before);
+  });
+
+  it('verify reports gaps and publish reports missing assignments', async () => {
+    const { deps } = makeDeps();
+    await seedBank(deps);
+    await runAssignCalendar(deps, { startDate: TODAY, days: 3 });
+    const published = await runPublish(deps, { today: TODAY });
+    expect(published.published).toHaveLength(3);
+    expect(published.missing).toHaveLength(4);
+    const verify = await runVerify(deps, { today: TODAY });
+    expect(verify.gaps).toEqual([3, 4, 5, 6].map((i) => addDaysISO(TODAY, i)));
+  });
+
+  it('verify checks the horizon per key: >1000 accumulated objects cause no false gaps', async () => {
+    const { deps, s3 } = makeDeps();
+    await seedBank(deps);
+    await runAssignCalendar(deps, { startDate: TODAY, days: 7 });
+    const published = await runPublish(deps, { today: TODAY });
+    expect(published.published).toHaveLength(7);
+    // Simulate ~3 years of already-published history: with over 1000 older
+    // keys under puzzles/, a single (capped, truncated) list page cannot
+    // contain the horizon keys — per-key checks must still see them.
+    for (let i = 1; i <= 1100; i++) {
+      s3.objects.set(`puzzles/${addDaysISO(TODAY, -i)}.json`, {
+        body: '{}',
+        contentType: 'application/json',
+        cacheControl: undefined,
+      });
+    }
+    const verify = await runVerify(deps, { today: TODAY });
+    expect(verify.gaps).toHaveLength(0);
+    expect(verify.present).toHaveLength(7);
+    // A genuinely missing horizon object is still reported as a gap.
+    const missing = addDaysISO(TODAY, 3);
+    s3.objects.delete(`puzzles/${missing}.json`);
+    const again = await runVerify(deps, { today: TODAY });
+    expect(again.gaps).toEqual([missing]);
+  });
+});
+
+describe('depth-report', () => {
+  it('reports future days and pool counts with threshold exit semantics', async () => {
+    const { deps } = makeDeps();
+    const generated = await seedBank(deps);
+    await runAssignCalendar(deps, { startDate: TODAY, days: 30 });
+
+    const below = await runDepthReport(deps, { today: TODAY, thresholdDays: 31 });
+    expect(below.futureDays).toBe(30);
+    expect(below.ok).toBe(false);
+
+    const at = await runDepthReport(deps, { today: TODAY, thresholdDays: 30 });
+    expect(at.ok).toBe(true);
+
+    const above = await runDepthReport(deps, { today: TODAY, thresholdDays: 29 });
+    expect(above.ok).toBe(true);
+
+    // Pool counts: unscheduled puzzles per bucket sum to banked - assigned.
+    const totalRemaining = at.poolCounts.reduce((a, b) => a + b, 0);
+    expect(totalRemaining).toBe(generated.banked - 30);
+  });
+});

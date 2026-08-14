@@ -1,0 +1,73 @@
+/* App shell (U7): top bar, routed main region, collapsed ad slot.
+ *
+ * Mounting points for later units:
+ *   - U8/U9 replace the Today placeholder by passing `views={{ today: TodayView }}`
+ *     to <App/> (or by editing DEFAULT_VIEWS). Each view is a plain Solid
+ *     component rendered inside <main class="content">.
+ *   - The `.actions` class (src/layout/shell.css) is the thumb-reachable
+ *     primary-action row a view should use for its main buttons.
+ *   - The top bar date slot is `[data-slot="date"]`; U9 fills it with the
+ *     puzzle date.
+ */
+import { Component, Show, For } from 'solid-js';
+import { Dynamic } from 'solid-js/web';
+import { adsEnabled } from './config';
+import { useCurrentView, viewHref, ViewName } from './router';
+import { AccountView } from './account/AccountView';
+import { PrivacyView } from './legal/PrivacyView';
+import { ArchiveView } from './archive/ArchiveView';
+import { FriendsView } from './friends/FriendsView';
+import { TodayView } from './attempt/TodayView';
+import { StatsView } from './stats/StatsView';
+import './layout/shell.css';
+import './styles/tiles.css';
+
+const NAV_ITEMS: { name: ViewName; label: string }[] = [
+  { name: 'stats', label: 'Stats' },
+  { name: 'archive', label: 'Archive' },
+  { name: 'friends', label: 'Friends' },
+  { name: 'account', label: 'Account' },
+];
+
+const DEFAULT_VIEWS: Record<ViewName, Component> = {
+  today: TodayView,
+  stats: StatsView,
+  archive: ArchiveView,
+  friends: FriendsView,
+  account: AccountView,
+  privacy: PrivacyView,
+};
+
+/** R23: renders nothing at all (zero height) unless ads are enabled. */
+const AdSlot: Component = () => (
+  <Show when={adsEnabled}>
+    <aside class="ad-slot" data-region="ad-slot" aria-hidden="true" />
+  </Show>
+);
+
+export const App: Component<{ views?: Partial<Record<ViewName, Component>> }> = (props) => {
+  const view = useCurrentView();
+  const views = { ...DEFAULT_VIEWS, ...props.views };
+  return (
+    <div class="shell">
+      <header class="topbar">
+        <h1 class="topbar__title">
+          <a href={viewHref('today')} style={{ color: 'inherit', 'text-decoration': 'none' }}>
+            Mowkoban
+          </a>
+        </h1>
+        <span class="topbar__date" data-slot="date" />
+        <nav class="topbar__nav" aria-label="Main">
+          <For each={NAV_ITEMS}>{(item) => <a href={viewHref(item.name)}>{item.label}</a>}</For>
+        </nav>
+      </header>
+      <main class="content">
+        <Dynamic component={views[view()]} />
+      </main>
+      <AdSlot />
+      <footer class="shell__footer">
+        <a href={viewHref('privacy')}>Privacy</a>
+      </footer>
+    </div>
+  );
+};

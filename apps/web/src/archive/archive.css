@@ -1,0 +1,55 @@
+/* U14 archive: list rows, skeleton shimmer, late tag. */
+
+.archive__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.archive__row {
+  border-bottom: 1px solid rgba(127, 127, 127, 0.25);
+}
+
+.archive__link {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.6rem 0.25rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.archive__play {
+  font-weight: 600;
+}
+
+.archive__late {
+  font-size: 0.75em;
+  opacity: 0.65;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.archive__unofficial {
+  font-size: 0.85em;
+  opacity: 0.75;
+}
+
+.archive__row--skeleton {
+  padding: 0.6rem 0.25rem;
+}
+
+.archive__skeleton {
+  display: block;
+  height: 1em;
+  border-radius: 4px;
+  background: rgba(127, 127, 127, 0.2);
+  animation: archive-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes archive-pulse {
+  50% {
+    opacity: 0.4;
+  }
+}

@@ -1,0 +1,538 @@
+/* U9: the daily attempt flow, parameterized by date so U14's archive can
+ * mount it for past days (today is just AttemptFlow with dateForToday()).
+ *
+ * State machine (F1/F6):
+ *
+ *   loading ──result exists──────────────▶ recap (F6)
+ *      │
+ *      ├──puzzle unavailable─────────────▶ unavailable
+ *      ├──stored attempt for the date────▶ active (resume, R26/AE8)
+ *      └──otherwise──────────────────────▶ ready (board hidden, R7;
+ *                                            how-to-play, R28)
+ *   ready ──Start──▶ active ──lawn complete──▶ submitting ──recorded──▶ result
+ *                                                  │  ▲                    │
+ *                                                  ▼  │ backoff (R30)      ▼
+ *                                               retry ─┘             free play (R8)
+ *                                                  │
+ *                                                  └──non-retryable──▶ rejected
+ *                                                                    (free play open)
+ *
+ * The component owns BoardState and the move list; the Board is pure. Every
+ * applied move persists to localStorage, and batches of ~5 are appended to
+ * the server attempt (fire-and-forget; a failed batch is retried with the
+ * next one). Pre-result UI never shows the optimal count (hidden par).
+ */
+import {
+  Component,
+  Match,
+  Show,
+  Switch,
+  createSignal,
+  onCleanup,
+  onMount,
+} from 'solid-js';
+import {
+  applyMove,
+  createBoardState,
+  isComplete,
+  type BoardState,
+  type Direction,
+  type IllegalReason,
+  type Level,
+} from '@mowkoban/game-core/engine';
+import type { ScoreSubmitRequest, ScoreSubmitResponse } from '@mowkoban/api-contract';
+import { Board } from '../board/Board';
+import {
+  fetchPuzzle,
+  fetchResult,
+  postAttemptMoves,
+  postAttemptStart,
+  submitScore,
+} from './api';
+import {
+  clearAttempt,
+  generateAnonId,
+  generateAttemptId,
+  isFirstVisit,
+  loadAttempt,
+  markHowToSeen,
+  saveAttempt,
+  storeAnonId,
+  storedAnonId,
+  type StoredAttempt,
+} from './storage';
+import { copyText, formatClock, formatTime, shareCardText } from './share';
+import './attempt.css';
+
+type Phase =
+  | 'loading'
+  | 'unavailable'
+  | 'ready'
+  | 'active'
+  | 'submitting'
+  | 'result'
+  | 'rejected'
+  | 'recap';
+
+const MOVE_BATCH_SIZE = 5;
+const RETRY_BASE_MS = 1000;
+const RETRY_CAP_MS = 30000;
+
+const DIRECTION_WORD: Record<Direction, string> = {
+  U: 'north',
+  D: 'south',
+  L: 'west',
+  R: 'east',
+};
+
+const REJECT_WORD: Record<IllegalReason, string> = {
+  'invalid direction': 'blocked',
+  'leaves the board': 'blocked by edge',
+  'enters a rock': 'blocked by rock',
+  'crosses a fence': 'blocked by fence',
+};
+
+/** Fields the result screens display; streak arrives once U13 exists. */
+interface DisplayResult {
+  moves: number;
+  optimalMoves: number;
+  timeMs: number;
+  late: boolean;
+  streak?: number;
+}
+
+export interface AttemptFlowProps {
+  /** The puzzle date (YYYY-MM-DD) this flow plays. */
+  date: string;
+}
+
+export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
+  const [phase, setPhase] = createSignal<Phase>('loading');
+  const [level, setLevel] = createSignal<Level | null>(null);
+  const [board, setBoard] = createSignal<BoardState | null>(null);
+  const [moveCount, setMoveCount] = createSignal(0);
+  const [elapsedMs, setElapsedMs] = createSignal(0);
+  const [announcement, setAnnouncement] = createSignal('');
+  const [displayResult, setDisplayResult] = createSignal<DisplayResult | null>(null);
+  const [freePlayOpen, setFreePlayOpen] = createSignal(false);
+  const [copied, setCopied] = createSignal(false);
+
+  // Non-reactive attempt bookkeeping.
+  let moves: Direction[] = [];
+  let attemptId = '';
+  let startedAtEpochMs = 0;
+  let sentCount = 0;
+  let batchInFlight = false;
+  let finalElapsedMs = 0;
+  let clockInterval: ReturnType<typeof setInterval> | undefined;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let disposed = false;
+
+  onCleanup(() => {
+    disposed = true;
+    clearInterval(clockInterval);
+    clearTimeout(retryTimer);
+  });
+
+  const startClock = () => {
+    const tick = () => setElapsedMs(Date.now() - startedAtEpochMs);
+    tick();
+    clockInterval = setInterval(tick, 250);
+  };
+
+  // ---- landing: completed-day check FIRST, so a finished day never
+  // resurrects as an active attempt (plan, U9 approach). --------------------
+  async function load() {
+    const [result, lvl] = await Promise.all([
+      fetchResult(props.date),
+      fetchPuzzle(props.date).catch(() => null),
+    ]);
+    if (disposed) return;
+    if (result) {
+      clearAttempt(props.date); // any stale in-progress state is void
+      setDisplayResult({
+        moves: result.moves,
+        optimalMoves: result.optimalMoves,
+        timeMs: result.timeMs,
+        late: result.late,
+        ...streakOf(result),
+      });
+      if (lvl) setLevel(lvl);
+      setPhase('recap');
+      return;
+    }
+    if (!lvl) {
+      setPhase('unavailable');
+      return;
+    }
+    setLevel(lvl);
+    const stored = loadAttempt(props.date);
+    if (stored) {
+      resume(lvl, stored);
+    } else {
+      setPhase('ready');
+    }
+  }
+  onMount(() => void load());
+
+  /** The streak spread, exactOptionalPropertyTypes-safe (omitted when absent). */
+  function streakOf(value: { streak?: number }): { streak?: number } {
+    return typeof value.streak === 'number' ? { streak: value.streak } : {};
+  }
+
+  // ---- start / resume -----------------------------------------------------
+  function start() {
+    const lvl = level();
+    if (!lvl) return;
+    attemptId = generateAttemptId();
+    startedAtEpochMs = Date.now();
+    moves = [];
+    sentCount = 0;
+    setBoard(createBoardState(lvl));
+    setMoveCount(0);
+    persist();
+    postAttemptStart({ date: props.date, attemptId });
+    startClock();
+    setPhase('active');
+  }
+
+  /** R26: restore from the last persisted move; wall-clock elapsed includes
+   * the closed interval. A partially recoverable move list resumes from the
+   * last legal persisted move. */
+  function resume(lvl: Level, stored: StoredAttempt) {
+    let state = createBoardState(lvl);
+    const applied: Direction[] = [];
+    for (const direction of stored.moves) {
+      const result = applyMove(lvl, state, direction);
+      if (!result.legal) break;
+      state = result.state;
+      applied.push(direction);
+    }
+    attemptId = stored.attemptId;
+    startedAtEpochMs = stored.startedAtEpochMs;
+    moves = applied;
+    // Don't resend what the server may already hold; batches restart from here.
+    sentCount = applied.length;
+    setBoard(state);
+    setMoveCount(applied.length);
+    startClock();
+    setPhase('active');
+    if (isComplete(state.grid)) {
+      finish();
+    }
+  }
+
+  // ---- the attempt itself -------------------------------------------------
+  function persist() {
+    saveAttempt({
+      date: props.date,
+      attemptId,
+      moves: [...moves],
+      startedAtEpochMs,
+      lastSavedAt: Date.now(),
+    });
+  }
+
+  /** Batch unsent moves to the server (~every 5; a failed batch just rides
+   * along with the next one). Fire-and-forget. */
+  function flushMoves(force: boolean) {
+    if (batchInFlight) return;
+    const unsent = moves.slice(sentCount);
+    if (unsent.length === 0 || (!force && unsent.length < MOVE_BATCH_SIZE)) return;
+    batchInFlight = true;
+    void postAttemptMoves({ date: props.date, attemptId, moves: unsent }).then((ok) => {
+      batchInFlight = false;
+      if (ok) sentCount += unsent.length;
+    });
+  }
+
+  const onMove = (direction: Direction) => {
+    const lvl = level();
+    const state = board();
+    if (phase() !== 'active' || !lvl || !state) return;
+    const result = applyMove(lvl, state, direction);
+    if (!result.legal) return;
+    setBoard(result.state);
+    moves.push(direction);
+    setMoveCount(moves.length);
+    persist();
+    flushMoves(false);
+    if (isComplete(result.state.grid)) {
+      setAnnouncement('lawn complete');
+      finish();
+    } else {
+      setAnnouncement(`moved ${DIRECTION_WORD[direction]}`);
+    }
+  };
+
+  const onRejected = (reason: IllegalReason) => {
+    setAnnouncement(REJECT_WORD[reason]);
+  };
+
+  // ---- submission (R30): retry indefinitely on retryable failures ---------
+  function finish() {
+    finalElapsedMs = Date.now() - startedAtEpochMs;
+    clearInterval(clockInterval);
+    setElapsedMs(finalElapsedMs);
+    flushMoves(true);
+    setPhase('submitting');
+    // Mint the anonymous id client-side BEFORE the first submit so a
+    // lost-response retry carries the SAME identity (no duplicate minting).
+    // A server-returned anonId still overwrites this one (see recorded()).
+    let anonId = storedAnonId();
+    if (!anonId) {
+      anonId = generateAnonId();
+      storeAnonId(anonId);
+    }
+    const request: ScoreSubmitRequest = {
+      date: props.date,
+      attemptId,
+      directions: [...moves],
+      clientElapsedMs: finalElapsedMs,
+      anonId,
+    };
+    void trySubmit(request, RETRY_BASE_MS);
+  }
+
+  async function trySubmit(request: ScoreSubmitRequest, delayMs: number) {
+    const outcome = await submitScore(request);
+    if (disposed) return;
+    if (outcome.kind === 'recorded') {
+      recorded(outcome.result);
+    } else if (outcome.kind === 'rejected') {
+      clearAttempt(props.date);
+      if (outcome.error.code === 'already-played') {
+        // A stored result exists for this identity — show it truthfully as
+        // the recap instead of claiming the day has no official result.
+        const result = await fetchResult(props.date);
+        if (disposed) return;
+        if (result) {
+          setDisplayResult({
+            moves: result.moves,
+            optimalMoves: result.optimalMoves,
+            timeMs: result.timeMs,
+            late: result.late,
+            ...streakOf(result),
+          });
+          setPhase('recap');
+          return;
+        }
+      }
+      // Terminal: honest not-recorded state; the day keeps no official result.
+      setPhase('rejected');
+    } else {
+      retryTimer = setTimeout(() => {
+        void trySubmit(request, Math.min(delayMs * 2, RETRY_CAP_MS));
+      }, delayMs);
+    }
+  }
+
+  function recorded(result: ScoreSubmitResponse) {
+    if (result.anonId) storeAnonId(result.anonId);
+    clearAttempt(props.date);
+    setDisplayResult({
+      moves: result.moves,
+      optimalMoves: result.optimalMoves,
+      timeMs: result.timeMs,
+      late: result.late,
+      ...streakOf(result),
+    });
+    setPhase('result');
+  }
+
+  // ---- share card (R13) ---------------------------------------------------
+  async function copyShareCard() {
+    const r = displayResult();
+    if (!r) return;
+    const ok = await copyText(
+      shareCardText(props.date, r.moves - r.optimalMoves, r.timeMs, r.streak),
+    );
+    setCopied(ok);
+  }
+
+  // ---- screens ------------------------------------------------------------
+  const ReadyScreen: Component = () => {
+    const firstVisit = isFirstVisit();
+    onMount(markHowToSeen);
+    return (
+      <section data-testid="attempt-ready" class="attempt__ready">
+        <p class="attempt__date">{props.date}</p>
+        <p>Today's lawn is waiting. One scored try — every move counts.</p>
+        {/* R28: reachable always, auto-expanded on a browser's first-ever
+            visit; viewing it never starts the clock. */}
+        <details class="attempt__howto" open={firstVisit}>
+          <summary>How to play</summary>
+          <ul>
+            <li>Step onto grass to mow it in one pass.</li>
+            <li>Tall grass needs two passes.</li>
+            <li>Rocks block your way.</li>
+            <li>Fences block the edge between two tiles.</li>
+            <li>Walking on already-cut grass wastes a move.</li>
+            <li>You get one scored try — no undo, no restart. The clock only starts when you press Start.</li>
+          </ul>
+        </details>
+        <div class="actions">
+          <button type="button" onClick={start}>
+            Start
+          </button>
+        </div>
+      </section>
+    );
+  };
+
+  const ResultSummary: Component<{ testid: string }> = (p) => {
+    const r = () => displayResult()!;
+    return (
+      <section data-testid={p.testid} class="attempt__result">
+        <p class="attempt__date">{props.date}</p>
+        <p class="attempt__score">
+          <strong>+{r().moves - r().optimalMoves}</strong> — {r().moves} moves (par{' '}
+          {r().optimalMoves})
+        </p>
+        <p>Time {formatTime(r().timeMs)}</p>
+        <Show when={r().late}>
+          <p class="attempt__late">Recorded late — outside the daily window.</p>
+        </Show>
+        {/* Streak slot: filled once U13's streak arrives in the response. */}
+        <span data-slot="streak">
+          <Show when={typeof r().streak === 'number'}>🔥 {r().streak}</Show>
+        </span>
+        <div class="actions">
+          <button type="button" onClick={() => void copyShareCard()}>
+            {copied() ? 'Copied!' : 'Copy share card'}
+          </button>
+          <Show when={level() && !freePlayOpen()}>
+            <button type="button" onClick={() => setFreePlayOpen(true)}>
+              Free play
+            </button>
+          </Show>
+        </div>
+        <Show when={p.testid === 'attempt-recap'}>
+          <p class="attempt__links">
+            <a href="#/archive">Archive</a> <a href="#/friends">Friends</a>
+          </p>
+        </Show>
+      </section>
+    );
+  };
+
+  return (
+    <div class="attempt">
+      <Switch>
+        <Match when={phase() === 'loading'}>
+          <p>Loading…</p>
+        </Match>
+        <Match when={phase() === 'unavailable'}>
+          <p>Couldn't load the puzzle for {props.date}. Check your connection.</p>
+          <div class="actions">
+            <button
+              type="button"
+              onClick={() => {
+                setPhase('loading');
+                void load();
+              }}
+            >
+              Try again
+            </button>
+          </div>
+        </Match>
+        <Match when={phase() === 'ready'}>
+          <ReadyScreen />
+        </Match>
+        <Match when={phase() === 'active' || phase() === 'submitting'}>
+          <section data-testid="attempt-active" class="attempt__active">
+            <p class="attempt__date">{props.date}</p>
+            <div class="attempt__hud">
+              <span data-testid="attempt-clock">{formatClock(elapsedMs())}</span>
+              <span data-testid="attempt-moves">
+                {moveCount()} {moveCount() === 1 ? 'move' : 'moves'}
+              </span>
+            </div>
+            <Board
+              level={level()!}
+              state={board()!}
+              onMove={onMove}
+              onRejected={onRejected}
+              announcement={announcement()}
+              disabled={phase() === 'submitting'}
+            />
+            <Show when={phase() === 'submitting'}>
+              <p role="status" class="attempt__saving">
+                Saving your run…
+              </p>
+            </Show>
+          </section>
+        </Match>
+        <Match when={phase() === 'result'}>
+          <ResultSummary testid="attempt-result" />
+          <Show when={freePlayOpen() && level()}>
+            <FreePlay level={level()!} />
+          </Show>
+        </Match>
+        <Match when={phase() === 'recap'}>
+          <ResultSummary testid="attempt-recap" />
+          <Show when={freePlayOpen() && level()}>
+            <FreePlay level={level()!} />
+          </Show>
+        </Match>
+        <Match when={phase() === 'rejected'}>
+          <section data-testid="attempt-rejected" class="attempt__rejected">
+            <p role="alert">
+              This run couldn't be recorded. Today keeps no official result — you can still
+              replay the board below.
+            </p>
+          </section>
+          {/* The player has already seen the board — no spoiler risk. */}
+          <Show when={level()}>
+            <FreePlay level={level()!} />
+          </Show>
+        </Match>
+      </Switch>
+    </div>
+  );
+};
+
+/** R8: replay the same board, visibly unscored. No persistence, no submission. */
+const FreePlay: Component<{ level: Level }> = (props) => {
+  const [state, setState] = createSignal(createBoardState(props.level));
+  const [count, setCount] = createSignal(0);
+  const [announcement, setAnnouncement] = createSignal('');
+
+  const onMove = (direction: Direction) => {
+    const result = applyMove(props.level, state(), direction);
+    if (!result.legal) return;
+    setState(result.state);
+    setCount((c) => c + 1);
+    setAnnouncement(
+      isComplete(result.state.grid) ? 'lawn complete' : `moved ${DIRECTION_WORD[direction]}`,
+    );
+  };
+
+  const restart = () => {
+    setState(createBoardState(props.level));
+    setCount(0);
+    setAnnouncement('board reset');
+  };
+
+  return (
+    <section data-testid="free-play" class="attempt__freeplay">
+      <p class="attempt__banner">Free play — not scored</p>
+      <Board
+        level={props.level}
+        state={state()}
+        onMove={onMove}
+        onRejected={(reason) => setAnnouncement(REJECT_WORD[reason])}
+        announcement={announcement()}
+      />
+      <p>
+        {count()} {count() === 1 ? 'move' : 'moves'}
+        <Show when={isComplete(state().grid)}> — lawn complete (not scored)</Show>
+      </p>
+      <div class="actions">
+        <button type="button" onClick={restart}>
+          Restart
+        </button>
+      </div>
+    </section>
+  );
+};

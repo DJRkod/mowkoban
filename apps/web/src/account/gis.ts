@@ -1,0 +1,63 @@
+/* Lazy loader for the Google Identity Services button flow (KTD5).
+ *
+ * Button flow only — no One Tap / FedCM dependence (absent on iOS Safari).
+ * The script loads on demand when the signed-out account view mounts, never in
+ * the critical path of the game.
+ */
+
+export interface GisCredentialResponse {
+  credential: string;
+}
+
+interface GisId {
+  initialize(config: {
+    client_id: string;
+    callback: (response: GisCredentialResponse) => void;
+  }): void;
+  renderButton(parent: HTMLElement, options: Record<string, unknown>): void;
+}
+
+declare global {
+  interface Window {
+    google?: { accounts: { id: GisId } };
+  }
+}
+
+const GIS_SRC = 'https://accounts.google.com/gsi/client';
+
+let loading: Promise<void> | undefined;
+
+/** Resolves once window.google.accounts.id is available (script injected once). */
+export function loadGisScript(): Promise<void> {
+  if (window.google?.accounts?.id) return Promise.resolve();
+  if (!loading) {
+    loading = new Promise<void>((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = GIS_SRC;
+      script.async = true;
+      script.onload = () => resolve();
+      script.onerror = () => {
+        loading = undefined;
+        reject(new Error('failed to load Google Identity Services'));
+      };
+      document.head.appendChild(script);
+    });
+  }
+  return loading;
+}
+
+/** Renders the official Sign in with Google button into `container`. */
+export async function renderSignInButton(
+  container: HTMLElement,
+  clientId: string,
+  onCredential: (credential: string) => void,
+): Promise<void> {
+  await loadGisScript();
+  const id = window.google?.accounts?.id;
+  if (!id) throw new Error('Google Identity Services unavailable');
+  id.initialize({
+    client_id: clientId,
+    callback: (response) => onCredential(response.credential),
+  });
+  id.renderButton(container, { type: 'standard', theme: 'outline', size: 'large' });
+}
