@@ -1,0 +1,85 @@
+{
+  "level": {
+    "size": {
+      "rows": 6,
+      "cols": 6
+    },
+    "grid": [
+      [
+        "Mowed",
+        "Grass",
+        "Rock",
+        "Grass",
+        "Grass",
+        "Grass"
+      ],
+      [
+        "Rock",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Rock",
+        "Grass"
+      ],
+      [
+        "Grass",
+        "TallGrass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass"
+      ],
+      [
+        "Grass",
+        "TallGrass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass"
+      ],
+      [
+        "Rock",
+        "Grass",
+        "TallGrass",
+        "Grass",
+        "Rock",
+        "Rock"
+      ],
+      [
+        "Rock",
+        "Rock",
+        "Grass",
+        "Grass",
+        "Rock",
+        "Rock"
+      ]
+    ],
+    "start": {
+      "row": 0,
+      "col": 0
+    },
+    "fences": [
+      [
+        {
+          "row": 3,
+          "col": 1
+        },
+        {
+          "row": 3,
+          "col": 2
+        }
+      ],
+      [
+        {
+          "row": 4,
+          "col": 1
+        },
+        {
+          "row": 4,
+          "col": 2
+        }
+      ]
+    ]
+  },
+  "optimalMoves": 28
+}

@@ -5,26 +5,27 @@
  * ========================================================================== */
 
 :root {
+  color-scheme: light dark;
+
   /* palette (light) */
   --color-bg: #f2f0e6;
   --color-surface: #ffffff;
   --color-text: #24301f;
   --color-text-muted: #5c6653;
   --color-accent: #4a8f3c;
+  --color-accent-strong: #3c7a30;
   --color-accent-contrast: #ffffff;
   --color-border: #d6d2c2;
+  --shadow-card: 0 10px 30px rgb(30 40 20 / 12%);
+  --shadow-pop: 0 18px 50px rgb(20 30 12 / 28%);
 
-  /* tile palette (consumed by styles/tiles.css) */
-  --color-rock: #8a8577;
-  --color-rock-dot: #6b675c;
-  --color-mowed: #d9e8c4;
-  --color-grass: #7cba5d;
-  --color-grass-check: #6fae51;
-  --color-tallgrass: #3e7d33;
-  --color-tallgrass-stripe: #2f6127;
+  /* tile palette (fallback ground under transparent sprites) */
+  --tile-base: #6aa84f;
 
   /* geometry & motion */
-  --tile-radius: 4px;
+  --radius: 1rem;
+  --radius-sm: 0.65rem;
+  --tile-radius: 0px; /* pixel-art tiles are square */
   --space: 0.75rem;
   --topbar-height: 3.25rem;
   --content-max-width: 40rem;
@@ -37,21 +38,17 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-bg: #161b12;
-    --color-surface: #1c2b18;
+    --color-bg: #131810;
+    --color-surface: #1d241a;
     --color-text: #e4e9dc;
     --color-text-muted: #9aa78e;
-    --color-accent: #6cb257;
+    --color-accent: #7cc465;
+    --color-accent-strong: #8fd177;
     --color-accent-contrast: #10160c;
-    --color-border: #33402b;
-
-    --color-rock: #5c594f;
-    --color-rock-dot: #47453d;
-    --color-mowed: #a6b98c;
-    --color-grass: #5d9a43;
-    --color-grass-check: #518a3a;
-    --color-tallgrass: #2f6127;
-    --color-tallgrass-stripe: #24491e;
+    --color-border: #333f2b;
+    --shadow-card: 0 10px 30px rgb(0 0 0 / 35%);
+    --shadow-pop: 0 18px 50px rgb(0 0 0 / 55%);
+    --tile-base: #4c7a38;
   }
 }
 
@@ -81,7 +78,87 @@ body {
     -apple-system,
     'Segoe UI',
     sans-serif;
-  line-height: 1.4;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* --- shared element chrome: buttons, inputs, links, focus ----------------- */
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+button {
+  font: inherit;
+  font-weight: 600;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  padding: 0.55rem 1.3rem;
+  cursor: pointer;
+  transition:
+    border-color var(--motion-duration) ease,
+    color var(--motion-duration) ease,
+    background-color var(--motion-duration) ease,
+    transform var(--motion-duration) ease;
+}
+
+button:hover:not(:disabled) {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Primary action: the accent-filled pill (Start, and friends' invite CTA). */
+.button--primary,
+.attempt__ready .actions button {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+.button--primary:hover:not(:disabled),
+.attempt__ready .actions button:hover:not(:disabled) {
+  background: var(--color-accent-strong);
+  border-color: var(--color-accent-strong);
+  color: var(--color-accent-contrast);
+}
+
+input {
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 0.5rem 0.75rem;
+}
+
+.content a {
+  color: var(--color-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.content a:hover,
+.content a:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.content h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  letter-spacing: 0.01em;
 }
 
 /* --- shell grid: top bar / main / ad slot ------------------------------- */
@@ -95,12 +172,17 @@ body {
 /* --- top bar ------------------------------------------------------------- */
 
 .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
   display: flex;
   align-items: center;
   gap: var(--space);
   min-height: var(--topbar-height);
   padding: calc(var(--safe-top) + 0.25rem) var(--space) 0.25rem;
-  background: var(--color-surface);
+  background: color-mix(in srgb, var(--color-surface) 84%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--color-border);
 }
 
@@ -114,26 +196,46 @@ body {
 .topbar__date {
   color: var(--color-text-muted);
   font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
   margin-inline-end: auto;
+}
+
+/* Mode badge ("Replay — not scored"): visible only while a view fills it. */
+.topbar__mode {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-accent);
+  border: 1px dashed var(--color-accent);
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem;
+  white-space: nowrap;
+}
+
+.topbar__mode:empty {
+  display: none;
 }
 
 .topbar__nav {
   display: flex;
-  gap: calc(var(--space) * 0.75);
+  gap: calc(var(--space) * 0.25);
 }
 
 .topbar__nav a {
   color: var(--color-text-muted);
   text-decoration: none;
   font-size: 0.85rem;
-  padding: 0.35rem 0.4rem;
-  border-radius: 4px;
+  font-weight: 500;
+  padding: 0.35rem 0.55rem;
+  border-radius: 999px;
+  transition:
+    color var(--motion-duration) ease,
+    background-color var(--motion-duration) ease;
 }
 
 .topbar__nav a:hover,
 .topbar__nav a:focus-visible {
   color: var(--color-accent);
-  outline-offset: 2px;
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
 }
 
 /* --- main content region -------------------------------------------------- */
@@ -152,7 +254,8 @@ body {
  * viewports so they stay thumb-reachable; on desktop they flow inline. */
 .actions {
   display: flex;
-  gap: var(--space);
+  flex-wrap: wrap;
+  gap: calc(var(--space) * 0.75);
   justify-content: center;
 }
 
@@ -187,6 +290,44 @@ body {
   .ad-slot {
     min-height: 90px;
   }
+}
+
+/* --- account view chrome -------------------------------------------------- */
+
+.account {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space) * 0.75);
+  align-items: flex-start;
+}
+
+.account label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.account hr {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.account__note {
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.account [role='dialog'] {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  padding: var(--space);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space) * 0.75);
+  align-items: flex-start;
 }
 
 /* --- footer (U18): the privacy-policy link lives here --------------------- */

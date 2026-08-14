@@ -1,73 +1,60 @@
 /* ==========================================================================
- * PLACEHOLDER TILE ART SYSTEM
+ * PIXEL-ART TILE SYSTEM (owner's 16x16 "PH Theme" sprites)
  *
- * The four tile states (rock, mowed, grass, tallgrass) are pure-CSS
- * placeholders that differ by TEXTURE/PATTERN as well as hue, so they are
- * colorblind-safe by construction:
- *   - rock:      dotted (radial-gradient dots)
- *   - mowed:     plain (no pattern)
- *   - grass:     subtle checker (two overlaid linear gradients)
- *   - tallgrass: horizontal stripes (repeating-linear-gradient)
+ * Source PNGs live in apps/web/public/tiles/ (copied from Art/PH Theme).
+ * Every sprite is 16x16 and scales as pixel art: image-rendering: pixelated
+ * with background-size 100% — no smoothing, chunky pixels at any tile size.
  *
- * SWAP PROCEDURE for the owner's real art:
- *   1. Drop final tile images into apps/web/public/tiles/ (e.g. rock.webp,
- *      mowed.webp, grass.webp, tallgrass.webp).
- *   2. Replace each `.tile--<state>` body below with
- *      `background-image: url('/tiles/<state>.webp'); background-size: cover;`
- *      (or replace this whole file with an art-directed version).
- *   3. Nothing else changes: markup and TS only ever reference the class
- *      names `tile` and `tile--<state>` via src/styles/tiles.ts.
+ * States and variants:
+ *   - rock:      rock1/rock2 (variant chosen per cell)
+ *   - mowed:     mowed1..4   (variant chosen randomly per cell — breaks up
+ *                             monotony on large mowed areas)
+ *   - grass:     grass1      (unmowed)
+ *   - tallgrass: tallgrass1
+ * The bare state class carries variant 1; `tile--<state>-<n>` overrides.
+ * States stay colorblind-safe: each sprite differs by drawn texture, not hue.
+ *
+ * To swap art: replace the PNGs in apps/web/public/tiles/ (same names/sizes),
+ * rebuild, re-run bundle-guard, redeploy, invalidate. Markup and TS reference
+ * only the class names via src/styles/tiles.ts.
  * ========================================================================== */
 
 .tile {
   aspect-ratio: 1;
-  border-radius: var(--tile-radius, 4px);
-  background-color: var(--tile-base, #888);
-  transition: background-color var(--motion-duration, 150ms) ease;
+  background-color: var(--tile-base, #6aa84f);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  image-rendering: pixelated;
 }
 
-/* rock: blocked tile — grey with a dot texture */
 .tile--rock {
-  --tile-base: var(--color-rock, #8a8577);
-  background-image: radial-gradient(
-    circle at center,
-    var(--color-rock-dot, #6b675c) 22%,
-    transparent 24%
-  );
-  background-size: 25% 25%;
+  background-image: url('/tiles/rock1.png');
 }
 
-/* mowed: done — pale, deliberately plain (no pattern) */
+.tile--rock-2 {
+  background-image: url('/tiles/rock2.png');
+}
+
 .tile--mowed {
-  --tile-base: var(--color-mowed, #d9e8c4);
+  background-image: url('/tiles/mowed1.png');
 }
 
-/* grass: one step left — mid green with a subtle checker */
+.tile--mowed-2 {
+  background-image: url('/tiles/mowed2.png');
+}
+
+.tile--mowed-3 {
+  background-image: url('/tiles/mowed3.png');
+}
+
+.tile--mowed-4 {
+  background-image: url('/tiles/mowed4.png');
+}
+
 .tile--grass {
-  --tile-base: var(--color-grass, #7cba5d);
-  background-image:
-    linear-gradient(45deg, var(--color-grass-check, #6fae51) 25%, transparent 25%, transparent 75%, var(--color-grass-check, #6fae51) 75%),
-    linear-gradient(45deg, var(--color-grass-check, #6fae51) 25%, transparent 25%, transparent 75%, var(--color-grass-check, #6fae51) 75%);
-  background-size: 50% 50%;
-  background-position:
-    0 0,
-    25% 25%;
+  background-image: url('/tiles/grass1.png');
 }
 
-/* tallgrass: two steps left — dark green with horizontal stripes */
 .tile--tallgrass {
-  --tile-base: var(--color-tallgrass, #3e7d33);
-  background-image: repeating-linear-gradient(
-    0deg,
-    var(--color-tallgrass-stripe, #2f6127) 0,
-    var(--color-tallgrass-stripe, #2f6127) 12.5%,
-    transparent 12.5%,
-    transparent 25%
-  );
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tile {
-    transition: none;
-  }
+  background-image: url('/tiles/tallgrass1.png');
 }

@@ -28,7 +28,7 @@ import {
   type Level,
   type TileState,
 } from '@mowkoban/game-core/engine';
-import { tileClass } from '../styles/tiles';
+import { tileClass, TILE_VARIANTS, type TileState as CssTileState } from '../styles/tiles';
 import { directionBetween, directionFromKey, directionFromSwipe } from './input';
 import './board.css';
 
@@ -67,8 +67,24 @@ export const Board: Component<BoardProps> = (props) => {
   const [shaking, setShaking] = createSignal(false);
   let shakeTimer: ReturnType<typeof setTimeout> | undefined;
 
+  // Per-cell art variant rolls, fixed once per level so tiles don't re-roll
+  // mid-attempt: mowed cells pick one of 4 sprites at random (breaks up
+  // monotony on large mowed areas), rocks one of 2.
+  const variantRolls = createMemo(() =>
+    Array.from({ length: props.level.size.rows }, () =>
+      Array.from({ length: props.level.size.cols }, () => Math.random()),
+    ),
+  );
+  const variantFor = (state: CssTileState, row: number, col: number): number =>
+    1 + Math.floor(variantRolls()[row]![col]! * TILE_VARIANTS[state]);
+
+  // Mowrio faces the direction of the last attempted move (even a blocked
+  // one — the mower turns toward a fence it bumps). Down = toward the viewer.
+  const [facing, setFacing] = createSignal<Direction>('D');
+
   const dispatch = (direction: Direction) => {
     if (props.disabled) return;
+    setFacing(direction);
     const check = checkStep(props.level, props.state.player, direction, fences());
     if (check.legal) {
       props.onMove(direction);
@@ -177,30 +193,39 @@ export const Board: Component<BoardProps> = (props) => {
                     data-col={col()}
                     aria-label={cellLabel(row(), col())}
                   >
-                    <div class={tileClass(TILE_CSS[tile])} />
+                    <div class={tileClass(TILE_CSS[tile], variantFor(TILE_CSS[tile], row(), col()))} />
                   </div>
                 )}
               </For>
             </div>
           )}
         </For>
-        {/* Fences: absolutely positioned onto the shared edge between the two
-            cells of each pair. Canonical order makes [a, b] top/left-first, so
-            same-col pairs get a horizontal bar under a, same-row pairs a
-            vertical bar right of a. Decorative: state is in the aria labels. */}
+        {/* Fences: each half-fence sprite hugs one edge of its 16x16 tile, so
+            a fence on a shared edge is always a PAIR — the near-edge sprite on
+            each of the two cells. Canonical order makes [a, b] top/left-first:
+            same-col pairs get bottom-on-a + top-on-b, same-row pairs get
+            right-on-a + left-on-b. Decorative: state is in the aria labels. */}
         <For each={props.level.fences}>
           {(fence) => {
             const [a, b] = canonicalFence(fence);
             const horizontal = a.col === b.col; // vertical neighbours share a horizontal edge
+            const at = (cell: { row: number; col: number }) => ({
+              top: `${(cell.row / props.level.size.rows) * 100}%`,
+              left: `${(cell.col / props.level.size.cols) * 100}%`,
+            });
             return (
-              <div
-                class={`board__fence board__fence--${horizontal ? 'h' : 'v'}`}
-                aria-hidden="true"
-                style={{
-                  top: `${((horizontal ? b.row : a.row) / props.level.size.rows) * 100}%`,
-                  left: `${((horizontal ? a.col : b.col) / props.level.size.cols) * 100}%`,
-                }}
-              />
+              <>
+                <div
+                  class={`board__fence board__fence--${horizontal ? 'bottom' : 'right'}`}
+                  aria-hidden="true"
+                  style={at(a)}
+                />
+                <div
+                  class={`board__fence board__fence--${horizontal ? 'top' : 'left'}`}
+                  aria-hidden="true"
+                  style={at(b)}
+                />
+              </>
             );
           }}
         </For>
@@ -208,7 +233,7 @@ export const Board: Component<BoardProps> = (props) => {
             animates cheaply; --motion-duration gates it for reduced motion.
             Decorative — the player position is announced on its gridcell. */}
         <div
-          class="board__player"
+          class={`board__player board__player--${facing().toLowerCase()}`}
           aria-hidden="true"
           style={{
             transform: `translate(${props.state.player.col * 100}%, ${props.state.player.row * 100}%)`,

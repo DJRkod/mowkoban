@@ -206,10 +206,12 @@ describe('integration with game-core', () => {
     const assertDomMatchesEngine = () => {
       for (let r = 0; r < level.size.rows; r++) {
         for (let c = 0; c < level.size.cols; c++) {
+          // Exact match on the base state class; a per-cell art variant class
+          // (e.g. tile--mowed-3) may follow it and is not engine state.
           const expected = tileClass(stateToClass[state().grid[r]![c]!]);
           const tile = cell(container, r, c).querySelector('.tile');
           expect(tile, `tile (${r},${c})`).toBeTruthy();
-          expect(tile!.className, `tile (${r},${c})`).toBe(expected);
+          expect(tile!.className, `tile (${r},${c})`).toMatch(new RegExp(`^${expected}( |$)`));
         }
       }
       const player = state().player;

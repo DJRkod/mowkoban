@@ -30,7 +30,11 @@
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-  border-radius: var(--tile-radius, 4px);
+  /* Soft-rounded lawn: the corner tiles clip slightly, the pixels inside
+   * stay square. */
+  border-radius: var(--radius-sm, 0.65rem);
+  overflow: hidden;
+  box-shadow: var(--shadow-card, 0 10px 30px rgb(0 0 0 / 12%));
   outline-offset: 2px;
 }
 
@@ -45,7 +49,8 @@
 }
 
 .board__cell {
-  padding: 1.5%;
+  /* Pixel-art tiles butt flush against each other — the lawn is continuous. */
+  padding: 0;
   min-width: 0;
 }
 
@@ -55,26 +60,35 @@
   aspect-ratio: auto; /* the cell fixes the shape; let the tile fill it */
 }
 
-/* Fences sit ON the shared edge between two cells: a thin bar centred on the
- * grid line via a -50% translate on its thin axis. */
+/* Fences: half-fence sprites, one cell in size, whose art hugs the named edge
+ * of the tile. Board.tsx always renders them in pairs (bottom+top for a
+ * horizontal shared edge, right+left for a vertical one), so the two halves
+ * meet on the grid line and read as one fence. */
 .board__fence {
   position: absolute;
-  background: var(--color-fence, #7a4a21);
-  border-radius: 2px;
+  width: calc(100% / var(--cols));
+  height: calc(100% / var(--rows));
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  image-rendering: pixelated;
   pointer-events: none;
   z-index: 2;
 }
 
-.board__fence--h {
-  width: calc(100% / var(--cols));
-  height: 4px;
-  transform: translateY(-50%);
+.board__fence--left {
+  background-image: url('/tiles/fence-left.png');
 }
 
-.board__fence--v {
-  width: 4px;
-  height: calc(100% / var(--rows));
-  transform: translateX(-50%);
+.board__fence--right {
+  background-image: url('/tiles/fence-right.png');
+}
+
+.board__fence--top {
+  background-image: url('/tiles/fence-top.png');
+}
+
+.board__fence--bottom {
+  background-image: url('/tiles/fence-bottom.png');
 }
 
 /* Player marker: one cell in size, positioned purely by transform so moves
@@ -88,16 +102,26 @@
   transition: transform var(--motion-duration, 150ms) ease;
   pointer-events: none;
   z-index: 3;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  image-rendering: pixelated;
 }
 
-.board__player::after {
-  content: '';
-  position: absolute;
-  inset: 22%;
-  border-radius: 50%;
-  background: var(--color-accent, #4a8f3c);
-  border: 2px solid var(--color-accent-contrast, #ffffff);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 35%);
+/* Mowrio faces the last attempted move direction (Board.tsx). */
+.board__player--u {
+  background-image: url('/tiles/mowrio-u.png');
+}
+
+.board__player--d {
+  background-image: url('/tiles/mowrio-d.png');
+}
+
+.board__player--l {
+  background-image: url('/tiles/mowrio-l.png');
+}
+
+.board__player--r {
+  background-image: url('/tiles/mowrio-r.png');
 }
 
 /* Rejection shake, driven by the shared motion token: when the token is 0

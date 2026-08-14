@@ -28,11 +28,20 @@ describe('placeholder tile classes', () => {
     }
   });
 
-  it('differentiates states by texture, not hue alone (colorblind-safe)', () => {
-    // Each non-plain state uses a gradient pattern; mowed is deliberately plain.
-    for (const state of ['rock', 'grass', 'tallgrass'] as const) {
-      const rule = css.split(`.tile--${state}`)[1]?.split('}')[0] ?? '';
-      expect(rule, `${state} should carry a gradient texture`).toMatch(/gradient\(/);
+  it('gives every state its own sprite, scaled as pixel art', () => {
+    for (const state of TILE_STATES) {
+      const rule = css.split(`.tile--${state} `)[1]?.split('}')[0] ?? '';
+      expect(rule, `${state} should carry a sprite`).toMatch(/url\('\/tiles\//);
     }
+    // Chunky scaling: the base tile rule must opt out of smoothing.
+    const base = css.split(/\.tile\s*\{/)[1]?.split('}')[0] ?? '';
+    expect(base).toContain('image-rendering: pixelated');
+  });
+
+  it('exposes the variant class for multi-sprite states', () => {
+    expect(tileClass('mowed', 3)).toBe('tile tile--mowed tile--mowed-3');
+    expect(tileClass('mowed', 1)).toBe('tile tile--mowed'); // variant 1 is the base art
+    expect(css).toContain('.tile--mowed-4');
+    expect(css).toContain('.tile--rock-2');
   });
 });

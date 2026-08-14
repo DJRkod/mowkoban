@@ -8,8 +8,30 @@
 
 .attempt__date {
   font-variant-numeric: tabular-nums;
-  opacity: 0.8;
+  color: var(--color-text-muted, inherit);
   margin: 0;
+}
+
+.attempt__ready,
+.attempt__active,
+.attempt__replay {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space, 0.75rem);
+}
+
+/* Extra clearance under the board so the action pills (and the board's
+ * shadow) never visually collide. */
+.attempt__replay .actions,
+.attempt__active .actions {
+  margin-top: calc(var(--space, 0.75rem) * 0.75);
+}
+
+.attempt__howto {
+  background: var(--color-surface, #fff);
+  border: 1px solid var(--color-border, #ccc);
+  border-radius: var(--radius, 1rem);
+  padding: calc(var(--space, 0.75rem) * 0.75) var(--space, 0.75rem);
 }
 
 .attempt__howto summary {
@@ -17,15 +39,33 @@
   font-weight: 600;
 }
 
+.attempt__howto ul {
+  margin: 0.5rem 0 0.25rem;
+  padding-inline-start: 1.25rem;
+}
+
+.attempt__howto li {
+  margin-block: 0.2rem;
+}
+
 .attempt__hud {
   display: flex;
   gap: var(--space, 0.75rem);
   justify-content: center;
   font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--color-text-muted, inherit);
+}
+
+.attempt__score {
+  margin: 0.25rem 0;
 }
 
 .attempt__score strong {
-  font-size: 1.5em;
+  display: block;
+  font-size: 2.5em;
+  line-height: 1.1;
+  color: var(--color-accent, inherit);
 }
 
 .attempt__saving {
@@ -33,15 +73,52 @@
   font-style: italic;
 }
 
-.attempt__banner {
-  text-align: center;
-  font-weight: 600;
-  border: 1px dashed currentColor;
-  border-radius: 0.5rem;
-  padding: 0.25rem 0.5rem;
-  opacity: 0.85;
-}
-
 .attempt__late {
   font-style: italic;
+}
+
+/* Finished day: the mowed lawn stays on screen, dimmed, with the score card
+ * floating over it. z-index 4 clears the board's player marker (3). */
+.attempt__finish {
+  position: relative;
+}
+
+.attempt__finish .board {
+  filter: brightness(0.65) saturate(0.8);
+}
+
+.attempt__overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space, 0.75rem);
+  pointer-events: none; /* only the card itself is interactive */
+}
+
+.attempt__overlay .attempt__result {
+  pointer-events: auto;
+  background: color-mix(in srgb, var(--color-surface, #fff) 88%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--color-text, inherit);
+  border: 1px solid var(--color-border, transparent);
+  border-radius: var(--radius, 1rem);
+  box-shadow: var(--shadow-pop, 0 4px 24px rgb(0 0 0 / 35%));
+  padding: var(--space, 0.75rem) calc(var(--space, 0.75rem) * 2);
+  text-align: center;
+  max-width: min(90%, 22rem);
+}
+
+.attempt__result .attempt__date {
+  font-size: 0.85rem;
+}
+
+.attempt__links {
+  margin: 0.5rem 0 0;
+  display: flex;
+  gap: var(--space, 0.75rem);
+  justify-content: center;
 }

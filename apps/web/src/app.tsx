@@ -57,6 +57,9 @@ export const App: Component<{ views?: Partial<Record<ViewName, Component>> }> = 
           </a>
         </h1>
         <span class="topbar__date" data-slot="date" />
+        {/* Mode badge (e.g. "Replay — not scored"); views fill it like the
+            date slot. Empty = hidden, so it costs no space normally. */}
+        <span class="topbar__mode" data-slot="mode" />
         <nav class="topbar__nav" aria-label="Main">
           <For each={NAV_ITEMS}>{(item) => <a href={viewHref(item.name)}>{item.label}</a>}</For>
         </nav>
