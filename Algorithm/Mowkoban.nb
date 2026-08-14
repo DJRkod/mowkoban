@@ -1,0 +1,797 @@
+(* Content-type: application/vnd.wolfram.mathematica *)
+
+(*** Wolfram Notebook File ***)
+(* http://www.wolfram.com/nb *)
+
+(* CreatedBy='Wolfram 15.0' *)
+
+(*CacheID: 234*)
+(* Internal cache information:
+NotebookFileLineBreakTest
+NotebookFileLineBreakTest
+NotebookDataPosition[       154,          7]
+NotebookDataLength[     34085,        788]
+NotebookOptionsPosition[     28942,        717]
+NotebookOutlinePosition[     29343,        733]
+CellTagsIndexPosition[     29300,        730]
+WindowFrame->Normal*)
+
+(* Beginning of Notebook Content *)
+Notebook[{
+Cell["Mowkoban - Procedural Level Generator", "Title",ExpressionUUID->"83e709b4-f828-864d-bc98-220d18c598c0"],
+
+Cell["1. How it works", "Section",ExpressionUUID->"ad188574-ec67-dc48-b1b2-a85c62384970"],
+
+Cell["\<\
+Every level is built from its solution, so nothing here ever has to solve a \
+level.\
+\>", "Text",ExpressionUUID->"bf7099f5-13cd-cc45-bc8e-4ce1e618a10e"],
+
+Cell["\<\
+The rules it assumes: stepping on a tile lowers it one step, tall grass to \
+grass to mowed. Rocks block movement, and a fence blocks movement across the \
+edge between two tiles. The player starts on the top-left tile, which starts \
+out mowed, and only the moves the player makes are counted.\
+\>", "Text",ExpressionUUID->"2f35ee53-cf2b-7f4a-bea1-1809c687271e"],
+
+Cell["\<\
+Make the route first. It starts at the top left, crosses every grass tile \
+once and every tall-grass tile twice, and never steps on a mowed tile. Then \
+read the level off the route: crossed twice is tall grass, crossed once is \
+grass, never crossed is rock.\
+\>", "Text",ExpressionUUID->"35b7a0ef-01e9-fc48-9b7a-fe51c5b55ab2"],
+
+Cell["\<\
+That route is always optimal. Mowing a grass tile takes at least one visit \
+and a tall-grass tile at least two, and every move is one visit, so no \
+solution can be shorter than grass + 2 x tallgrass moves - which is exactly \
+what the route takes. Other routes may tie it, but none can beat it.\
+\>", "Text",ExpressionUUID->"f209077a-98bd-c447-8dd5-558ff93309d6"],
+
+Cell["Building the route:", "Text",ExpressionUUID->"f348a3ae-b8d6-a544-81ba-9393f47cad18"],
+
+Cell["\<\
+Shape. Start with a snake path that covers the whole grid, then shuffle it: \
+pick a random neighbor of the loose end, connect the two, and cut the one \
+edge that would otherwise leave a fork. The result is still a path covering \
+every tile, but its shape is scrambled. Repeat a few thousand times.\
+\>", "Text",ExpressionUUID->"6fc5967e-cf74-3f42-8bf7-742b1d446870"],
+
+Cell["\<\
+Rocks. Drop the tile at the loose end, shuffle some more, drop another, and \
+so on until the wanted number of tiles is left. Because the path always \
+covers everything that remains, the playable area can never break into pieces.\
+\>", "Text",ExpressionUUID->"d2db9765-4c20-3b49-91b9-e13d81be8b73"],
+
+Cell["\<\
+Tall grass. Splice a small loop of unused tiles into the route at a tile x: \
+the route reaches x, runs around the loop, and comes back to x. Now x is \
+crossed twice. A flattened loop - out and back along a dead end - makes a \
+whole corridor of tall grass instead.\
+\>", "Text",ExpressionUUID->"e4598e75-083f-8f42-80c8-4af9a1a1305c"],
+
+Cell["\<\
+Fences. These go only on edges the route never uses, so a fence can never \
+break a level. Each one is at least two tiles long, and none is placed \
+against a rock or the board edge, where it would do nothing.\
+\>", "Text",ExpressionUUID->"5378f222-9fd3-6c4e-ad6d-2d060ff5f106"],
+
+Cell["2. Implementation", "Section",ExpressionUUID->"c9fc6cd8-c81c-5248-a959-8108f1267237"],
+
+Cell["Grid basics", "Subsection",ExpressionUUID->"aa2ffe53-13e9-4f49-b049-b15c0f99ac7b"],
+
+Cell["\<\
+ClearAll[MowGenerateLevel, MowLevelPlot, MowValidateLevel, MowLevelString,
+  MowStepFrame, MowSolutionAnimation, MowSolutionFrames, MowLevelJSON, \
+MowGallery,
+  mowNeighbors, mowSnakePath, mowBasePath, mowFreePath, mowAttachLoops, \
+mowFences,
+  mowRuns];
+
+$MowColors = <|
+  \"Rock\" -> RGBColor[0.44, 0.44, 0.48],
+  \"Mowed\" -> RGBColor[0.85, 0.87, 0.62],
+  \"Grass\" -> RGBColor[0.46, 0.72, 0.31],
+  \"TallGrass\" -> RGBColor[0.13, 0.40, 0.18]
+|>;
+
+(* boards are n rows by m columns; dim is always the pair {n, m} *)
+mowNeighbors[{r_, c_}, {n_, m_}] :=
+  Select[{{r - 1, c}, {r + 1, c}, {r, c - 1}, {r, c + 1}},
+    1 <= #[[1]] <= n && 1 <= #[[2]] <= m &];
+
+(* snake path covering the whole grid, starting at {1,1} *)
+mowSnakePath[{n_, m_}] := Flatten[
+  Table[If[OddQ[r], Table[{r, c}, {c, 1, m}], Table[{r, c}, {c, m, 1, -1}]], \
+{r, n}], 1];
+
+(* maximal runs of consecutive True positions *)
+mowRuns[b_List] := Cases[SplitBy[Transpose[{Range[Length[b]], b}], Last],
+   s_ /; s[[1, 2]] :> s[[All, 1]]];\
+\>", "Input",
+ InitializationCell->
+  True,ExpressionUUID->"e2e736e7-5574-664a-86bc-b2b34bd37062"],
+
+Cell["Route shape, and carving out the rocks", "Subsection",ExpressionUUID->"98e154ab-d6ac-8548-9ab6-c57d5ebed2aa"],
+
+Cell["\<\
+(* Returns a path that starts at {1,1}, never repeats a tile, and covers \
+exactly
+   mTarget tiles.  Everything it misses becomes rock.  The path always covers \
+the
+   whole surviving region, so that region is always connected. *)
+mowBasePath[dim : {n_Integer, m_Integer}, mTarget_Integer, mixSteps_Integer] :=
+ Module[{P, pos, inR, step, chop, guard},
+  P = mowSnakePath[dim];
+  pos = ConstantArray[0, dim];
+  Do[pos[[P[[i, 1]], P[[i, 2]]]] = i, {i, Length[P]}];
+  inR = ConstantArray[True, dim];
+
+  (* reroute the loose end of the path *)
+  step[] := Module[{L, u, cand, v, j, k},
+    L = Length[P];
+    If[L < 4, Return[Null]];
+    u = P[[L]];
+    cand = Select[mowNeighbors[u, dim],
+      inR[[#[[1]], #[[2]]]] && pos[[#[[1]], #[[2]]]] <= L - 2 &];
+    If[cand === {}, Return[Null]];
+    v = RandomChoice[cand];
+    j = pos[[v[[1]], v[[2]]]];
+    P = Join[Take[P, j], Reverse[Take[P, {j + 1, L}]]];
+    Do[pos[[P[[k, 1]], P[[k, 2]]]] = k, {k, j + 1, L}];
+  ];
+
+  (* drop the loose end: it becomes a rock *)
+  chop[] := Module[{u = Last[P]},
+    inR[[u[[1]], u[[2]]]] = False;
+    pos[[u[[1]], u[[2]]]] = 0;
+    P = Most[P];
+  ];
+
+  Do[step[], {mixSteps}];
+  guard = Max[6, Round[mixSteps/4]];
+  While[Length[P] > mTarget && Length[P] > 1,
+    Do[step[], {guard}];
+    chop[];
+  ];
+  Do[step[], {mixSteps}];
+  P
+ ];\
+\>", "Input",
+ InitializationCell->
+  True,ExpressionUUID->"4604e2f2-c066-3547-b33f-0fee5d4bee9a"],
+
+Cell["Splicing in loops to make tall grass", "Subsection",ExpressionUUID->"e5af4f96-95b9-3443-a6e7-35bc78e0dd7d"],
+
+Cell["\<\
+(* Shortest way from u to w through unused tiles, going around \"block\",
+   at most maxLen tiles long.  Neighbor order is randomized so ties break \
+randomly. *)
+mowFreePath[u_, w_, block_, vis_, dim_, maxLen_] :=
+ Module[{prev, dist, queue, cur, nb, path},
+  prev = ConstantArray[0, Append[dim, 2]];
+  dist = ConstantArray[-1, dim];
+  dist[[u[[1]], u[[2]]]] = 1;
+  queue = {u};
+  While[queue =!= {},
+   cur = First[queue]; queue = Rest[queue];
+   If[cur === w, Break[]];
+   If[dist[[cur[[1]], cur[[2]]]] < maxLen,
+    nb = RandomSample @ Select[mowNeighbors[cur, dim],
+       # =!= block && vis[[#[[1]], #[[2]]]] == 0 && dist[[#[[1]], #[[2]]]] == \
+-1 &];
+    Do[
+     dist[[b[[1]], b[[2]]]] = dist[[cur[[1]], cur[[2]]]] + 1;
+     prev[[b[[1]], b[[2]]]] = cur;
+     AppendTo[queue, b],
+     {b, nb}];
+    ];
+   ];
+  If[dist[[w[[1]], w[[2]]]] == -1, Return[$Failed]];
+  path = {w}; cur = w;
+  While[cur =!= u, cur = prev[[cur[[1]], cur[[2]]]]; PrependTo[path, cur]];
+  path
+ ];
+
+(* Splice loops of unused tiles into the route until tTarget tiles are \
+crossed twice.
+   The starting tile is never used as an anchor - it starts mowed, so \
+crossing it
+   twice would waste a move.  Returns {route, crossingCounts}. *)
+mowAttachLoops[P0_, dim_, tTarget_Integer, maxCycle_, maxSpur_, spurProb_] :=
+ Module[{W = P0, vis, freeNbrs, tall = 0, attempts = 0, maxAttempts,
+         sows, cands, cands2, loop, i, x, fn, u, w, seg, ys, cur, nxt, k},
+  vis = ConstantArray[0, dim];
+  Do[vis[[c[[1]], c[[2]]]] += 1, {c, W}];
+  freeNbrs[c_] := Select[mowNeighbors[c, dim], vis[[#[[1]], #[[2]]]] == 0 &];
+  maxAttempts = 25 (tTarget + 4);
+  While[tall < tTarget && attempts < maxAttempts,
+   attempts++;
+   (* anchors: tiles crossed once so far that still have an unused neighbor.
+      Tag 2 marks the ones with room for a real loop. *)
+   sows = Reap[Do[
+       If[vis[[W[[i, 1]], W[[i, 2]]]] == 1 && W[[i]] =!= {1, 1},
+        With[{f = Length[freeNbrs[W[[i]]]]},
+         If[f >= 1, Sow[i, 1]]; If[f >= 2, Sow[i, 2]]]],
+       {i, Length[W]}], {1, 2}][[2]];
+   cands = If[sows[[1]] === {}, {}, sows[[1, 1]]];
+   cands2 = If[sows[[2]] === {}, {}, sows[[2, 1]]];
+   If[cands === {}, Break[]];
+   loop = cands2 =!= {} && RandomReal[] >= spurProb;
+   i = RandomChoice[If[loop, cands2, cands]];
+   x = W[[i]];
+   fn = freeNbrs[x];
+   seg = $Failed;
+   (* preferred: a real loop, so the route crosses itself at x *)
+   If[loop,
+    {u, w} = RandomSample[fn, 2];
+    seg = mowFreePath[u, w, x, vis, dim, maxCycle];
+    ];
+   (* fallback, and variety: a dead end walked out and back *)
+   If[seg === $Failed,
+    k = RandomInteger[{1, Max[1, Min[maxSpur, tTarget - tall]]}];
+    ys = {RandomChoice[fn]};
+    While[Length[ys] < k,
+     cur = Last[ys];
+     nxt = Select[mowNeighbors[cur, dim],
+       vis[[#[[1]], #[[2]]]] == 0 && ! MemberQ[ys, #] &];
+     If[nxt === {}, Break[]];
+     AppendTo[ys, RandomChoice[nxt]];
+     ];
+    seg = Join[ys, Reverse[Most[ys]]];
+    ];
+   (* splice:  ... x , seg... , x , ...  *)
+   W = Join[Take[W, i], seg, {x}, Drop[W, i]];
+   Do[vis[[c[[1]], c[[2]]]] += 1, {c, seg}];
+   vis[[x[[1]], x[[2]]]] += 1;
+   tall = Count[Flatten[vis], 2];
+   ];
+  {W, vis}
+ ];\
+\>", "Input",
+ InitializationCell->
+  True,ExpressionUUID->"726684d9-7469-fe4d-8e9b-a2d28435879d"],
+
+Cell["Fences", "Subsection",ExpressionUUID->"133d3488-e5ae-7a4d-acfd-de82502b1e89"],
+
+Cell["\<\
+(* Fences sit on edges the route never crosses, between two walkable tiles - \
+so never
+   along a rock, and never on the board edge, where they would do nothing.  \
+Each fence
+   is a straight run of at least two tiles.  Returns a flat list of blocked \
+tile pairs. *)
+mowFences[grid_, W_, {n_, m_}, density_, maxLen_] :=
+ Module[{usedV, usedH, ok, runs, total, budget, len, start, out = {}},
+  usedV = ConstantArray[False, {n, m}];   (* edge {r,c} - {r,c+1} *)
+  usedH = ConstantArray[False, {n, m}];   (* edge {r,c} - {r+1,c} *)
+  Do[With[{a = W[[i]], b = W[[i + 1]]},
+    If[a[[1]] == b[[1]],
+     usedV[[a[[1]], Min[a[[2]], b[[2]]]]] = True,
+     usedH[[Min[a[[1]], b[[1]]], a[[2]]]] = True]], {i, Length[W] - 1}];
+  ok[a_, b_] := grid[[a[[1]], a[[2]]]] =!= \"Rock\" && grid[[b[[1]], b[[2]]]] \
+=!= \"Rock\";
+
+  runs = Join[
+    Flatten[Table[
+      Map[Function[rows, Table[{{r, c}, {r, c + 1}}, {r, rows}]],
+       mowRuns[Table[ok[{r, c}, {r, c + 1}] && ! usedV[[r, c]], {r, n}]]],
+      {c, m - 1}], 1],
+    Flatten[Table[
+      Map[Function[cols, Table[{{r, c}, {r + 1, c}}, {c, cols}]],
+       mowRuns[Table[ok[{r, c}, {r + 1, c}] && ! usedH[[r, c]], {c, m}]]],
+      {r, n - 1}], 1]];
+  total = Total[Length /@ runs];
+  runs = RandomSample[Select[runs, Length[#] >= 2 &]];
+  budget = Round[density total];
+  Do[
+   If[budget <= 0, Break[]];
+   len = RandomInteger[{2, Min[Length[run], maxLen]}];
+   start = RandomInteger[{1, Length[run] - len + 1}];
+   out = Join[out, Take[run, {start, start + len - 1}]];
+   budget -= len,
+   {run, runs}];
+  out
+ ];\
+\>", "Input",
+ InitializationCell->
+  True,ExpressionUUID->"e9acb21f-a9b1-aa4c-afd5-0741782fc403"],
+
+Cell["Putting a level together", "Subsection",ExpressionUUID->"eec4af79-4282-1e4c-b650-6dd2716b9239"],
+
+Cell["\<\
+MowGenerateLevel::usage =
+  \"MowGenerateLevel[n, m, d, t] builds an n row by m column level whose \
+optimal \\
+solution is known. d is the approximate fraction of the board that is grass \
+\\
+(default 0.85, the rest is rock) and t is the approximate number of \
+tall-grass \\
+tiles (default 0). MowGenerateLevel[n] is shorthand for a square board with \
+the \\
+defaults. Pass \\\"Seed\\\" -> integer for a reproducible level.\";
+
+Options[MowGenerateLevel] = {
+  \"Seed\" -> Automatic,            (* integer for a reproducible level *)
+  \"FenceDensity\" -> 0.18,         (* roughly, the fraction of free edges \
+that get fenced *)
+  \"MaxFenceLength\" -> 4,          (* longest single fence, in tiles *)
+  \"MaxCycleLength\" -> 8,          (* tiles in a spliced loop *)
+  \"MaxSpurLength\" -> 3,           (* depth of a dead-end corridor *)
+  \"SpurProbability\" -> 0.35,      (* chance of preferring a dead end over a \
+loop *)
+  \"PreMowedFraction\" -> 0.,       (* fraction of rocks turned into \
+already-mowed floor *)
+  \"MixingSteps\" -> Automatic};    (* shuffling effort; higher is more \
+random and slower *)
+
+MowGenerateLevel::dens =
+  \"Grass density `1` should be between 0 and 1. (A tall-grass count goes in \
+the \\
+fourth argument: MowGenerateLevel[rows, columns, density, tallgrass].)\";
+MowGenerateLevel::small = \"A board smaller than 3 x 3 leaves nothing to \
+generate.\";
+
+MowGenerateLevel[n_Integer, opts : OptionsPattern[]] := MowGenerateLevel[n, \
+n, 0.85, 0, opts];
+
+MowGenerateLevel[n_Integer, m_Integer, d : _?NumericQ : 0.85, t : _Integer : 0,
+   OptionsPattern[]] :=
+ Module[{dim = {n, m}, area = n m, seed, mix, reserve, target, m0, lo, hi,
+         P, W, vis, playable, best = None, grid, rocks, nMowed, fences, \
+counts, lb},
+  If[n < 3 || m < 3, Message[MowGenerateLevel::small]; Return[$Failed]];
+  If[! (0 < d <= 1), Message[MowGenerateLevel::dens, d]; Return[$Failed]];
+  seed = OptionValue[\"Seed\"];
+  If[seed === Automatic, seed = RandomInteger[2^31]];
+  SeedRandom[seed];
+  mix = OptionValue[\"MixingSteps\"] /. Automatic -> Round[2 area];
+
+  (* Splicing loops turns rocks back into grass, so the first path has to be \
+carved
+     smaller than the target.  How much smaller depends on which loops happen \
+to fit,
+     so aim, measure, correct - and keep the closest attempt. *)
+  target = Clip[Round[d area], {2, area}];
+  reserve = If[t > 0, Max[4, Ceiling[2.5 t]], 0];
+  lo = 2; hi = Max[2, area - reserve];
+  m0 = Clip[target - 2 t, {lo, hi}];
+  Do[
+   P = mowBasePath[dim, m0, mix];
+   {W, vis} = mowAttachLoops[P, dim, t,
+      OptionValue[\"MaxCycleLength\"], OptionValue[\"MaxSpurLength\"],
+      OptionValue[\"SpurProbability\"]];
+   playable = Count[Flatten[vis], _?Positive];
+   If[best === None || Abs[playable - target] < Abs[best[[3]] - target],
+    best = {W, vis, playable}];
+   If[Abs[playable - target] <= Max[1, Round[0.01 area]], Break[]];
+   m0 = Clip[m0 + (target - playable), {lo, hi}],
+   {3}];
+  {W, vis} = best[[1 ;; 2]];
+
+  grid = Table[
+    Which[vis[[r, c]] == 2, \"TallGrass\", vis[[r, c]] == 1, \"Grass\", True, \
+\"Rock\"],
+    {r, n}, {c, m}];
+  grid[[1, 1]] = \"Mowed\";   (* the player starts here, and starts on cut \
+grass *)
+
+  (* optionally turn some rocks into already-mowed floor.  This can never \
+shorten a
+     solution, because a step onto a mowed tile mows nothing. *)
+  rocks = Position[grid, \"Rock\"];
+  nMowed = Round[OptionValue[\"PreMowedFraction\"] Length[rocks]];
+  If[nMowed > 0,
+   Do[grid[[c[[1]], c[[2]]]] = \"Mowed\", {c, RandomSample[rocks, nMowed]}]];
+
+  fences = mowFences[grid, W, dim, OptionValue[\"FenceDensity\"],
+     OptionValue[\"MaxFenceLength\"]];
+
+  counts = <|\"Grass\" -> Count[Flatten[grid], \"Grass\"],
+             \"TallGrass\" -> Count[Flatten[grid], \"TallGrass\"],
+             \"Mowed\" -> Count[Flatten[grid], \"Mowed\"],
+             \"Rock\" -> Count[Flatten[grid], \"Rock\"]|>;
+  lb = counts[\"Grass\"] + 2 counts[\"TallGrass\"];
+
+  <|\"Size\" -> dim, \"Grid\" -> grid, \"Start\" -> {1, 1}, \"Fences\" -> \
+fences,
+    \"Solution\" -> W, \"Moves\" -> Length[W] - 1, \"OptimalMoves\" -> lb,
+    \"Counts\" -> counts,
+    \"GrassDensity\" -> N[(counts[\"Grass\"] + counts[\"TallGrass\"])/area],
+    \"RockDensity\" -> N[counts[\"Rock\"]/area],
+    \"Seed\" -> seed,
+    (* identifies the level itself, not the route to it: same board and same \
+fences
+       means same signature.  Use it to weed out repeats. *)
+    \"Signature\" -> StringTake[
+      IntegerString[Hash[{dim, grid, Sort[Sort /@ fences]}, \"SHA256\"], 16, \
+64], 16]|>
+ ];\
+\>", "Input",
+ InitializationCell->
+  True,ExpressionUUID->"207c74cd-f5af-a54e-92bf-ccbf9b82712b"],
+
+Cell["Checking a level", "Subsection",ExpressionUUID->"1b368f43-aa4a-d240-a7a7-c4b9a22501db"],
+
+Cell["\<\
+(* Replays the stored solution against the stored level.  This checks a route \
+we
+   already have - it never searches for one. *)
+MowValidateLevel[lv_Association] :=
+ Module[{n, m, grid = lv[\"Grid\"], W = lv[\"Solution\"], fenceSet, msgs = \
+{},
+         state, cell, wasted = 0, lb},
+  {n, m} = lv[\"Size\"];
+  fenceSet = Union[Sort /@ lv[\"Fences\"]];
+  If[First[W] =!= {1, 1}, AppendTo[msgs, \"route does not start in the \
+top-left corner\"]];
+  If[grid[[1, 1]] =!= \"Mowed\", AppendTo[msgs, \"starting tile is not \
+mowed\"]];
+  If[! AllTrue[Partition[W, 2, 1], Total[Abs[#[[1]] - #[[2]]]] == 1 &],
+   AppendTo[msgs, \"a step is not a single orthogonal move\"]];
+  If[! AllTrue[W, 1 <= #[[1]] <= n && 1 <= #[[2]] <= m &],
+   AppendTo[msgs, \"route leaves the board\"]];
+  If[AnyTrue[W, grid[[#[[1]], #[[2]]]] === \"Rock\" &],
+   AppendTo[msgs, \"route walks through a rock\"]];
+  If[AnyTrue[Partition[W, 2, 1], MemberQ[fenceSet, Sort[#]] &],
+   AppendTo[msgs, \"route crosses a fence\"]];
+  If[AnyTrue[Union[Sort /@ lv[\"Fences\"]], grid[[#[[1, 1]], #[[1, 2]]]] === \
+\"Rock\" ||
+     grid[[#[[2, 1]], #[[2, 2]]]] === \"Rock\" &],
+   AppendTo[msgs, \"a fence is placed against a rock\"]];
+  state = grid;
+  Do[cell = W[[i]];
+   (* standing on the first tile is not a move, so it cannot be a wasted one *)
+   If[i > 1 && state[[cell[[1]], cell[[2]]]] === \"Mowed\", wasted++];
+   state[[cell[[1]], cell[[2]]]] = Switch[state[[cell[[1]], cell[[2]]]],
+     \"TallGrass\", \"Grass\", \"Grass\", \"Mowed\", _, state[[cell[[1]], \
+cell[[2]]]]],
+   {i, Length[W]}];
+  If[! FreeQ[state, \"Grass\" | \"TallGrass\"], AppendTo[msgs, \"board is not \
+fully mowed at the end\"]];
+  If[wasted > 0, AppendTo[msgs, ToString[wasted] <> \" wasted step(s): not a \
+perfect run\"]];
+  lb = Count[Flatten[grid], \"Grass\"] + 2 Count[Flatten[grid], \"TallGrass\"];
+  If[lv[\"Moves\"] =!= Length[W] - 1, AppendTo[msgs, \"stored move count \
+disagrees with the route\"]];
+  If[lv[\"Moves\"] =!= lb, AppendTo[msgs, \"move count is above the \
+theoretical minimum\"]];
+  <|\"Valid\" -> msgs === {}, \"Issues\" -> msgs,
+    \"Moves\" -> lv[\"Moves\"], \"LowerBound\" -> lb|>
+ ];\
+\>", "Input",
+ InitializationCell->
+  True,ExpressionUUID->"da6d68bc-f630-b342-b48a-fb2883347379"],
+
+Cell["Drawing", "Subsection",ExpressionUUID->"a488afa8-fe95-ec48-b5c4-cdf585c51399"],
+
+Cell["\<\
+Options[MowLevelPlot] = {\"ShowSolution\" -> False, \"ShowStart\" -> True,
+  \"ShowStepNumbers\" -> False, \"Player\" -> None, \"Steps\" -> All, \
+\"ImageSize\" -> 340};
+
+MowLevelPlot[lv_Association, OptionsPattern[]] :=
+ Module[{n, m, grid = lv[\"Grid\"], W = lv[\"Solution\"], ctr, tiles, deco, \
+fenceArt,
+         ends, pts, seg, dir, perp, hue, nSteps, pathArt, startArt, \
+playerArt, numArt},
+  {n, m} = lv[\"Size\"];
+  ctr[{r_, c_}] := {c - 0.5, n - r + 0.5};
+
+  tiles = Table[{$MowColors[grid[[r, c]]], EdgeForm[{Thin, GrayLevel[0.35, \
+0.4]}],
+     Rectangle[{c - 1, n - r}, {c, n - r + 1}]}, {r, n}, {c, m}];
+
+  deco = Table[Switch[grid[[r, c]],
+     \"Rock\", {GrayLevel[0.3], Disk[ctr[{r, c}], 0.29],
+              GrayLevel[0.58], Disk[ctr[{r, c}] + {-0.07, 0.07}, 0.1]},
+     \"TallGrass\", {RGBColor[0.55, 0.82, 0.36], AbsoluteThickness[1.6],
+        Line[Table[{ctr[{r, c}] + {dx, -0.3}, ctr[{r, c}] + {dx + 0.07, 0.28}},
+          {dx, {-0.22, 0., 0.22}}]]},
+     _, {}], {r, n}, {c, m}];
+
+  (* a fence lies on the shared edge; butt caps let the pieces of one run \
+join up *)
+  ends = Map[Function[e,
+     If[e[[2, 1]] == e[[1, 1]] + 1,
+      {{e[[1, 2]] - 1, n - e[[1, 1]]}, {e[[1, 2]], n - e[[1, 1]]}},
+      {{e[[1, 2]], n - e[[1, 1]]}, {e[[1, 2]], n - e[[1, 1]] + 1}}]], \
+lv[\"Fences\"]];
+  fenceArt = {RGBColor[0.55, 0.36, 0.18], CapForm[\"Butt\"], \
+AbsoluteThickness[5],
+    Line[ends], RGBColor[0.38, 0.24, 0.11], Disk[#, 0.075] & /@ Flatten[ends, \
+1]};
+
+  nSteps = OptionValue[\"Steps\"] /. All -> Length[W] - 1;
+  nSteps = Clip[nSteps, {0, Length[W] - 1}];
+
+  (* Each step is drawn offset to the left of the direction of travel, so a \
+tile that
+     is crossed twice shows two parallel strokes.  Color runs blue -> red \
+over time. *)
+  hue[s_] := Blend[{RGBColor[0.16, 0.35, 1.], RGBColor[0.65, 0.2, 0.85], \
+RGBColor[1., 0.2, 0.15]}, s];
+  pathArt = If[TrueQ[OptionValue[\"ShowSolution\"]] && nSteps > 0,
+    pts = Flatten[Table[
+       seg = {ctr[W[[i]]], ctr[W[[i + 1]]]};
+       dir = Normalize[seg[[2]] - seg[[1]]];
+       perp = 0.12 {-dir[[2]], dir[[1]]};
+       {seg[[1]] + perp, seg[[2]] + perp}, {i, nSteps}], 1];
+    {CapForm[\"Round\"], GrayLevel[1, 0.85], AbsoluteThickness[5.5], Line[pts],
+     AbsoluteThickness[2.8],
+     Table[{hue[(i - 1)/Max[1, Length[pts] - 1]], Line[{pts[[i]], pts[[i + \
+1]]}]},
+      {i, Length[pts] - 1}],
+     Arrowheads[0.035],
+     Table[{hue[(2 i - 2)/Max[1, Length[pts] - 1]], Arrow[{pts[[2 i - 1]], \
+pts[[2 i]]}]},
+      {i, 4, Quotient[Length[pts], 2], 5}],
+     Black, Arrowheads[0.05], Arrow[{pts[[-2]], pts[[-1]]}]},
+    {}];
+
+  numArt = If[TrueQ[OptionValue[\"ShowStepNumbers\"]],
+    Table[Text[Style[i - 1, 7, White, Bold], ctr[W[[i]]] + {0.28, -0.3}], {i, \
+Length[W]}], {}];
+
+  startArt = If[TrueQ[OptionValue[\"ShowStart\"]],
+    {EdgeForm[{AbsoluteThickness[2], RGBColor[0.9, 0.25, 0.15]}], FaceForm[],
+     Rectangle[{0.06, n - 0.94}, {0.94, n - 0.06}]}, {}];
+
+  playerArt = If[OptionValue[\"Player\"] === None, {},
+    {RGBColor[0.95, 0.35, 0.1], EdgeForm[{Black, AbsoluteThickness[1.5]}],
+     Disk[ctr[OptionValue[\"Player\"]], 0.3]}];
+
+  Graphics[{tiles, deco, fenceArt, startArt, pathArt, numArt, playerArt},
+   PlotRange -> {{0, m}, {0, n}},
+   ImageSize -> {UpTo[OptionValue[\"ImageSize\"]], \
+UpTo[OptionValue[\"ImageSize\"]]},
+   ImagePadding -> 4, Background -> GrayLevel[0.97]]
+ ];\
+\>", "Input",
+ InitializationCell->
+  True,ExpressionUUID->"7e67bf7f-c70d-874c-9084-a2ed996f5f95"],
+
+Cell["\<\
+(* The board after k moves, with the route so far and the player drawn in. *)
+MowStepFrame[lv_Association, k_Integer, opts : OptionsPattern[MowLevelPlot]] :=
+ Module[{grid = lv[\"Grid\"], W = lv[\"Solution\"], cell, kk},
+  kk = Clip[k, {0, lv[\"Moves\"]}];
+  Do[cell = W[[i]];
+   grid[[cell[[1]], cell[[2]]]] = Switch[grid[[cell[[1]], cell[[2]]]],
+     \"TallGrass\", \"Grass\", \"Grass\", \"Mowed\", _, grid[[cell[[1]], \
+cell[[2]]]]],
+   {i, kk + 1}];
+  MowLevelPlot[<|lv, \"Grid\" -> grid|>, \"ShowSolution\" -> True, \"Steps\" \
+-> kk,
+   \"Player\" -> W[[kk + 1]], opts]
+ ];
+
+MowSolutionAnimation[lv_Association, opts : OptionsPattern[MowLevelPlot]] :=
+ Manipulate[MowStepFrame[lv, k, opts], {{k, 0, \"move\"}, 0, lv[\"Moves\"], \
+1,
+   Appearance -> \"Labeled\"}];
+
+MowSolutionFrames[lv_Association, opts : OptionsPattern[MowLevelPlot]] :=
+ Table[MowStepFrame[lv, k, opts], {k, 0, lv[\"Moves\"]}];\
+\>", "Input",
+ InitializationCell->
+  True,ExpressionUUID->"867626fd-0eb2-a444-9512-b4133fd393dc"],
+
+Cell["Export", "Subsection",ExpressionUUID->"296e73a9-907e-7643-8bdc-1cf1908d003c"],
+
+Cell["\<\
+(* Plain text: # rock, . mowed, o grass, W tall grass, with fences as | and - \
+*)
+MowLevelString[lv_Association] :=
+ Module[{n, m, grid = lv[\"Grid\"], fs, ch},
+  {n, m} = lv[\"Size\"];
+  fs = Union[Sort /@ lv[\"Fences\"]];
+  ch = <|\"Rock\" -> \"#\", \"Mowed\" -> \".\", \"Grass\" -> \"o\", \
+\"TallGrass\" -> \"W\"|>;
+  StringJoin[Table[
+    StringJoin[Table[{ch[grid[[r, c]]],
+       If[c < m && MemberQ[fs, Sort[{{r, c}, {r, c + 1}}]], \"|\", \" \"]}, \
+{c, m}]] <> \"\\n\" <>
+    If[r < n,
+     StringJoin[Table[{If[MemberQ[fs, Sort[{{r, c}, {r + 1, c}}]], \"-\", \" \
+\"], \" \"}, {c, m}]] <> \"\\n\",
+     \"\"], {r, n}]]
+ ];
+
+MowLevelJSON[lv_Association] :=
+ ExportString[<|\"size\" -> lv[\"Size\"], \"grid\" -> lv[\"Grid\"], \"start\" \
+-> lv[\"Start\"],
+   \"fences\" -> lv[\"Fences\"], \"solution\" -> lv[\"Solution\"], \"moves\" \
+-> lv[\"Moves\"],
+   \"seed\" -> lv[\"Seed\"], \"signature\" -> lv[\"Signature\"]|>, \"JSON\"];
+
+MowGallery[levels_List, opts : OptionsPattern[MowLevelPlot]] :=
+ Grid[Partition[
+   Table[Column[{MowLevelPlot[lv, opts],
+      Style[Row[{lv[\"Moves\"], \" moves | \", lv[\"Counts\"][\"TallGrass\"], \
+\" tall | \",
+         Round[100 lv[\"RockDensity\"]], \"% rock\"}], 9, GrayLevel[0.35]]}, \
+Center],
+    {lv, levels}], UpTo[3]], Spacings -> {2, 2}];\
+\>", "Input",
+ InitializationCell->
+  True,ExpressionUUID->"70d0be66-eee1-1446-a3c1-afca48cb9dec"],
+
+Cell["3. Using it", "Section",ExpressionUUID->"f069ede0-65e9-0344-b130-0bd4627ff427"],
+
+Cell["\<\
+Evaluate the initialization cells above once - Evaluation > Evaluate \
+Initialization Cells - then run anything below.\
+\>", "Text",ExpressionUUID->"0d261b3a-c41c-9d42-acd4-77dda4c8e713"],
+
+Cell["\<\
+MowGenerateLevel[n, m, d, t]
+n, m - the board is n rows by m columns. MowGenerateLevel[n] means n x n with \
+the defaults.
+d - roughly what fraction of the board is grass, default 0.85. The rest is \
+rock.
+t - roughly how many tall-grass tiles, default 0. Exact unless the board runs \
+out of room for loops.
+\"Seed\" -> 12345 - same seed and same arguments give the same level every \
+time.\
+\>", "Text",ExpressionUUID->"04b82e83-5a36-7043-a2f4-a61f63e6c285"],
+
+Cell["\<\
+What comes back: \"Grid\" (n x m of \"Rock\" / \"Mowed\" / \"Grass\" / \
+\"TallGrass\"), \"Start\", \"Fences\" (tile pairs the player may not move \
+between), \"Solution\" (every tile the player stands on, starting at {1,1}), \
+\"Moves\", \"OptimalMoves\", \"Counts\", \"GrassDensity\", \"RockDensity\", \
+\"Seed\", \"Signature\".\
+\>", "Text",ExpressionUUID->"b2974c13-9f2b-634b-aeb2-e42ae86fa3f3"],
+
+Cell["One level", "Subsection",ExpressionUUID->"a2391de4-37ee-2143-b4a6-eeeff2563519"],
+
+Cell["\<\
+level = MowGenerateLevel[10, 14, 0.85, 6, \"Seed\" -> 8123];
+Column[{Row[{MowLevelPlot[level, \"ImageSize\" -> 380], Spacer[18],
+    MowLevelPlot[level, \"ShowSolution\" -> True, \"ImageSize\" -> 380]}],
+  Style[Row[{\"optimal solution: \", level[\"Moves\"], \" moves   |   \",
+     level[\"Counts\"][\"Grass\"], \" grass, \", \
+level[\"Counts\"][\"TallGrass\"], \" tall grass, \",
+     level[\"Counts\"][\"Rock\"], \" rock, \", Length[level[\"Fences\"]], \" \
+fence tiles\"}], 13]}, Center]\
+\>", "Input",ExpressionUUID->"79f6d3e5-b1d3-3d41-a277-52d74218e373"],
+
+Cell["\<\
+The route is drawn just left of the direction of travel and colored blue \
+(first move) to red (last), so a tile crossed twice shows two parallel \
+strokes.\
+\>", "Text",ExpressionUUID->"00ab8adb-283b-b241-a06e-665ffd30ff18"],
+
+Cell["MowValidateLevel[level]", "Input",ExpressionUUID->"1d27fa0b-3b9b-3647-b8ca-b81e395323ae"],
+
+Cell["\<\
+{level[\"Signature\"], level[\"Seed\"], Short[level[\"Solution\"], 4]}\
+\>", "Input",ExpressionUUID->"fd1dec63-1fad-c749-82cf-2509fed14726"],
+
+Cell["Watch it being mowed", "Subsection",ExpressionUUID->"c91b513c-72bf-1d49-9b01-8d2a1d267f3c"],
+
+Cell["MowSolutionAnimation[level]", "Input",ExpressionUUID->"878fc482-7fbd-be43-8a89-55875adaa250"],
+
+Cell["A batch, with no repeats", "Subsection",ExpressionUUID->"176dba3e-bd4d-2241-a25e-53359883ef80"],
+
+Cell["\<\
+levels = DeleteDuplicatesBy[
+   Table[MowGenerateLevel[9, 9, 0.8, 4, \"Seed\" -> s], {s, 101, 112}],
+   #[\"Signature\"] &];
+MowGallery[Take[levels, 6], \"ImageSize\" -> 200]\
+\>", "Input",ExpressionUUID->"bd10ea1d-d061-f04b-8bb9-344e23fdd08f"],
+
+Cell["Difficulty knobs", "Subsection",ExpressionUUID->"3e8a3d5b-681e-ba47-b515-96e5a9edd777"],
+
+Cell["\<\
+Grid[{{\"open field\", \"quarry\", \"tall grass everywhere\"},
+  Table[MowLevelPlot[MowGenerateLevel[10, 10, Sequence @@ args], \
+\"ImageSize\" -> 200],
+   {args, {{0.95, 2}, {0.55, 3}, {0.8, 16}}}]}, Frame -> All]\
+\>", "Input",ExpressionUUID->"00c0402f-f2ac-214b-a737-ebd21f02fbda"],
+
+Cell["Regression check", "Subsection",ExpressionUUID->"45f3d6dd-2fec-804e-978c-bdfbc655c01c"],
+
+Cell["\<\
+(* Every level must replay perfectly and land exactly on the smallest \
+possible
+   number of moves. *)
+report = Table[
+   MowValidateLevel[MowGenerateLevel[RandomInteger[{5, 12}], \
+RandomInteger[{5, 12}],
+     RandomReal[{0.4, 1.}], RandomInteger[{0, 10}]]], {40}];
+{Counts[report[[All, \"Valid\"]]], DeleteDuplicates[Flatten[report[[All, \
+\"Issues\"]]]]}\
+\>", "Input",ExpressionUUID->"33e72ce0-f0ef-3945-8ef7-a3652c06c756"],
+
+Cell["Export", "Subsection",ExpressionUUID->"6b19ba25-5508-1846-a3cd-b243afe80a12"],
+
+Cell["MowLevelString[level] // OutputForm", "Input",ExpressionUUID->"78354f5b-fd3f-f242-8416-902b6c88f5e3"],
+
+Cell["\<\
+(* Export[FileNameJoin[{NotebookDirectory[], \"level-001.json\"}], \
+MowLevelJSON[level], \"String\"] *)
+MowLevelJSON[level] // Short\
+\>", "Input",ExpressionUUID->"7296dad8-4e11-5542-8a64-5686a915f696"]
+},
+WindowSize->{1100, 850},
+TaggingRules-><|"Source" -> "MowkobanGenerator.wl"|>,
+FrontEndVersion->"15.0 for Microsoft Windows (64-bit) (May 19, 2026)",
+StyleDefinitions->"Default.nb",
+ExpressionUUID->"4f4311a2-5560-144f-9b1f-038881a869f9"
+]
+(* End of Notebook Content *)
+
+(* Internal cache information *)
+(*CellTagsOutline
+CellTagsIndex->{}
+*)
+(*CellTagsIndex
+CellTagsIndex->{}
+*)
+(*NotebookFileOutline
+Notebook[{
+Cell[554, 20, 109, 0, 70, "Title",ExpressionUUID->"83e709b4-f828-864d-bc98-220d18c598c0"],
+Cell[666, 22, 89, 0, 70, "Section",ExpressionUUID->"ad188574-ec67-dc48-b1b2-a85c62384970"],
+Cell[758, 24, 166, 3, 70, "Text",ExpressionUUID->"bf7099f5-13cd-cc45-bc8e-4ce1e618a10e"],
+Cell[924, 29, 378, 5, 70, "Text",ExpressionUUID->"2f35ee53-cf2b-7f4a-bea1-1809c687271e"],
+Cell[1300, 36, 344, 5, 70, "Text",ExpressionUUID->"35b7a0ef-01e9-fc48-9b7a-fe51c5b55ab2"],
+Cell[1642, 43, 380, 5, 70, "Text",ExpressionUUID->"f209077a-98bd-c447-8dd5-558ff93309d6"],
+Cell[2020, 50, 90, 0, 70, "Text",ExpressionUUID->"f348a3ae-b8d6-a544-81ba-9393f47cad18"],
+Cell[2113, 52, 384, 5, 70, "Text",ExpressionUUID->"6fc5967e-cf74-3f42-8bf7-742b1d446870"],
+Cell[2495, 59, 313, 4, 70, "Text",ExpressionUUID->"d2db9765-4c20-3b49-91b9-e13d81be8b73"],
+Cell[2807, 65, 350, 5, 70, "Text",ExpressionUUID->"e4598e75-083f-8f42-80c8-4af9a1a1305c"],
+Cell[3155, 72, 292, 4, 70, "Text",ExpressionUUID->"5378f222-9fd3-6c4e-ad6d-2d060ff5f106"],
+Cell[3446, 78, 91, 0, 70, "Section",ExpressionUUID->"c9fc6cd8-c81c-5248-a959-8108f1267237"],
+Cell[3540, 80, 88, 0, 70, "Subsection",ExpressionUUID->"aa2ffe53-13e9-4f49-b049-b15c0f99ac7b"],
+Cell[3631, 82, 1148, 30, 70, "Input",ExpressionUUID->"e2e736e7-5574-664a-86bc-b2b34bd37062",
+ InitializationCell->True],
+Cell[4752, 114, 115, 0, 70, "Subsection",ExpressionUUID->"98e154ab-d6ac-8548-9ab6-c57d5ebed2aa"],
+Cell[4870, 116, 1475, 45, 70, "Input",ExpressionUUID->"4604e2f2-c066-3547-b33f-0fee5d4bee9a",
+ InitializationCell->True],
+Cell[6303, 163, 113, 0, 70, "Subsection",ExpressionUUID->"e5af4f96-95b9-3443-a6e7-35bc78e0dd7d"],
+Cell[6419, 165, 3373, 87, 70, "Input",ExpressionUUID->"726684d9-7469-fe4d-8e9b-a2d28435879d",
+ InitializationCell->True],
+Cell[9708, 254, 83, 0, 70, "Subsection",ExpressionUUID->"133d3488-e5ae-7a4d-acfd-de82502b1e89"],
+Cell[9794, 256, 1714, 41, 70, "Input",ExpressionUUID->"e9acb21f-a9b1-aa4c-afd5-0741782fc403",
+ InitializationCell->True],
+Cell[11470, 299, 101, 0, 70, "Subsection",ExpressionUUID->"eec4af79-4282-1e4c-b650-6dd2716b9239"],
+Cell[11574, 301, 4784, 110, 70, "Input",ExpressionUUID->"207c74cd-f5af-a54e-92bf-ccbf9b82712b",
+ InitializationCell->True],
+Cell[16251, 413, 93, 0, 70, "Subsection",ExpressionUUID->"1b368f43-aa4a-d240-a7a7-c4b9a22501db"],
+Cell[16347, 415, 2316, 48, 70, "Input",ExpressionUUID->"da6d68bc-f630-b342-b48a-fb2883347379",
+ InitializationCell->True],
+Cell[18618, 465, 84, 0, 70, "Subsection",ExpressionUUID->"a488afa8-fe95-ec48-b5c4-cdf585c51399"],
+Cell[18705, 467, 3578, 84, 70, "Input",ExpressionUUID->"7e67bf7f-c70d-874c-9084-a2ed996f5f95",
+ InitializationCell->True],
+Cell[22202, 553, 1037, 24, 70, "Input",ExpressionUUID->"867626fd-0eb2-a444-9512-b4133fd393dc",
+ InitializationCell->True],
+Cell[23218, 579, 83, 0, 70, "Subsection",ExpressionUUID->"296e73a9-907e-7643-8bdc-1cf1908d003c"],
+Cell[23304, 581, 1440, 36, 70, "Input",ExpressionUUID->"70d0be66-eee1-1446-a3c1-afca48cb9dec",
+ InitializationCell->True],
+Cell[24711, 619, 85, 0, 70, "Section",ExpressionUUID->"f069ede0-65e9-0344-b130-0bd4627ff427"],
+Cell[24799, 621, 200, 3, 70, "Text",ExpressionUUID->"0d261b3a-c41c-9d42-acd4-77dda4c8e713"],
+Cell[24999, 626, 480, 10, 70, "Text",ExpressionUUID->"04b82e83-5a36-7043-a2f4-a61f63e6c285"],
+Cell[25472, 638, 415, 6, 70, "Text",ExpressionUUID->"b2974c13-9f2b-634b-aeb2-e42ae86fa3f3"],
+Cell[25884, 646, 86, 0, 70, "Subsection",ExpressionUUID->"a2391de4-37ee-2143-b4a6-eeeff2563519"],
+Cell[25973, 648, 580, 9, 70, "Input",ExpressionUUID->"79f6d3e5-b1d3-3d41-a277-52d74218e373"],
+Cell[26547, 659, 239, 4, 70, "Text",ExpressionUUID->"00ab8adb-283b-b241-a06e-665ffd30ff18"],
+Cell[26785, 665, 95, 0, 70, "Input",ExpressionUUID->"1d27fa0b-3b9b-3647-b8ca-b81e395323ae"],
+Cell[26883, 667, 152, 2, 70, "Input",ExpressionUUID->"fd1dec63-1fad-c749-82cf-2509fed14726"],
+Cell[27036, 671, 97, 0, 70, "Subsection",ExpressionUUID->"c91b513c-72bf-1d49-9b01-8d2a1d267f3c"],
+Cell[27136, 673, 99, 0, 70, "Input",ExpressionUUID->"878fc482-7fbd-be43-8a89-55875adaa250"],
+Cell[27238, 675, 101, 0, 70, "Subsection",ExpressionUUID->"176dba3e-bd4d-2241-a25e-53359883ef80"],
+Cell[27342, 677, 259, 5, 70, "Input",ExpressionUUID->"bd10ea1d-d061-f04b-8bb9-344e23fdd08f"],
+Cell[27599, 684, 93, 0, 70, "Subsection",ExpressionUUID->"3e8a3d5b-681e-ba47-b515-96e5a9edd777"],
+Cell[27695, 686, 299, 5, 70, "Input",ExpressionUUID->"00c0402f-f2ac-214b-a737-ebd21f02fbda"],
+Cell[27992, 693, 93, 0, 70, "Subsection",ExpressionUUID->"45f3d6dd-2fec-804e-978c-bdfbc655c01c"],
+Cell[28088, 695, 448, 10, 70, "Input",ExpressionUUID->"33e72ce0-f0ef-3945-8ef7-a3652c06c756"],
+Cell[28529, 707, 83, 0, 70, "Subsection",ExpressionUUID->"6b19ba25-5508-1846-a3cd-b243afe80a12"],
+Cell[28615, 709, 107, 0, 70, "Input",ExpressionUUID->"78354f5b-fd3f-f242-8416-902b6c88f5e3"],
+Cell[28725, 711, 217, 4, 70, "Input",ExpressionUUID->"7296dad8-4e11-5542-8a64-5686a915f696"]
+}
+]
+*)
+
+(* End of internal cache information *)
