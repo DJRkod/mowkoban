@@ -1,0 +1,73 @@
+/* ==========================================================================
+ * PLACEHOLDER TILE ART SYSTEM
+ *
+ * The four tile states (rock, mowed, grass, tallgrass) are pure-CSS
+ * placeholders that differ by TEXTURE/PATTERN as well as hue, so they are
+ * colorblind-safe by construction:
+ *   - rock:      dotted (radial-gradient dots)
+ *   - mowed:     plain (no pattern)
+ *   - grass:     subtle checker (two overlaid linear gradients)
+ *   - tallgrass: horizontal stripes (repeating-linear-gradient)
+ *
+ * SWAP PROCEDURE for the owner's real art:
+ *   1. Drop final tile images into apps/web/public/tiles/ (e.g. rock.webp,
+ *      mowed.webp, grass.webp, tallgrass.webp).
+ *   2. Replace each `.tile--<state>` body below with
+ *      `background-image: url('/tiles/<state>.webp'); background-size: cover;`
+ *      (or replace this whole file with an art-directed version).
+ *   3. Nothing else changes: markup and TS only ever reference the class
+ *      names `tile` and `tile--<state>` via src/styles/tiles.ts.
+ * ========================================================================== */
+
+.tile {
+  aspect-ratio: 1;
+  border-radius: var(--tile-radius, 4px);
+  background-color: var(--tile-base, #888);
+  transition: background-color var(--motion-duration, 150ms) ease;
+}
+
+/* rock: blocked tile — grey with a dot texture */
+.tile--rock {
+  --tile-base: var(--color-rock, #8a8577);
+  background-image: radial-gradient(
+    circle at center,
+    var(--color-rock-dot, #6b675c) 22%,
+    transparent 24%
+  );
+  background-size: 25% 25%;
+}
+
+/* mowed: done — pale, deliberately plain (no pattern) */
+.tile--mowed {
+  --tile-base: var(--color-mowed, #d9e8c4);
+}
+
+/* grass: one step left — mid green with a subtle checker */
+.tile--grass {
+  --tile-base: var(--color-grass, #7cba5d);
+  background-image:
+    linear-gradient(45deg, var(--color-grass-check, #6fae51) 25%, transparent 25%, transparent 75%, var(--color-grass-check, #6fae51) 75%),
+    linear-gradient(45deg, var(--color-grass-check, #6fae51) 25%, transparent 25%, transparent 75%, var(--color-grass-check, #6fae51) 75%);
+  background-size: 50% 50%;
+  background-position:
+    0 0,
+    25% 25%;
+}
+
+/* tallgrass: two steps left — dark green with horizontal stripes */
+.tile--tallgrass {
+  --tile-base: var(--color-tallgrass, #3e7d33);
+  background-image: repeating-linear-gradient(
+    0deg,
+    var(--color-tallgrass-stripe, #2f6127) 0,
+    var(--color-tallgrass-stripe, #2f6127) 12.5%,
+    transparent 12.5%,
+    transparent 25%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tile {
+    transition: none;
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "Mowkoban",
+  "short_name": "Mowkoban",
+  "description": "A daily lawn-mowing puzzle. One board a day, one scored attempt.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f2f0e6",
+  "theme_color": "#4a8f3c",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

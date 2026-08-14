@@ -1,7 +1,17 @@
 /* App entry (U7 builds the shell; U8+ build the game). */
 import { render } from 'solid-js/web';
+import { App } from './app';
 
 const root = document.getElementById('root');
 if (root) {
-  render(() => <p>Mowkoban</p>, root);
+  render(() => <App />, root);
+}
+
+// Register the service worker in production builds only (KTD12).
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch((error) => {
+      console.warn('Service worker registration failed:', error);
+    });
+  });
 }
