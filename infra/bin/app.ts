@@ -1,2 +1,5 @@
-// CDK app entry (U6 defines the stacks).
-export {};
+import { App } from "aws-cdk-lib";
+import { buildStacks } from "../lib/stacks";
+
+const app = new App();
+buildStacks(app);
