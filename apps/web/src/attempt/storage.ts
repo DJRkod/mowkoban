@@ -1,0 +1,94 @@
+/* Durable browser storage for the attempt flow (R26): the in-progress attempt
+ * persists after every move so a closed or crashed browser resumes; plus the
+ * first-visit how-to-play flag (R28) and the server-minted anonymous id. */
+import type { Direction } from '@mowkoban/game-core/engine';
+
+export interface StoredAttempt {
+  date: string;
+  attemptId: string;
+  moves: Direction[];
+  startedAtEpochMs: number;
+  lastSavedAt: number;
+}
+
+const HOWTO_KEY = 'mowkoban:howto-seen';
+const ANON_KEY = 'mowkoban:anon-id';
+
+export function attemptKey(date: string): string {
+  return `mowkoban:attempt:${date}`;
+}
+
+export function loadAttempt(date: string): StoredAttempt | null {
+  try {
+    const raw = localStorage.getItem(attemptKey(date));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredAttempt;
+    if (
+      parsed.date !== date ||
+      typeof parsed.attemptId !== 'string' ||
+      !Array.isArray(parsed.moves) ||
+      typeof parsed.startedAtEpochMs !== 'number'
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function saveAttempt(attempt: StoredAttempt): void {
+  try {
+    localStorage.setItem(attemptKey(attempt.date), JSON.stringify(attempt));
+  } catch {
+    /* storage full or unavailable: the run continues in memory */
+  }
+}
+
+export function clearAttempt(date: string): void {
+  try {
+    localStorage.removeItem(attemptKey(date));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** True on a browser's first-ever visit (how-to-play auto-expands then). */
+export function isFirstVisit(): boolean {
+  try {
+    return localStorage.getItem(HOWTO_KEY) === null;
+  } catch {
+    return false;
+  }
+}
+
+export function markHowToSeen(): void {
+  try {
+    localStorage.setItem(HOWTO_KEY, '1');
+  } catch {
+    /* ignore */
+  }
+}
+
+export function storedAnonId(): string | null {
+  try {
+    return localStorage.getItem(ANON_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function storeAnonId(anonId: string): void {
+  try {
+    localStorage.setItem(ANON_KEY, anonId);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 128-bit hex attempt id, generated at Start (KTD16). */
+export function generateAttemptId(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}

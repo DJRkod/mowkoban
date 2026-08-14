@@ -1,0 +1,385 @@
+/* U9 daily attempt flow tests: written before implementation (red-first).
+ *
+ * fetch is stubbed; localStorage is jsdom-native; the level is a tiny fixed
+ * fixture whose known solution is R, R. The flow under test is AttemptFlow
+ * (reusable, parameterized by date) — TodayView is just AttemptFlow wrapped
+ * with dateForToday().
+ */
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { render, cleanup, fireEvent } from '@solidjs/testing-library';
+import type { Level } from '@mowkoban/game-core/engine';
+import type { ApiError, ResultResponse, ScoreSubmitResponse } from '@mowkoban/api-contract';
+import { AttemptFlow } from '../src/attempt/AttemptFlow';
+import { dateForToday } from '../src/attempt/date';
+
+const DATE = '2026-08-14';
+const ATTEMPT_KEY = `mowkoban:attempt:${DATE}`;
+const HOWTO_KEY = 'mowkoban:howto-seen';
+
+/* 1x3 fixture; start (0,0) is Mowed; solution: R, R (2 moves, optimal 2). */
+function fixtureLevel(): Level {
+  return {
+    size: { rows: 1, cols: 3 },
+    grid: [['Mowed', 'Grass', 'Grass']],
+    start: { row: 0, col: 0 },
+    fences: [],
+  };
+}
+
+type FetchCall = { url: string; init?: RequestInit };
+
+let fetchCalls: FetchCall[];
+/** null → 404 (no stored result). */
+let resultResponse: ResultResponse | null;
+/** Queue of submit outcomes; the last entry repeats forever. */
+let submitOutcomes: Array<
+  | { kind: 'ok'; body: ScoreSubmitResponse }
+  | { kind: 'error'; status: number; body: ApiError }
+  | { kind: 'network' }
+>;
+
+function response(status: number, body: unknown): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  } as unknown as Response;
+}
+
+function submitCalls(): FetchCall[] {
+  return fetchCalls.filter((c) => c.url.includes('/score/submit'));
+}
+
+function stubFetch() {
+  fetchCalls = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      fetchCalls.push({ url, ...(init ? { init } : {}) });
+      if (url === `/puzzles/${DATE}.json`) return response(200, fixtureLevel());
+      if (url.includes('/result?date=')) {
+        return resultResponse
+          ? response(200, resultResponse)
+          : response(404, { code: 'not-found', message: 'no result', retryable: false });
+      }
+      if (url.includes('/attempt/start') || url.includes('/attempt/moves')) {
+        return response(200, { ok: true });
+      }
+      if (url.includes('/score/submit')) {
+        const outcome = submitOutcomes.length > 1 ? submitOutcomes.shift()! : submitOutcomes[0]!;
+        if (outcome.kind === 'network') throw new TypeError('network down');
+        if (outcome.kind === 'error') return response(outcome.status, outcome.body);
+        return response(200, outcome.body);
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }),
+  );
+}
+
+const okSubmit: ScoreSubmitResponse = {
+  moves: 2,
+  optimalMoves: 2,
+  wasted: 0,
+  timeMs: 65000,
+  late: false,
+};
+
+let clipboardWrites: string[];
+
+beforeEach(() => {
+  localStorage.clear();
+  resultResponse = null;
+  submitOutcomes = [{ kind: 'ok', body: okSubmit }];
+  stubFetch();
+  clipboardWrites = [];
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: {
+      writeText: vi.fn(async (text: string) => {
+        clipboardWrites.push(text);
+      }),
+    },
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+function renderFlow() {
+  return render(() => <AttemptFlow date={DATE} />);
+}
+
+async function startAttempt(r: ReturnType<typeof renderFlow>) {
+  const start = await r.findByRole('button', { name: /start/i });
+  fireEvent.click(start);
+  return r.findByRole('grid');
+}
+
+/** Two ArrowRight presses solve the fixture (keyboard listener is window-scoped). */
+function solve() {
+  fireEvent.keyDown(window, { key: 'ArrowRight' });
+  fireEvent.keyDown(window, { key: 'ArrowRight' });
+}
+
+describe('happy path: unplayed day through to the result', () => {
+  it('Ready → Start → moves → submit → result with +N and time; share card copies the exact text', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    const r = renderFlow();
+
+    // Ready screen: date visible, board hidden.
+    await r.findByRole('button', { name: /start/i });
+    expect(r.container.textContent).toContain(DATE);
+    expect(r.queryByRole('grid')).toBeNull();
+
+    await startAttempt(r);
+    solve();
+
+    // Completion → submit → result.
+    const result = await r.findByTestId('attempt-result');
+    expect(result.textContent).toContain('+0');
+    expect(result.textContent).toContain('1:05');
+    // The one scored attempt was submitted exactly once with the move list.
+    expect(submitCalls()).toHaveLength(1);
+    const body = JSON.parse(String(submitCalls()[0]!.init?.body)) as {
+      date: string;
+      attemptId: string;
+      directions: string[];
+      clientElapsedMs: number;
+    };
+    expect(body.date).toBe(DATE);
+    expect(body.attemptId).toMatch(/^[0-9a-f]{32}$/);
+    expect(body.directions).toEqual(['R', 'R']);
+    expect(body.clientElapsedMs).toBeGreaterThanOrEqual(0);
+    // localStorage attempt cleared once the result is recorded.
+    expect(localStorage.getItem(ATTEMPT_KEY)).toBeNull();
+
+    // Share card: exact format, no streak segment when the field is absent.
+    fireEvent.click(r.getByRole('button', { name: /copy/i }));
+    await vi.waitFor(() => expect(clipboardWrites).toHaveLength(1));
+    expect(clipboardWrites[0]).toBe(`Mowkoban ${DATE}\n+0 (1:05)\nhttps://mowkoban.com`);
+  });
+
+  it('persists every applied move to localStorage and fires attempt/start at Start', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    const r = renderFlow();
+    await startAttempt(r);
+
+    await vi.waitFor(() => {
+      expect(fetchCalls.some((c) => c.url.includes('/attempt/start'))).toBe(true);
+    });
+
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    const stored = JSON.parse(localStorage.getItem(ATTEMPT_KEY)!) as {
+      date: string;
+      attemptId: string;
+      moves: string[];
+      startedAtEpochMs: number;
+    };
+    expect(stored.date).toBe(DATE);
+    expect(stored.moves).toEqual(['R']);
+    expect(stored.attemptId).toMatch(/^[0-9a-f]{32}$/);
+    expect(stored.startedAtEpochMs).toBeGreaterThan(0);
+  });
+});
+
+describe('Ready screen (R7, R28)', () => {
+  it('keeps the board out of the DOM before Start and starts the clock only at Start', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    const r = renderFlow();
+    await r.findByRole('button', { name: /start/i });
+    expect(r.queryByRole('grid')).toBeNull();
+    // No running clock on the Ready screen.
+    expect(r.queryByTestId('attempt-clock')).toBeNull();
+
+    await startAttempt(r);
+    const clock = r.getByTestId('attempt-clock');
+    expect(clock.textContent).toMatch(/^00?:00$/);
+  });
+
+  it('auto-expands how-to-play on a browser first-ever visit, collapsed afterwards', async () => {
+    const first = renderFlow();
+    await first.findByRole('button', { name: /start/i });
+    const details = first.container.querySelector('details');
+    expect(details).toBeTruthy();
+    expect(details!.open).toBe(true);
+    // The rules are reachable and the clock has not started.
+    expect(first.container.textContent).toMatch(/tall grass/i);
+    expect(first.queryByTestId('attempt-clock')).toBeNull();
+    cleanup();
+
+    // Second visit: the flag is set, the section no longer auto-expands.
+    const second = renderFlow();
+    await second.findByRole('button', { name: /start/i });
+    expect(second.container.querySelector('details')!.open).toBe(false);
+  });
+});
+
+describe('resume (R26 / AE8)', () => {
+  it('restores board position and move count, with the clock including the closed interval', async () => {
+    const startedAt = Date.now() - 10 * 60 * 1000; // interrupted 10 minutes ago
+    localStorage.setItem(
+      ATTEMPT_KEY,
+      JSON.stringify({
+        date: DATE,
+        attemptId: 'ab'.repeat(16),
+        moves: ['R'],
+        startedAtEpochMs: startedAt,
+        lastSavedAt: startedAt + 5000,
+      }),
+    );
+    const r = renderFlow();
+
+    // Straight to the active board — no Ready screen.
+    const grid = await r.findByRole('grid');
+    expect(grid).toBeTruthy();
+    expect(r.queryByRole('button', { name: /start/i })).toBeNull();
+    // Player restored to (0,1) after the persisted 'R'.
+    const cell = r.container.querySelector('[role="gridcell"][data-row="0"][data-col="1"]');
+    expect(cell!.getAttribute('aria-label')).toContain('player');
+    // Move count restored.
+    expect(r.getByTestId('attempt-moves').textContent).toContain('1');
+    // Wall-clock elapsed includes the gap: at least 10 minutes.
+    const clock = r.getByTestId('attempt-clock').textContent!;
+    const [m, s] = clock.split(':').map(Number);
+    expect(m! * 60 + s!).toBeGreaterThanOrEqual(600);
+
+    // The attempt continues and submits with all moves, old and new.
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await r.findByTestId('attempt-result');
+    const body = JSON.parse(String(submitCalls()[0]!.init?.body)) as {
+      directions: string[];
+      clientElapsedMs: number;
+      attemptId: string;
+    };
+    expect(body.directions).toEqual(['R', 'R']);
+    expect(body.attemptId).toBe('ab'.repeat(16));
+    expect(body.clientElapsedMs).toBeGreaterThanOrEqual(10 * 60 * 1000);
+  });
+});
+
+describe('already-played landing (F6)', () => {
+  it('a stored result short-circuits to the recap — never Ready, even with a stale local attempt', async () => {
+    resultResponse = { date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 130000, late: false };
+    // A leftover local attempt must NOT resurrect the day (completed-day check first).
+    localStorage.setItem(
+      ATTEMPT_KEY,
+      JSON.stringify({
+        date: DATE,
+        attemptId: 'cd'.repeat(16),
+        moves: ['R'],
+        startedAtEpochMs: Date.now() - 1000,
+        lastSavedAt: Date.now(),
+      }),
+    );
+    const r = renderFlow();
+
+    const recap = await r.findByTestId('attempt-recap');
+    expect(recap.textContent).toContain('+1');
+    expect(recap.textContent).toContain('2:10');
+    expect(r.queryByRole('button', { name: /start/i })).toBeNull();
+    // Share card available from the recap too.
+    fireEvent.click(r.getByRole('button', { name: /copy/i }));
+    await vi.waitFor(() => expect(clipboardWrites).toHaveLength(1));
+    expect(clipboardWrites[0]).toBe(`Mowkoban ${DATE}\n+1 (2:10)\nhttps://mowkoban.com`);
+    // Entry into free play exists.
+    expect(r.getByRole('button', { name: /free play/i })).toBeTruthy();
+  });
+});
+
+describe('submission retry (R30)', () => {
+  it('a retryable failure shows the saving state and retries without discarding the run', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    submitOutcomes = [
+      { kind: 'error', status: 503, body: { code: 'unavailable', message: 'try later', retryable: true } },
+      { kind: 'network' },
+      { kind: 'ok', body: okSubmit },
+    ];
+    const r = renderFlow();
+    await startAttempt(r);
+
+    vi.useFakeTimers();
+    solve();
+
+    // Visible saving state the moment the attempt completes.
+    expect(r.container.textContent).toMatch(/saving your run/i);
+    expect(localStorage.getItem(ATTEMPT_KEY)).not.toBeNull(); // run never discarded
+
+    // Backoff elapses → retry (network error) → backoff → retry succeeds.
+    await vi.advanceTimersByTimeAsync(60000);
+    await vi.advanceTimersByTimeAsync(60000);
+    vi.useRealTimers();
+    await r.findByTestId('attempt-result');
+    expect(submitCalls().length).toBeGreaterThanOrEqual(3);
+    expect(localStorage.getItem(ATTEMPT_KEY)).toBeNull();
+  });
+
+  it('a non-retryable rejection enters Rejected: honest message, free play open, attempt cleared', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    submitOutcomes = [
+      { kind: 'error', status: 422, body: { code: 'invalid-run', message: 'replay failed', retryable: false } },
+    ];
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+
+    const rejected = await r.findByTestId('attempt-rejected');
+    expect(rejected.textContent).toMatch(/couldn't be recorded/i);
+    // No result screen; the day has no official result.
+    expect(r.queryByTestId('attempt-result')).toBeNull();
+    // Board immediately available for free play, visibly unscored.
+    expect(r.container.textContent).toMatch(/free play — not scored/i);
+    expect(await r.findByRole('grid')).toBeTruthy();
+    // Terminal: the localStorage attempt is cleared and submit is not retried.
+    expect(localStorage.getItem(ATTEMPT_KEY)).toBeNull();
+    expect(submitCalls()).toHaveLength(1);
+  });
+});
+
+describe('free play (R8 / AE7)', () => {
+  it('after the result, free play is visibly unscored and never calls submit again', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    await r.findByTestId('attempt-result');
+
+    fireEvent.click(r.getByRole('button', { name: /free play/i }));
+    expect(r.container.textContent).toMatch(/free play — not scored/i);
+    const grid = await r.findByRole('grid');
+    expect(grid).toBeTruthy();
+
+    // Solve it again in free play: no new submission, no persistence.
+    solve();
+    expect(submitCalls()).toHaveLength(1);
+    expect(localStorage.getItem(ATTEMPT_KEY)).toBeNull();
+    // The official result stays on screen territory: still no second submit even after restart.
+    fireEvent.click(r.getByRole('button', { name: /restart/i }));
+    solve();
+    expect(submitCalls()).toHaveLength(1);
+  });
+});
+
+describe('hidden par before the result', () => {
+  it('pre-result UI never contains optimal-count or par language', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    const r = renderFlow();
+    await r.findByRole('button', { name: /start/i });
+    expect(r.container.textContent).not.toMatch(/optimal/i);
+    expect(r.container.textContent).not.toMatch(/\bpar\b/i);
+
+    await startAttempt(r);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(r.container.textContent).not.toMatch(/optimal/i);
+    expect(r.container.textContent).not.toMatch(/\bpar\b/i);
+  });
+});
+
+describe('dateForToday', () => {
+  it('formats the local calendar date as YYYY-MM-DD', () => {
+    const d = new Date(2026, 0, 5, 23, 59); // Jan 5, local time
+    expect(dateForToday(d)).toBe('2026-01-05');
+  });
+});
