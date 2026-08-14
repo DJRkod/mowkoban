@@ -13,6 +13,7 @@ import { Component, Show, For } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import { adsEnabled } from './config';
 import { useCurrentView, viewHref, ViewName } from './router';
+import { AccountView } from './account/AccountView';
 import './layout/shell.css';
 import './styles/tiles.css';
 
@@ -32,7 +33,7 @@ const DEFAULT_VIEWS: Record<ViewName, Component> = {
   stats: placeholderView('stats', 'Stats'),
   archive: placeholderView('archive', 'Archive'),
   friends: placeholderView('friends', 'Friends'),
-  account: placeholderView('account', 'Account'),
+  account: AccountView,
 };
 
 /** R23: renders nothing at all (zero height) unless ads are enabled. */
