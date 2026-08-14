@@ -1,0 +1,36 @@
+// U17 first-party analytics (KTD11): anonymous demand-signal counters and the
+// owner-only stats endpoint.
+
+/**
+ * POST /api/v1/beacon — fire-and-forget demand signals:
+ *   'share-tap' — a landing that arrived via a share link's ?s=share marker.
+ *   'visit'     — every app boot; the SERVER decides whether it is a day-2
+ *                 return (first-ever result was yesterday, once per identity
+ *                 per day). The client never sends a day-2 kind itself.
+ */
+export type BeaconKind = 'share-tap' | 'visit';
+
+export interface BeaconRequest {
+  kind: BeaconKind;
+}
+
+export interface BeaconResponse {
+  ok: true;
+}
+
+/** Days of history GET /api/v1/owner/stats returns (today inclusive). */
+export const OWNER_STATS_WINDOW_DAYS = 30;
+
+export interface OwnerStatsDay {
+  date: string; // YYYY-MM-DD (UTC)
+  shareTaps: number;
+  day2Returns: number;
+}
+
+/** GET /api/v1/owner/stats — session-required, allowlisted owner sub only. */
+export interface OwnerStatsResponse {
+  /** Oldest first, exactly OWNER_STATS_WINDOW_DAYS entries ending today. */
+  days: OwnerStatsDay[];
+  /** Solver-flagged results (U10 `flagged`) recorded in the same window. */
+  flaggedResults: number;
+}

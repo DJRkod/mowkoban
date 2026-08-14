@@ -17,8 +17,10 @@ export function formatClock(ms: number): string {
 }
 
 /**
- * EXACT share format: `Mowkoban YYYY-MM-DD\n+N (M:SS) 🔥 <streak>\nhttps://mowkoban.com`.
+ * EXACT share format: `Mowkoban YYYY-MM-DD\n+N (M:SS) 🔥 <streak>\nhttps://mowkoban.com/?s=share`.
  * The flame segment is omitted entirely when no streak value is known.
+ * The `?s=share` source marker is U17's share-tap demand signal: landing with
+ * it fires the share-tap beacon (see src/analytics.ts), then the URL is cleaned.
  */
 export function shareCardText(
   date: string,
@@ -27,7 +29,7 @@ export function shareCardText(
   streak?: number,
 ): string {
   const flame = typeof streak === 'number' ? ` 🔥 ${streak}` : '';
-  return `Mowkoban ${date}\n+${movesOverOptimal} (${formatTime(timeMs)})${flame}\nhttps://mowkoban.com`;
+  return `Mowkoban ${date}\n+${movesOverOptimal} (${formatTime(timeMs)})${flame}\nhttps://mowkoban.com/?s=share`;
 }
 
 /** One-tap copy: async clipboard first, execCommand textarea fallback. */

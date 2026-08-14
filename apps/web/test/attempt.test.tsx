@@ -159,7 +159,7 @@ describe('happy path: unplayed day through to the result', () => {
     // Share card: exact format, no streak segment when the field is absent.
     fireEvent.click(r.getByRole('button', { name: /copy/i }));
     await vi.waitFor(() => expect(clipboardWrites).toHaveLength(1));
-    expect(clipboardWrites[0]).toBe(`Mowkoban ${DATE}\n+0 (1:05)\nhttps://mowkoban.com`);
+    expect(clipboardWrites[0]).toBe(`Mowkoban ${DATE}\n+0 (1:05)\nhttps://mowkoban.com/?s=share`);
   });
 
   it('persists every applied move to localStorage and fires attempt/start at Start', async () => {
@@ -283,7 +283,7 @@ describe('already-played landing (F6)', () => {
     // Share card available from the recap too.
     fireEvent.click(r.getByRole('button', { name: /copy/i }));
     await vi.waitFor(() => expect(clipboardWrites).toHaveLength(1));
-    expect(clipboardWrites[0]).toBe(`Mowkoban ${DATE}\n+1 (2:10)\nhttps://mowkoban.com`);
+    expect(clipboardWrites[0]).toBe(`Mowkoban ${DATE}\n+1 (2:10)\nhttps://mowkoban.com/?s=share`);
     // Entry into free play exists.
     expect(r.getByRole('button', { name: /free play/i })).toBeTruthy();
   });

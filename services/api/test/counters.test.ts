@@ -1,0 +1,349 @@
+/* U17 first-party analytics tests: written before implementation (red-first).
+ *
+ * KTD11: the two demand signals (share-link taps, day-2 returns) are
+ * date-keyed counters in the counters table — no per-user browsing trail, no
+ * raw identifiers stored. Day-2 detection is server-side inside the 'visit'
+ * beacon; the owner endpoint reuses session auth gated on the allowlisted
+ * Google sub from config (infra supplies OWNER_SUB from SSM).
+ */
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { API_PREFIX } from '@mowkoban/api-contract';
+import { FakeDdb } from './fakes/ddb';
+import { createApp, type App, type AppDeps } from '../src/app';
+import type { ApiConfig } from '../src/lib/config';
+import type { ApiEventV2 } from '../src/lib/http';
+import type { GoogleVerifier } from '../src/auth/google';
+import { InvalidCredentialError } from '../src/auth/google';
+import { createLogger } from '../src/lib/log';
+import { createMintLimiter } from '../src/score/rateLimit';
+
+const SITE_ORIGIN = 'https://mowkoban.test';
+
+/** 12:00Z on the fixture "today" (matches stats.test.ts conventions). */
+const NOW = Date.parse('2026-08-14T12:00:00Z');
+const TODAY = '2026-08-14';
+const YESTERDAY = '2026-08-13';
+
+const OWNER_SUB = 'owner-sub-google';
+
+const config: ApiConfig = {
+  googleClientId: 'test-client-id.apps.googleusercontent.com',
+  siteOrigin: SITE_ORIGIN,
+  ownerSub: OWNER_SUB,
+  tables: {
+    users: 'users',
+    sessions: 'sessions',
+    results: 'results',
+    attempts: 'attempts',
+    friends: 'friends',
+    bank: 'bank',
+    counters: 'counters',
+  },
+};
+
+const stubVerifier: GoogleVerifier = {
+  async verify(credential: string) {
+    const parts = credential.split(':');
+    if (parts[0] !== 'ok' || !parts[1]) throw new InvalidCredentialError('bad credential');
+    return { sub: parts[1], name: parts[2] || undefined };
+  },
+};
+
+interface Harness {
+  ddb: FakeDdb;
+  app: App;
+  clock: { now: number };
+}
+
+function makeHarness(overrides: Partial<AppDeps> = {}): Harness {
+  const ddb = new FakeDdb();
+  ddb.addTable('users', { pk: 'userId' });
+  ddb.addTable('sessions', { pk: 'sessionId', indexes: [{ name: 'byUserId', pk: 'userId' }] });
+  ddb.addTable('results', { pk: 'identityId', sk: 'date' });
+  ddb.addTable('attempts', { pk: 'identityId', sk: 'date' });
+  ddb.addTable('friends', { pk: 'userId', sk: 'friendId' });
+  ddb.addTable('bank', { pk: 'date' });
+  ddb.addTable('counters', { pk: 'counterId' });
+  const clock = { now: NOW };
+  const app = createApp({
+    config,
+    ddb,
+    verifier: stubVerifier,
+    log: createLogger({ write: () => {} }),
+    now: () => clock.now,
+    ...overrides,
+  });
+  return { ddb, app, clock };
+}
+
+const ANON = 'a'.repeat(32);
+
+/** Seed one result row shaped like score/routes.ts writes it. */
+function seedResult(
+  ddb: FakeDdb,
+  identityId: string,
+  date: string,
+  overrides: Record<string, unknown> = {},
+): void {
+  ddb.seed('results', {
+    identityId,
+    date,
+    moves: 12,
+    optimalMoves: 10,
+    wasted: 2,
+    timeMs: 60_000,
+    late: false,
+    flagged: false,
+    attemptId: `attempt-${date}`,
+    createdAt: Math.floor(NOW / 1000),
+    ...overrides,
+  });
+}
+
+interface CallOpts {
+  body?: unknown;
+  origin?: string | null;
+  cookie?: string | undefined;
+  headers?: Record<string, string>;
+  query?: Record<string, string>;
+}
+
+function event(method: string, path: string, opts: CallOpts = {}): ApiEventV2 {
+  const headers: Record<string, string> = { ...opts.headers };
+  if (opts.origin !== null) headers['origin'] = opts.origin ?? SITE_ORIGIN;
+  return {
+    requestContext: { http: { method, path: `${API_PREFIX}${path}` } },
+    headers,
+    cookies: opts.cookie ? [opts.cookie] : [],
+    ...(opts.query ? { queryStringParameters: opts.query } : {}),
+    ...(opts.body === undefined ? {} : { body: JSON.stringify(opts.body) }),
+  };
+}
+
+async function call(app: App, method: string, path: string, opts: CallOpts = {}) {
+  const res = await app(event(method, path, opts));
+  return {
+    status: res.statusCode,
+    cookies: res.cookies ?? [],
+    body: res.body ? JSON.parse(res.body) : undefined,
+  };
+}
+
+async function signIn(h: Harness, credential: string) {
+  const res = await call(h.app, 'POST', '/auth/google', { body: { credential } });
+  return res.cookies.find((c: string) => c.startsWith('__Host-session='))?.split(';')[0];
+}
+
+function counter(h: Harness, counterId: string): Record<string, unknown> | undefined {
+  return h.ddb.items('counters').find((i) => i['counterId'] === counterId);
+}
+
+/** The 12-hex sha256 prefix the marker item must use instead of the raw id. */
+function expectedHash(id: string): string {
+  return createHash('sha256').update(id).digest('hex').slice(0, 12);
+}
+
+describe('POST /beacon kind share-tap', () => {
+  it("increments today's share-tap counter, again on repeat (raw counter)", async () => {
+    const h = makeHarness();
+    const first = await call(h.app, 'POST', '/beacon', { body: { kind: 'share-tap' } });
+    expect(first.status).toBe(200);
+    expect(first.body).toEqual({ ok: true });
+    expect(counter(h, `share-tap#${TODAY}`)?.['count']).toBe(1);
+
+    const second = await call(h.app, 'POST', '/beacon', { body: { kind: 'share-tap' } });
+    expect(second.status).toBe(200);
+    expect(counter(h, `share-tap#${TODAY}`)?.['count']).toBe(2);
+  });
+
+  it('rejects an unknown kind with 400', async () => {
+    const h = makeHarness();
+    const res = await call(h.app, 'POST', '/beacon', { body: { kind: 'pageview' } });
+    expect(res.status).toBe(400);
+    expect(h.ddb.items('counters')).toHaveLength(0);
+  });
+
+  it('rate-limits per IP: an exhausted bucket gets 429, another IP still passes', async () => {
+    const h = makeHarness({
+      beaconLimiter: createMintLimiter({ capacity: 2, refillIntervalMs: 60_000 }),
+    });
+    const opts = { body: { kind: 'share-tap' }, headers: { 'x-forwarded-for': '1.2.3.4' } };
+    expect((await call(h.app, 'POST', '/beacon', opts)).status).toBe(200);
+    expect((await call(h.app, 'POST', '/beacon', opts)).status).toBe(200);
+    const limited = await call(h.app, 'POST', '/beacon', opts);
+    expect(limited.status).toBe(429);
+    expect(counter(h, `share-tap#${TODAY}`)?.['count']).toBe(2);
+
+    const other = await call(h.app, 'POST', '/beacon', {
+      body: { kind: 'share-tap' },
+      headers: { 'x-forwarded-for': '5.6.7.8' },
+    });
+    expect(other.status).toBe(200);
+  });
+});
+
+describe('POST /beacon kind visit (server-side day-2 detection)', () => {
+  it('first result yesterday: increments day2 exactly once; the marker blocks a second visit', async () => {
+    const h = makeHarness();
+    seedResult(h.ddb, ANON, YESTERDAY);
+
+    const first = await call(h.app, 'POST', '/beacon', {
+      body: { kind: 'visit' },
+      headers: { 'x-anon-id': ANON },
+    });
+    expect(first.status).toBe(200);
+    expect(counter(h, `day2#${TODAY}`)?.['count']).toBe(1);
+
+    const second = await call(h.app, 'POST', '/beacon', {
+      body: { kind: 'visit' },
+      headers: { 'x-anon-id': ANON },
+    });
+    expect(second.status).toBe(200);
+    expect(counter(h, `day2#${TODAY}`)?.['count']).toBe(1); // marker blocked the repeat
+  });
+
+  it('works for a signed-in identity via the session cookie', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h, 'ok:sub-1:Mo Ward');
+    seedResult(h.ddb, 'sub-1', YESTERDAY);
+    const res = await call(h.app, 'POST', '/beacon', { body: { kind: 'visit' }, cookie });
+    expect(res.status).toBe(200);
+    expect(counter(h, `day2#${TODAY}`)?.['count']).toBe(1);
+  });
+
+  it('never increments when the first-ever result is today', async () => {
+    const h = makeHarness();
+    seedResult(h.ddb, ANON, TODAY);
+    const res = await call(h.app, 'POST', '/beacon', {
+      body: { kind: 'visit' },
+      headers: { 'x-anon-id': ANON },
+    });
+    expect(res.status).toBe(200);
+    expect(counter(h, `day2#${TODAY}`)).toBeUndefined();
+  });
+
+  it('never increments when the first-ever result is long ago, even with a result yesterday', async () => {
+    const h = makeHarness();
+    seedResult(h.ddb, ANON, '2026-08-01'); // first-ever
+    seedResult(h.ddb, ANON, YESTERDAY);
+    const res = await call(h.app, 'POST', '/beacon', {
+      body: { kind: 'visit' },
+      headers: { 'x-anon-id': ANON },
+    });
+    expect(res.status).toBe(200);
+    expect(counter(h, `day2#${TODAY}`)).toBeUndefined();
+  });
+
+  it('treats a TTL-expired first row as absent', async () => {
+    const h = makeHarness();
+    seedResult(h.ddb, ANON, YESTERDAY, { expiresAt: Math.floor(NOW / 1000) - 1 });
+    const res = await call(h.app, 'POST', '/beacon', {
+      body: { kind: 'visit' },
+      headers: { 'x-anon-id': ANON },
+    });
+    expect(res.status).toBe(200);
+    expect(counter(h, `day2#${TODAY}`)).toBeUndefined();
+  });
+
+  it('is a no-op without any identity (no session, no x-anon-id)', async () => {
+    const h = makeHarness();
+    const res = await call(h.app, 'POST', '/beacon', { body: { kind: 'visit' } });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true });
+    expect(h.ddb.items('counters')).toHaveLength(0);
+  });
+
+  it('stores no raw identifiers: only a 12-hex hash prefix appears in the marker', async () => {
+    const h = makeHarness();
+    seedResult(h.ddb, ANON, YESTERDAY);
+    await call(h.app, 'POST', '/beacon', { body: { kind: 'visit' }, headers: { 'x-anon-id': ANON } });
+
+    const items = h.ddb.items('counters');
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) {
+      expect(JSON.stringify(item)).not.toContain(ANON);
+    }
+    const marker = items.find((i) => String(i['counterId']).startsWith('day2mark#'));
+    expect(marker).toBeDefined();
+    const suffix = String(marker!['counterId']).split('#')[2];
+    expect(suffix).toMatch(/^[0-9a-f]{12}$/);
+    expect(suffix).toBe(expectedHash(ANON));
+  });
+});
+
+describe('GET /owner/stats', () => {
+  it('requires a session (401 signed out)', async () => {
+    const h = makeHarness();
+    const res = await call(h.app, 'GET', '/owner/stats');
+    expect(res.status).toBe(401);
+  });
+
+  it('returns 403 for an authenticated non-owner', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h, 'ok:sub-1:Mo Ward');
+    const res = await call(h.app, 'GET', '/owner/stats', { cookie });
+    expect(res.status).toBe(403);
+  });
+
+  it('returns the 30-day series with flagged totals for the owner', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h, `ok:${OWNER_SUB}:Owner`);
+    h.ddb.seed('counters', { counterId: `share-tap#${TODAY}`, count: 5 });
+    h.ddb.seed('counters', { counterId: `share-tap#${YESTERDAY}`, count: 2 });
+    h.ddb.seed('counters', { counterId: `day2#${TODAY}`, count: 3 });
+    h.ddb.seed('counters', {
+      counterId: `agg#${TODAY}`,
+      resultCount: 10,
+      deviationSum: 4,
+      anonCount: 6,
+      signedInCount: 4,
+      flaggedCount: 2,
+    });
+    h.ddb.seed('counters', {
+      counterId: `agg#${YESTERDAY}`,
+      resultCount: 8,
+      deviationSum: 1,
+      anonCount: 8,
+      signedInCount: 0,
+      flaggedCount: 1,
+    });
+    // Outside the 30-day window: must not contribute anywhere.
+    h.ddb.seed('counters', { counterId: 'share-tap#2026-07-15', count: 99 });
+    h.ddb.seed('counters', { counterId: 'agg#2026-07-15', flaggedCount: 99 });
+
+    const res = await call(h.app, 'GET', '/owner/stats', { cookie });
+    expect(res.status).toBe(200);
+    const days = res.body.days as { date: string; shareTaps: number; day2Returns: number }[];
+    expect(days).toHaveLength(30);
+    // Ascending, oldest first, ending today (window = today-29 .. today UTC).
+    expect(days[0]!.date).toBe('2026-07-16');
+    expect(days[29]!.date).toBe(TODAY);
+    expect(days[29]).toEqual({ date: TODAY, shareTaps: 5, day2Returns: 3 });
+    expect(days[28]).toEqual({ date: YESTERDAY, shareTaps: 2, day2Returns: 0 });
+    expect(days[0]).toEqual({ date: '2026-07-16', shareTaps: 0, day2Returns: 0 });
+    expect(res.body.flaggedResults).toBe(3);
+  });
+
+  it('403s even the owner sub when config has no ownerSub allowlisted', async () => {
+    const noOwnerConfig: ApiConfig = { ...config };
+    delete (noOwnerConfig as Partial<ApiConfig>).ownerSub;
+    const ddb = new FakeDdb();
+    ddb.addTable('users', { pk: 'userId' });
+    ddb.addTable('sessions', { pk: 'sessionId', indexes: [{ name: 'byUserId', pk: 'userId' }] });
+    ddb.addTable('results', { pk: 'identityId', sk: 'date' });
+    ddb.addTable('counters', { pk: 'counterId' });
+    const clock = { now: NOW };
+    const app = createApp({
+      config: noOwnerConfig,
+      ddb,
+      verifier: stubVerifier,
+      log: createLogger({ write: () => {} }),
+      now: () => clock.now,
+    });
+    const h: Harness = { ddb, app, clock };
+    const cookie = await signIn(h, `ok:${OWNER_SUB}:Owner`);
+    const res = await call(h.app, 'GET', '/owner/stats', { cookie });
+    expect(res.status).toBe(403);
+  });
+});

@@ -16,6 +16,13 @@ export interface ApiConfig {
    * 150 in the score module when unset.
    */
   flagMsPerMove?: number;
+  /**
+   * U17 owner gate: the one allowlisted Google `sub` permitted to read
+   * GET /owner/stats. Infra supplies it via the OWNER_SUB env var sourced from
+   * SSM Parameter Store — no bespoke admin secret exists in the codebase.
+   * Unset means nobody is the owner (the endpoint always 403s).
+   */
+  ownerSub?: string;
   tables: {
     users: string;
     sessions: string;
@@ -34,11 +41,13 @@ export function loadConfigFromEnv(env: Record<string, string | undefined> = proc
     return v;
   };
   const secret = env['ORIGIN_VERIFY_SECRET'];
+  const ownerSub = env['OWNER_SUB'];
   const flagMsPerMove = Number(env['FLAG_MS_PER_MOVE']);
   return {
     googleClientId: required('GOOGLE_CLIENT_ID'),
     siteOrigin: required('SITE_ORIGIN'),
     ...(secret ? { originVerifySecret: secret } : {}),
+    ...(ownerSub ? { ownerSub } : {}),
     ...(Number.isFinite(flagMsPerMove) && flagMsPerMove > 0 ? { flagMsPerMove } : {}),
     tables: {
       users: env['TABLE_USERS'] ?? 'mowkoban-users',
