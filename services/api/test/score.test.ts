@@ -1,0 +1,540 @@
+/* U10 scoring referee tests: written before implementation (red-first).
+ *
+ * The server is the referee: it replays the submitted directions against the
+ * bank's day item, enforces the KTD7 date window, one official result per
+ * identity x date, idempotent resubmission, and durable aggregates.
+ *
+ * DynamoDB is the in-memory fake in test/fakes/ddb.ts; the fixture level is
+ * generated via game-core's generateLevel with a fixed seed so the optimal
+ * solution is known, plus a tiny handcrafted level with a known fence for the
+ * fence-crossing rejection.
+ */
+import { describe, expect, it } from 'vitest';
+import { API_PREFIX } from '@mowkoban/api-contract';
+import { generateLevel } from '@mowkoban/game-core/generate';
+import type { Direction, Level } from '@mowkoban/game-core';
+import windowVectors from '../../../packages/game-core/src/window-vectors.json';
+import { FakeDdb } from './fakes/ddb';
+import { createApp, type App } from '../src/app';
+import type { ApiConfig } from '../src/lib/config';
+import type { ApiEventV2 } from '../src/lib/http';
+import type { GoogleVerifier } from '../src/auth/google';
+import { InvalidCredentialError } from '../src/auth/google';
+import { createLogger } from '../src/lib/log';
+import { withinWindow, dateWindow } from '../src/score/window';
+import { createMintLimiter } from '../src/score/rateLimit';
+
+const SITE_ORIGIN = 'https://mowkoban.test';
+
+/** The clock all tests start at (12:00Z means TODAY is valid in every timezone). */
+const NOW = Date.parse('2026-08-14T12:00:00Z');
+const TODAY = '2026-08-14';
+
+const config: ApiConfig = {
+  googleClientId: 'test-client-id.apps.googleusercontent.com',
+  siteOrigin: SITE_ORIGIN,
+  tables: {
+    users: 'users',
+    sessions: 'sessions',
+    results: 'results',
+    attempts: 'attempts',
+    friends: 'friends',
+    bank: 'bank',
+    counters: 'counters',
+  },
+};
+
+/* Fixture 1: a seeded generated level whose optimal solution is known. */
+const gen = generateLevel(5, 5, 0.85, 0, { seed: 1234 });
+const SOLUTION: Direction[] = gen.solution.directions;
+
+/* Fixture 2: handcrafted 2x2 with a fence between (0,0) and (1,0).
+ * Solution R,D,L mows everything; D from the start crosses the fence. */
+const fencedLevel: Level = {
+  size: { rows: 2, cols: 2 },
+  grid: [
+    ['Mowed', 'Grass'],
+    ['Grass', 'Grass'],
+  ],
+  start: { row: 0, col: 0 },
+  fences: [[{ row: 0, col: 0 }, { row: 1, col: 0 }]],
+};
+const FENCED_SOLUTION: Direction[] = ['R', 'D', 'L'];
+
+function dayItem(date: string, level: Level, optimalMoves: number) {
+  return {
+    date,
+    kind: 'day',
+    level,
+    solution: { cells: [], directions: [] }, // handler must never echo this
+    moves: optimalMoves,
+    optimalMoves,
+    signature: 'sig',
+    bucket: 4,
+    seed: 1234,
+    metrics: {},
+    score: 50,
+    weightsVersion: 'v1',
+    assignedAt: '2026-08-01T00:00:00Z',
+    publishedAt: '2026-08-13T00:00:00Z',
+  };
+}
+
+const stubVerifier: GoogleVerifier = {
+  async verify(credential: string) {
+    const parts = credential.split(':');
+    if (parts[0] !== 'ok' || !parts[1]) throw new InvalidCredentialError('bad credential');
+    return { sub: parts[1], name: parts[2] || undefined };
+  },
+};
+
+interface Harness {
+  ddb: FakeDdb;
+  app: App;
+  clock: { now: number };
+}
+
+function makeHarness(): Harness {
+  const ddb = new FakeDdb();
+  ddb.addTable('users', { pk: 'userId' });
+  ddb.addTable('sessions', { pk: 'sessionId', indexes: [{ name: 'byUserId', pk: 'userId' }] });
+  ddb.addTable('results', { pk: 'identityId', sk: 'date' });
+  ddb.addTable('attempts', { pk: 'identityId', sk: 'date' });
+  ddb.addTable('friends', { pk: 'userId', sk: 'friendId' });
+  ddb.addTable('bank', { pk: 'date' });
+  ddb.addTable('counters', { pk: 'counterId' });
+  ddb.seed('bank', dayItem(TODAY, gen.level, gen.optimalMoves));
+  ddb.seed('bank', dayItem('2026-08-10', gen.level, gen.optimalMoves));
+  ddb.seed('bank', dayItem('2026-08-13', fencedLevel, FENCED_SOLUTION.length));
+
+  const clock = { now: NOW };
+  const app = createApp({
+    config,
+    ddb,
+    verifier: stubVerifier,
+    log: createLogger({ write: () => {} }),
+    now: () => clock.now,
+    mintLimiter: createMintLimiter(),
+  });
+  return { ddb, app, clock };
+}
+
+interface CallOpts {
+  body?: unknown;
+  origin?: string | null;
+  cookie?: string | undefined;
+  headers?: Record<string, string>;
+  query?: Record<string, string>;
+}
+
+function event(method: string, path: string, opts: CallOpts = {}): ApiEventV2 {
+  const headers: Record<string, string> = { ...opts.headers };
+  if (opts.origin !== null) headers['origin'] = opts.origin ?? SITE_ORIGIN;
+  return {
+    requestContext: { http: { method, path: `${API_PREFIX}${path}` } },
+    headers,
+    cookies: opts.cookie ? [opts.cookie] : [],
+    ...(opts.query ? { queryStringParameters: opts.query } : {}),
+    ...(opts.body === undefined ? {} : { body: JSON.stringify(opts.body) }),
+  };
+}
+
+async function call(app: App, method: string, path: string, opts: CallOpts = {}) {
+  const res = await app(event(method, path, opts));
+  return {
+    status: res.statusCode,
+    cookies: res.cookies ?? [],
+    body: res.body ? JSON.parse(res.body) : undefined,
+  };
+}
+
+async function signIn(h: Harness, credential = 'ok:sub-1:Mo Ward') {
+  const res = await call(h.app, 'POST', '/auth/google', { body: { credential } });
+  const cookie = res.cookies.find((c: string) => c.startsWith('__Host-session='))?.split(';')[0];
+  return cookie;
+}
+
+function submitBody(overrides: Record<string, unknown> = {}) {
+  return {
+    date: TODAY,
+    attemptId: 'attempt-1',
+    directions: SOLUTION,
+    clientElapsedMs: SOLUTION.length * 1000,
+    ...overrides,
+  };
+}
+
+describe('window.ts (KTD7 shared vectors)', () => {
+  it('evaluates every entry in window-vectors.json correctly', () => {
+    expect(windowVectors.length).toBeGreaterThan(5);
+    for (const v of windowVectors) {
+      expect(
+        withinWindow(v.date, Date.parse(v.nowUtc)),
+        `${v.date} at ${v.nowUtc}: ${v.note}`,
+      ).toBe(v.withinWindow);
+    }
+  });
+
+  it('computes the window bounds used by the in-window-start exception', () => {
+    const w = dateWindow('2026-08-14');
+    expect(w.startMs).toBe(Date.parse('2026-08-13T09:00:00Z')); // 00:00Z - 14h - 1h grace
+    expect(w.endMs).toBe(Date.parse('2026-08-15T13:00:00Z')); // 24:00Z + 12h + 1h grace
+  });
+});
+
+describe('POST /score/submit — happy path', () => {
+  it('records a valid signed-in solution and returns moves/optimal/wasted, never the solution', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      moves: SOLUTION.length,
+      optimalMoves: gen.optimalMoves,
+      wasted: 0,
+      timeMs: SOLUTION.length * 1000,
+      late: false,
+    });
+    expect(res.body).not.toHaveProperty('solution');
+    expect(res.body).not.toHaveProperty('anonId');
+
+    const rows = h.ddb.items('results');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      identityId: 'sub-1',
+      date: TODAY,
+      moves: SOLUTION.length,
+      optimalMoves: gen.optimalMoves,
+      wasted: 0,
+      late: false,
+      flagged: false,
+      attemptId: 'attempt-1',
+    });
+    // Signed-in rows never carry the TTL attribute (KTD10).
+    expect(rows[0]).not.toHaveProperty('expiresAt');
+  });
+
+  it('increments the per-date aggregate item in the counters table', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    const agg = h.ddb.items('counters').find((i) => i.counterId === `agg#${TODAY}`);
+    expect(agg).toMatchObject({
+      resultCount: 1,
+      deviationSum: 0,
+      signedInCount: 1,
+      anonCount: 0,
+      flaggedCount: 0,
+    });
+  });
+});
+
+describe('POST /score/submit — replay rejections', () => {
+  it('rejects a route crossing a fence with 422 illegal-route; nothing recorded, attempt row intact (AE5)', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/attempt/start', {
+      body: { date: '2026-08-13', attemptId: 'a-1' },
+      cookie,
+    });
+    const before = h.ddb.items('attempts');
+    expect(before).toHaveLength(1);
+
+    const res = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ date: '2026-08-13', attemptId: 'a-1', directions: ['D', 'R', 'U'] }),
+      cookie,
+    });
+    expect(res.status).toBe(422);
+    expect(res.body).toMatchObject({ code: 'illegal-route', retryable: false });
+    expect(h.ddb.items('results')).toHaveLength(0);
+    expect(h.ddb.items('counters')).toHaveLength(0);
+    expect(h.ddb.items('attempts')).toEqual(before); // resumable
+  });
+
+  it('rejects a legal-but-incomplete sequence with 422 incomplete-route; nothing recorded', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const res = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ date: '2026-08-13', directions: ['R'] }),
+      cookie,
+    });
+    expect(res.status).toBe(422);
+    expect(res.body).toMatchObject({ code: 'incomplete-route', retryable: false });
+    expect(h.ddb.items('results')).toHaveLength(0);
+  });
+
+  it('404s an unknown date without leaking anything', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const res = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ date: '2026-08-12' }),
+      cookie,
+    });
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({ code: 'unknown-date', retryable: false });
+  });
+});
+
+describe('POST /score/submit — one result per identity x date', () => {
+  it('returns the stored score as success on identical resubmission (lost response)', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const first = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(first.status).toBe(200);
+    const again = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual(first.body);
+    expect(h.ddb.items('results')).toHaveLength(1);
+    // Aggregate counted exactly once.
+    const agg = h.ddb.items('counters').find((i) => i.counterId === `agg#${TODAY}`);
+    expect(agg?.resultCount).toBe(1);
+  });
+
+  it('rejects a different attemptId for an already-recorded date with 409, no overwrite', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    const stored = h.ddb.items('results')[0];
+    const res = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ attemptId: 'attempt-2', clientElapsedMs: 999999 }),
+      cookie,
+    });
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ code: 'already-played', retryable: false });
+    expect(h.ddb.items('results')).toEqual([stored]);
+  });
+});
+
+describe('POST /score/submit — date window (KTD7)', () => {
+  it('records an out-of-window claimed date with late:true, never official', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    // 2026-08-10's window closed 2026-08-11T13:00Z; NOW is days later.
+    const res = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ date: '2026-08-10' }),
+      cookie,
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.late).toBe(true);
+    const row = h.ddb.items('results')[0]!;
+    expect(row.late).toBe(true);
+    // Official semantics: late:false is reserved for in-window submissions.
+    const official = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(official.body.late).toBe(false);
+  });
+
+  it('in-window-start exception: server-persisted start in-window keeps late:false up to window-end + 24h', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/attempt/start', {
+      body: { date: TODAY, attemptId: 'attempt-1' },
+      cookie,
+    });
+    // Window for TODAY ends 2026-08-15T13:00Z; submit 7h after it closed.
+    h.clock.now = Date.parse('2026-08-15T20:00:00Z');
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(res.status).toBe(200);
+    expect(res.body.late).toBe(false);
+  });
+
+  it('in-window start no longer helps after window-end + 24h', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/attempt/start', {
+      body: { date: TODAY, attemptId: 'attempt-1' },
+      cookie,
+    });
+    h.clock.now = Date.parse('2026-08-16T13:00:01Z'); // window end +24h passed
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(res.status).toBe(200);
+    expect(res.body.late).toBe(true);
+  });
+});
+
+describe('POST /score/submit — anonymous identity', () => {
+  it('mints an anonymous ID, returns it, and the result row carries a 90-day TTL', async () => {
+    const h = makeHarness();
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody() });
+    expect(res.status).toBe(200);
+    expect(res.body.anonId).toMatch(/^[0-9a-f]{32}$/);
+    const row = h.ddb.items('results')[0]!;
+    expect(row.identityId).toBe(res.body.anonId);
+    expect(row.expiresAt).toBe(Math.floor(h.clock.now / 1000) + 90 * 24 * 60 * 60);
+    const agg = h.ddb.items('counters').find((i) => i.counterId === `agg#${TODAY}`);
+    expect(agg).toMatchObject({ anonCount: 1, signedInCount: 0 });
+  });
+
+  it('reuses a provided anonId without minting a new one', async () => {
+    const h = makeHarness();
+    const anonId = 'a'.repeat(32);
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody({ anonId }) });
+    expect(res.status).toBe(200);
+    expect(h.ddb.items('results')[0]!.identityId).toBe(anonId);
+  });
+
+  it('ignores a stale anonId alongside a session: records to the account, no TTL', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const res = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ anonId: 'b'.repeat(32) }),
+      cookie,
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).not.toHaveProperty('anonId');
+    const rows = h.ddb.items('results');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.identityId).toBe('sub-1');
+    expect(rows[0]).not.toHaveProperty('expiresAt');
+  });
+
+  it('rate-limits an anonymous-ID minting burst from one IP with 429 retryable', async () => {
+    const h = makeHarness();
+    let limited;
+    for (let i = 0; i < 25; i++) {
+      limited = await call(h.app, 'POST', '/score/submit', {
+        body: submitBody(),
+        headers: { 'x-forwarded-for': '203.0.113.9' },
+      });
+      if (limited.status === 429) break;
+    }
+    expect(limited!.status).toBe(429);
+    expect(limited!.body).toMatchObject({ retryable: true });
+    // A different IP can still mint.
+    const other = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody(),
+      headers: { 'x-forwarded-for': '198.51.100.1' },
+    });
+    expect(other.status).toBe(200);
+  });
+});
+
+describe('POST /score/submit — plausibility flag', () => {
+  it('sets flagged:true below the ms-per-move threshold, false at normal pace; never rejects', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const fast = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ clientElapsedMs: SOLUTION.length * 149 }),
+      cookie,
+    });
+    expect(fast.status).toBe(200);
+    expect(h.ddb.items('results')[0]!.flagged).toBe(true);
+    const agg = h.ddb.items('counters').find((i) => i.counterId === `agg#${TODAY}`);
+    expect(agg?.flaggedCount).toBe(1);
+
+    const cookie2 = await signIn(h, 'ok:sub-2:Flo');
+    await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ clientElapsedMs: SOLUTION.length * 1000 }),
+      cookie: cookie2,
+    });
+    const normal = h.ddb.items('results').find((r) => r.identityId === 'sub-2');
+    expect(normal!.flagged).toBe(false);
+  });
+});
+
+describe('attempt endpoints', () => {
+  it('attempt-start and moves are successful no-ops for anonymous visitors', async () => {
+    const h = makeHarness();
+    const start = await call(h.app, 'POST', '/attempt/start', {
+      body: { date: TODAY, attemptId: 'a-1' },
+    });
+    expect(start.status).toBe(200);
+    const moves = await call(h.app, 'POST', '/attempt/moves', {
+      body: { date: TODAY, attemptId: 'a-1', moves: ['R'] },
+    });
+    expect(moves.status).toBe(200);
+    expect(h.ddb.items('attempts')).toHaveLength(0);
+  });
+
+  it('rejects a moves batch carrying a different attemptId than the stored row', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/attempt/start', { body: { date: TODAY, attemptId: 'a-1' }, cookie });
+    const res = await call(h.app, 'POST', '/attempt/moves', {
+      body: { date: TODAY, attemptId: 'a-OTHER', moves: ['R'] },
+      cookie,
+    });
+    expect(res.status).toBe(409);
+    expect(h.ddb.items('attempts')[0]!.moves).toEqual([]);
+  });
+
+  it('integration: attempt-start, batched moves, then submit reconstructs and records the same run', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/attempt/start', {
+      body: { date: TODAY, attemptId: 'attempt-1' },
+      cookie,
+    });
+    const half = Math.ceil(SOLUTION.length / 2);
+    await call(h.app, 'POST', '/attempt/moves', {
+      body: { date: TODAY, attemptId: 'attempt-1', moves: SOLUTION.slice(0, half) },
+      cookie,
+    });
+    await call(h.app, 'POST', '/attempt/moves', {
+      body: { date: TODAY, attemptId: 'attempt-1', moves: SOLUTION.slice(half) },
+      cookie,
+    });
+    // The server-persisted attempt now holds the full run.
+    expect(h.ddb.items('attempts')[0]!.moves).toEqual(SOLUTION);
+
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ moves: SOLUTION.length, late: false });
+    expect(h.ddb.items('results')).toHaveLength(1);
+  });
+});
+
+describe('GET /result', () => {
+  it('returns the signed-in identity result and 404 when absent', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const missing = await call(h.app, 'GET', '/result', { query: { date: TODAY }, cookie });
+    expect(missing.status).toBe(404);
+
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    const res = await call(h.app, 'GET', '/result', { query: { date: TODAY }, cookie });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      date: TODAY,
+      moves: SOLUTION.length,
+      optimalMoves: gen.optimalMoves,
+      wasted: 0,
+      late: false,
+    });
+    expect(res.body).not.toHaveProperty('solution');
+  });
+
+  it('resolves an anonymous identity via the x-anon-id header', async () => {
+    const h = makeHarness();
+    const submit = await call(h.app, 'POST', '/score/submit', { body: submitBody() });
+    const anonId = submit.body.anonId as string;
+    const res = await call(h.app, 'GET', '/result', {
+      query: { date: TODAY },
+      headers: { 'x-anon-id': anonId },
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ date: TODAY, moves: SOLUTION.length });
+  });
+
+  it('treats a result row past its expiresAt as absent (TTL helper)', async () => {
+    const h = makeHarness();
+    const anonId = 'c'.repeat(32);
+    h.ddb.seed('results', {
+      identityId: anonId,
+      date: TODAY,
+      moves: 10,
+      optimalMoves: 10,
+      wasted: 0,
+      timeMs: 10_000,
+      late: false,
+      flagged: false,
+      attemptId: 'old',
+      createdAt: 0,
+      expiresAt: Math.floor(h.clock.now / 1000) - 1, // already past
+    });
+    const res = await call(h.app, 'GET', '/result', {
+      query: { date: TODAY },
+      headers: { 'x-anon-id': anonId },
+    });
+    expect(res.status).toBe(404);
+  });
+});

@@ -10,12 +10,20 @@ export interface ApiConfig {
    * (CloudFront-to-Lambda shared secret); requests without it are rejected.
    */
   originVerifySecret?: string;
+  /**
+   * Plausibility threshold for U10's `flagged` attribute: results faster than
+   * this many milliseconds per move are flagged (never rejected). Defaults to
+   * 150 in the score module when unset.
+   */
+  flagMsPerMove?: number;
   tables: {
     users: string;
     sessions: string;
     results: string;
     attempts: string;
     friends: string;
+    bank: string;
+    counters: string;
   };
 }
 
@@ -26,16 +34,20 @@ export function loadConfigFromEnv(env: Record<string, string | undefined> = proc
     return v;
   };
   const secret = env['ORIGIN_VERIFY_SECRET'];
+  const flagMsPerMove = Number(env['FLAG_MS_PER_MOVE']);
   return {
     googleClientId: required('GOOGLE_CLIENT_ID'),
     siteOrigin: required('SITE_ORIGIN'),
     ...(secret ? { originVerifySecret: secret } : {}),
+    ...(Number.isFinite(flagMsPerMove) && flagMsPerMove > 0 ? { flagMsPerMove } : {}),
     tables: {
       users: env['TABLE_USERS'] ?? 'mowkoban-users',
       sessions: env['TABLE_SESSIONS'] ?? 'mowkoban-sessions',
       results: env['TABLE_RESULTS'] ?? 'mowkoban-results',
       attempts: env['TABLE_ATTEMPTS'] ?? 'mowkoban-attempts',
       friends: env['TABLE_FRIENDS'] ?? 'mowkoban-friends',
+      bank: env['TABLE_BANK'] ?? 'mowkoban-bank',
+      counters: env['TABLE_COUNTERS'] ?? 'mowkoban-counters',
     },
   };
 }

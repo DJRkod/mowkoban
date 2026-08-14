@@ -23,6 +23,7 @@ import type { Logger } from './log';
 export interface ApiEventV2 {
   requestContext: { http: { method: string; path: string } };
   headers?: Record<string, string | undefined>;
+  queryStringParameters?: Record<string, string | undefined>;
   cookies?: string[];
   body?: string;
   isBase64Encoded?: boolean;
@@ -43,6 +44,8 @@ export interface RequestContext {
   headers: Record<string, string>;
   /** Parsed request cookies (name -> value). */
   cookies: Record<string, string>;
+  /** Query-string parameters (name -> value; absent params omitted). */
+  query: Record<string, string>;
   /** Parsed JSON body (undefined when absent). */
   body: unknown;
 }
@@ -98,6 +101,17 @@ function lowerHeaders(headers: Record<string, string | undefined> | undefined): 
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(headers ?? {})) {
     if (v !== undefined) out[k.toLowerCase()] = v;
+  }
+  return out;
+}
+
+/** Query params with undefined values dropped (names kept as-is). */
+function parseQuery(
+  params: Record<string, string | undefined> | undefined,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(params ?? {})) {
+    if (v !== undefined) out[k] = v;
   }
   return out;
 }
@@ -173,6 +187,7 @@ export function createRouter<TDeps extends BaseDeps>(): Router<TDeps> {
           path: route,
           headers,
           cookies: parseCookies(event.cookies),
+          query: parseQuery(event.queryStringParameters),
           body,
         });
         return finish(result);

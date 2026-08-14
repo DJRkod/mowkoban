@@ -26,6 +26,8 @@ const config: ApiConfig = {
     results: 'results',
     attempts: 'attempts',
     friends: 'friends',
+    bank: 'bank',
+    counters: 'counters',
   },
 };
 

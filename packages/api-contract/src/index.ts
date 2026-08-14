@@ -11,3 +11,4 @@ export interface ApiError {
 export const API_PREFIX = '/api/v1';
 
 export * from './auth';
+export * from './score';

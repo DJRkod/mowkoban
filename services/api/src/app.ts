@@ -6,14 +6,16 @@
  */
 import { createRouter, type ApiEventV2, type ApiResponseV2 } from './lib/http';
 import { registerAuthRoutes, type AuthDeps } from './auth/routes';
+import { registerScoreRoutes, type ScoreDeps } from './score/routes';
 
-/** Union of every feature's dependencies (only auth so far). */
-export type AppDeps = AuthDeps;
+/** Union of every feature's dependencies (auth + score so far). */
+export type AppDeps = AuthDeps & ScoreDeps;
 
 export type App = (event: ApiEventV2) => Promise<ApiResponseV2>;
 
 export function createApp(deps: AppDeps): App {
   const router = createRouter<AppDeps>();
   registerAuthRoutes(router);
+  registerScoreRoutes(router);
   return (event) => router.handle(event, deps);
 }
