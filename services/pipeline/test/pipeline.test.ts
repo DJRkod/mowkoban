@@ -191,6 +191,32 @@ describe('publish', () => {
     const verify = await runVerify(deps, { today: TODAY });
     expect(verify.gaps).toEqual([3, 4, 5, 6].map((i) => addDaysISO(TODAY, i)));
   });
+
+  it('verify checks the horizon per key: >1000 accumulated objects cause no false gaps', async () => {
+    const { deps, s3 } = makeDeps();
+    await seedBank(deps);
+    await runAssignCalendar(deps, { startDate: TODAY, days: 7 });
+    const published = await runPublish(deps, { today: TODAY });
+    expect(published.published).toHaveLength(7);
+    // Simulate ~3 years of already-published history: with over 1000 older
+    // keys under puzzles/, a single (capped, truncated) list page cannot
+    // contain the horizon keys — per-key checks must still see them.
+    for (let i = 1; i <= 1100; i++) {
+      s3.objects.set(`puzzles/${addDaysISO(TODAY, -i)}.json`, {
+        body: '{}',
+        contentType: 'application/json',
+        cacheControl: undefined,
+      });
+    }
+    const verify = await runVerify(deps, { today: TODAY });
+    expect(verify.gaps).toHaveLength(0);
+    expect(verify.present).toHaveLength(7);
+    // A genuinely missing horizon object is still reported as a gap.
+    const missing = addDaysISO(TODAY, 3);
+    s3.objects.delete(`puzzles/${missing}.json`);
+    const again = await runVerify(deps, { today: TODAY });
+    expect(again.gaps).toEqual([missing]);
+  });
 });
 
 describe('depth-report', () => {

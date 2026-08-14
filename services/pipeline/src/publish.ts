@@ -9,7 +9,7 @@
  *
  * `verify`: confirm all 7 dates exist in S3; callers exit nonzero on gaps.
  */
-import { ListObjectsV2Command, PutObjectCommand } from '@aws-sdk/client-s3';
+import { HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { PutCommand } from '@aws-sdk/lib-dynamodb';
 
 import { getDayItem } from './bankIo.js';
@@ -106,16 +106,30 @@ export interface VerifyReport {
   gaps: string[];
 }
 
+/** True when `err` is S3's HeadObject miss (NotFound / 404). */
+function isNoSuchKey(err: unknown): boolean {
+  const e = err as { name?: string; $metadata?: { httpStatusCode?: number } } | null;
+  return e?.name === 'NotFound' || e?.name === 'NoSuchKey' || e?.$metadata?.httpStatusCode === 404;
+}
+
 export async function runVerify(deps: PipelineDeps, opts: PublishOpts): Promise<VerifyReport> {
-  const out = await send<{ Contents?: { Key?: string }[] }>(
-    deps.s3,
-    new ListObjectsV2Command({ Bucket: deps.bucketName, Prefix: 'puzzles/' }),
-  );
-  const keys = new Set((out.Contents ?? []).map((o) => o.Key));
   const report: VerifyReport = { present: [], gaps: [] };
+  // O(7) per-key existence checks. Listing the whole puzzles/ prefix would
+  // be capped at 1000 keys per page — after ~3 years of daily objects the
+  // horizon keys fall past the first page and would read as false gaps.
   for (let i = 0; i < HORIZON_DAYS; i++) {
     const date = addDaysISO(opts.today, i);
-    (keys.has(puzzleObjectKey(date)) ? report.present : report.gaps).push(date);
+    let present = true;
+    try {
+      await send(
+        deps.s3,
+        new HeadObjectCommand({ Bucket: deps.bucketName, Key: puzzleObjectKey(date) }),
+      );
+    } catch (err) {
+      if (!isNoSuchKey(err)) throw err;
+      present = false;
+    }
+    (present ? report.present : report.gaps).push(date);
   }
   if (report.gaps.length > 0) deps.log(`verify: GAPS in horizon: ${report.gaps.join(', ')}`);
   else deps.log(`verify: all ${HORIZON_DAYS} horizon dates present in S3`);

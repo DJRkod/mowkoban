@@ -25,11 +25,19 @@
  *    is conditional on attribute_not_exists(publishedAt) — the
  *    publish-horizon fence enforced again at write time. Pool items are
  *    re-scored too (and swapped puzzles' `scheduled` pointers follow).
+ *    Each bucket's permutation is applied per CYCLE, one TransactWriteItems
+ *    per cycle carrying every slot's conditional day Put plus its pool
+ *    pointer — a cycle is internally consistent, so the date<->puzzle
+ *    bijection survives a crash or fence cancellation between cycles.
  * 6. Write an audit record `recal#<runTimestampIso>` (injectable clock).
  *
  * `dryRun` prints the would-be swaps and writes nothing but the audit.
  */
-import { PutCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  PutCommand,
+  TransactWriteCommand,
+  type TransactWriteCommandInput,
+} from '@aws-sdk/lib-dynamodb';
 import {
   DEFAULT_WEIGHTS_V1,
   difficultyScore,
@@ -55,6 +63,9 @@ export const WEIGHTS_KEY = 'weights#current';
 /** How far back played dates are examined / forward future days walked. */
 const MAX_LOOKBACK_DAYS = 3660;
 const MAX_LOOKAHEAD_DAYS = 4000;
+
+/** DynamoDB's TransactWriteItems cap. */
+const MAX_TRANSACT_ITEMS = 100;
 
 export interface RecalibrateDeps extends PipelineDeps {
   /** DynamoDB DocumentClient-shaped client for the counters table. */
@@ -222,72 +233,153 @@ export async function runRecalibrate(
     const rescored = slots
       .map(({ day }) => ({ day, score: difficultyScore(day.metrics, newWeights) }))
       .sort((a, b) => a.score - b.score || (a.day.signature < b.day.signature ? -1 : 1));
-    for (let i = 0; i < slots.length; i++) {
-      const slot = slots[i]!;
-      const next = rescored[i]!;
-      const swapped = next.day.signature !== slot.day.signature;
-      const rescoredOnly =
-        !swapped &&
-        (next.score !== slot.day.score || newWeights.version !== slot.day.weightsVersion);
-      if (!swapped && !rescoredOnly) continue;
-      if (swapped) {
-        const swap: SwapRecord = {
-          date: slot.date,
-          bucket,
-          oldSignature: slot.day.signature,
-          newSignature: next.day.signature,
-        };
-        swaps.push(swap);
+    // The re-sort is a permutation of the bucket's slots: slot i receives
+    // the puzzle currently sitting at slot sourceOf[i]. Decompose it into
+    // cycles and apply each cycle as ONE TransactWriteItems. The cycle is
+    // the atomic unit because it is internally consistent: applying a
+    // whole cycle moves each of its puzzles to its new date and vacates
+    // every date one moved from, so the date<->puzzle bijection (each
+    // puzzle on exactly one date) is preserved even when other cycles
+    // never apply — crash between transactions, or a cycle cancelled by
+    // the publish fence. Chunking per cycle also respects DynamoDB's
+    // 100-item transaction cap: a bucket can hold hundreds of future
+    // slots, but real permutation cycles stay short.
+    const indexBySignature = new Map(slots.map((slot, i) => [slot.day.signature, i]));
+    const sourceOf = rescored.map((r) => indexBySignature.get(r.day.signature)!);
+    const visited: boolean[] = slots.map(() => false);
+    const makeDayItem = (i: number): DayItem => ({
+      date: slots[i]!.date,
+      kind: 'day',
+      ...pickBankRecordFields(rescored[i]!.day),
+      score: rescored[i]!.score,
+      weightsVersion: newWeights.version,
+      // The date keeps its original assignment instant; only the puzzle moved.
+      assignedAt: slots[i]!.day.assignedAt,
+    });
+
+    for (let start = 0; start < slots.length; start++) {
+      if (visited[start]) continue;
+      const cycle: number[] = [];
+      for (let i = start; !visited[i]; i = sourceOf[i]!) {
+        visited[i] = true;
+        cycle.push(i);
+      }
+
+      if (cycle.length === 1) {
+        // Fixed point: the slot keeps its puzzle, at most refreshing its
+        // stored score/weightsVersion. A lone conditional Put cannot break
+        // the bijection, so no transaction; a fence here skips one refresh.
+        const i = cycle[0]!;
+        const slot = slots[i]!;
+        const next = rescored[i]!;
+        if (next.score === slot.day.score && newWeights.version === slot.day.weightsVersion) {
+          continue;
+        }
+        if (dryRun) continue;
+        try {
+          // The fence again at write time: never overwrite a published day.
+          await send(
+            deps.bank,
+            new PutCommand({
+              TableName: deps.tableName,
+              Item: makeDayItem(i) as unknown as Record<string, unknown>,
+              ConditionExpression: 'attribute_not_exists(publishedAt)',
+            }),
+          );
+        } catch (err) {
+          if (isConditionFailure(err)) {
+            deps.log(`FENCE: ${slot.date} was published mid-run; leaving it as-is`);
+            continue;
+          }
+          throw err;
+        }
+        // Keep pool bookkeeping coherent (single-writer; unconditional put).
+        const pool = await getPoolItem(deps, poolKey(bucket, next.day.signature));
+        if (pool !== undefined) {
+          await putItem(deps, {
+            ...pool,
+            scheduled: slot.date,
+            score: next.score,
+            weightsVersion: newWeights.version,
+          } as unknown as Record<string, unknown>);
+        }
+        continue;
+      }
+
+      // A genuine cycle: every slot in it changes puzzle.
+      const cycleSwaps: SwapRecord[] = cycle.map((i) => ({
+        date: slots[i]!.date,
+        bucket,
+        oldSignature: slots[i]!.day.signature,
+        newSignature: rescored[i]!.day.signature,
+      }));
+      for (const swap of cycleSwaps) {
         deps.log(
-          `${dryRun ? '[dry-run] would swap' : 'swap'}: ${slot.date} (bucket ${bucket}) ` +
+          `${dryRun ? '[dry-run] would swap' : 'swap'}: ${swap.date} (bucket ${bucket}) ` +
             `${swap.oldSignature.slice(0, 8)} -> ${swap.newSignature.slice(0, 8)}`,
         );
       }
       if (dryRun) {
-        if (swapped) swapsApplied++;
+        swaps.push(...cycleSwaps);
+        swapsApplied += cycleSwaps.length;
         continue;
       }
-      const item: DayItem = {
-        date: slot.date,
-        kind: 'day',
-        ...pickBankRecordFields(next.day),
-        score: next.score,
-        weightsVersion: newWeights.version,
-        // The date keeps its original assignment instant; only the puzzle moved.
-        assignedAt: slot.day.assignedAt,
-      };
-      try {
-        // The fence again at write time: never overwrite a published day.
-        await send(
-          deps.bank,
-          new PutCommand({
+      // One transaction: every slot's day Put (each carrying the
+      // publish-horizon fence) plus its puzzle's pool-item pointer. Pool
+      // items are single-writer, so a whole-item Put inside the
+      // transaction is safe.
+      const transactItems: NonNullable<TransactWriteCommandInput['TransactItems']> = [];
+      for (const i of cycle) {
+        const slot = slots[i]!;
+        const next = rescored[i]!;
+        transactItems.push({
+          Put: {
             TableName: deps.tableName,
-            Item: item as unknown as Record<string, unknown>,
+            Item: makeDayItem(i) as unknown as Record<string, unknown>,
+            // The fence again at write time: never overwrite a published day.
             ConditionExpression: 'attribute_not_exists(publishedAt)',
-          }),
+          },
+        });
+        const pool = await getPoolItem(deps, poolKey(bucket, next.day.signature));
+        if (pool !== undefined) {
+          transactItems.push({
+            Put: {
+              TableName: deps.tableName,
+              Item: {
+                ...pool,
+                scheduled: slot.date,
+                score: next.score,
+                weightsVersion: newWeights.version,
+              } as unknown as Record<string, unknown>,
+            },
+          });
+        }
+      }
+      if (transactItems.length > MAX_TRANSACT_ITEMS) {
+        // Cannot apply this cycle atomically; refusing beats a partial
+        // apply that would strand a puzzle on two dates.
+        throw new Error(
+          `recalibrate: cycle of ${cycle.length} slots needs ${transactItems.length} ` +
+            `transact items (cap ${MAX_TRANSACT_ITEMS}); refusing a non-atomic apply`,
         );
+      }
+      try {
+        await send(deps.bank, new TransactWriteCommand({ TransactItems: transactItems }));
       } catch (err) {
         if (isConditionFailure(err)) {
-          // Published since we read it; stop touching this bucket so the
-          // permutation is not partially applied around a frozen date.
-          deps.log(`FENCE: ${slot.date} was published mid-run; leaving bucket ${bucket} as-is`);
-          if (swapped) swaps.pop();
-          break;
+          // A date in this cycle was published since we read it; the
+          // transaction cancelled as a whole, so the cycle stays exactly
+          // as it was — other cycles are unaffected and still apply.
+          deps.log(
+            `FENCE: cycle [${cycleSwaps.map((s) => s.date).join(', ')}] (bucket ${bucket}) ` +
+              `hit a mid-run publish; cycle left untouched`,
+          );
+          continue;
         }
         throw err;
       }
-      if (swapped) swapsApplied++;
-      // Keep pool bookkeeping coherent: the puzzle's pool item now points
-      // at its new date (pool items are single-writer; unconditional put).
-      const pool = await getPoolItem(deps, poolKey(bucket, next.day.signature));
-      if (pool !== undefined) {
-        await putItem(deps, {
-          ...pool,
-          scheduled: slot.date,
-          score: next.score,
-          weightsVersion: newWeights.version,
-        } as unknown as Record<string, unknown>);
-      }
+      swaps.push(...cycleSwaps);
+      swapsApplied += cycleSwaps.length;
     }
   }
 
