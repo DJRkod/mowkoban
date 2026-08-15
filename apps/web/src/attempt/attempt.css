@@ -82,6 +82,14 @@
   color: var(--color-text-muted, inherit);
 }
 
+/* Optimal-path caption (archived days only). */
+.attempt__pathnote {
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--color-text-muted, inherit);
+  margin: 0;
+}
+
 /* Finished day: the mowed lawn stays on screen, dimmed, with the score card
  * floating over it. z-index 4 clears the board's player marker (3). */
 .attempt__finish {

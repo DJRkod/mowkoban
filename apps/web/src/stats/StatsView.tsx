@@ -56,7 +56,7 @@ export const StatsView: Component = () => {
               <dd data-testid="stats-streak">🔥 {stats()!.streak}</dd>
             </div>
           </dl>
-          <h3>Moves over par</h3>
+          <h3>Moves over optimal</h3>
           <ul class="stats__dist">
             <For each={stats()!.distribution}>
               {(count, i) => (

@@ -31,9 +31,31 @@ interface Res {
   end(body?: string): void;
 }
 
+/** Local (not UTC) calendar date `daysAgo` days back — matches the client's
+ * midnight-local rollover since dev server and browser share a clock. */
+function localDate(daysAgo: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 export function mockApi(): Plugin {
   const generated = fixture;
   const submitted = new Map<string, object>();
+
+  // Seed one ARCHIVED played day (yesterday) so the archive flow — including
+  // the optimal-path reveal — is demoable without waiting for a rollover.
+  const yesterday = localDate(1);
+  submitted.set(yesterday, {
+    date: yesterday,
+    moves: generated.optimalMoves + 3,
+    optimalMoves: generated.optimalMoves,
+    wasted: 3,
+    timeMs: 111000,
+    late: false,
+    streak: 1,
+  });
 
   return {
     name: 'mowkoban-dev-mock-api',
@@ -85,6 +107,16 @@ export function mockApi(): Plugin {
         }
         if (endpoint === '/results' && req.method === 'GET') {
           return send(200, [...submitted.values()]);
+        }
+        if (endpoint === '/solution' && req.method === 'GET') {
+          // Optimal route, revealed ONLY for archived dates (before today's
+          // local midnight) that this identity completed — mirrors the
+          // planned production gate.
+          const date = url.searchParams.get('date') ?? '';
+          if (date >= localDate(0) || !submitted.has(date)) {
+            return send(404, { code: 'not-found', message: 'no solution', retryable: false });
+          }
+          return send(200, { date, directions: generated.directions });
         }
         if (endpoint === '/friends/today' && req.method === 'GET') {
           return send(200, { date: url.searchParams.get('date') ?? '', friends: [] });

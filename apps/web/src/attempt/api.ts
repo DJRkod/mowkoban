@@ -2,7 +2,7 @@
  * path (/puzzles/YYYY-MM-DD.json — a stripped Level, never a solution); all
  * dynamic calls go under the api-contract prefix with the shared error
  * envelope (KTD16). */
-import type { Level } from '@mowkoban/game-core/engine';
+import type { Direction, Level } from '@mowkoban/game-core/engine';
 import type {
   ApiError,
   AttemptMovesRequest,
@@ -31,6 +31,25 @@ export async function fetchResult(date: string): Promise<ResultResponse | null> 
     });
     if (!res.ok) return null;
     return (await res.json()) as ResultResponse;
+  } catch {
+    return null;
+  }
+}
+
+/** The optimal route for an ARCHIVED completed date, or null. The server
+ * only reveals a solution once the date can no longer receive an official
+ * submission and this identity holds a result for it — pre-archival dates
+ * always 404 (the hidden-optimal rule). */
+export async function fetchSolution(date: string): Promise<Direction[] | null> {
+  try {
+    const anonId = storedAnonId();
+    const res = await fetch(`${apiPrefix}/solution?date=${date}`, {
+      credentials: 'same-origin',
+      headers: anonId ? { 'x-anon-id': anonId } : {},
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { directions?: Direction[] };
+    return Array.isArray(body.directions) ? body.directions : null;
   } catch {
     return null;
   }

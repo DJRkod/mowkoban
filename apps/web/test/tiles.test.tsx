@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { render } from '@solidjs/testing-library';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { TILE_STATES, tileClass } from '../src/styles/tiles';
+import { vi } from 'vitest';
+import { preloadTileArt, TILE_SPRITE_URLS, TILE_STATES, tileClass } from '../src/styles/tiles';
 
 // vitest runs with the package root (apps/web) as cwd
 const css = readFileSync(resolve(process.cwd(), 'src/styles/tiles.css'), 'utf8');
@@ -36,6 +37,33 @@ describe('placeholder tile classes', () => {
     // Chunky scaling: the base tile rule must opt out of smoothing.
     const base = css.split(/\.tile\s*\{/)[1]?.split('}')[0] ?? '';
     expect(base).toContain('image-rendering: pixelated');
+  });
+
+  it('preloads every sprite the CSS references, exactly once', () => {
+    // Regression (timer-before-art bug): background-images only fetch when an
+    // element first renders, which is AFTER Start stamps the clock — the
+    // Ready screen must warm every sprite beforehand.
+    const created: string[] = [];
+    vi.stubGlobal(
+      'Image',
+      class {
+        set src(url: string) {
+          created.push(url);
+        }
+      },
+    );
+    preloadTileArt();
+    preloadTileArt(); // idempotent — no double fetch
+    vi.unstubAllGlobals();
+    expect(created).toEqual([...TILE_SPRITE_URLS]);
+    // Every url('/tiles/...') in the CSS files is covered by the preload list.
+    const boardCss = readFileSync(resolve(process.cwd(), 'src/board/board.css'), 'utf8');
+    const referenced = new Set(
+      [...(css + boardCss).matchAll(/url\('(\/tiles\/[^']+)'\)/g)].map((m) => m[1]!),
+    );
+    for (const url of referenced) {
+      expect(TILE_SPRITE_URLS, `missing preload for ${url}`).toContain(url);
+    }
   });
 
   it('exposes the variant class for multi-sprite states', () => {

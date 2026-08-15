@@ -124,6 +124,45 @@
   background-image: url('/tiles/mowrio-r.png');
 }
 
+/* Optimal-path annotation (archived completed boards only; never Replay).
+ * SVG user units are grid cells; gold-on-dark reads on every tile. */
+.board__path {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.board__path-under {
+  fill: none;
+  stroke: rgb(0 0 0 / 50%);
+  stroke-width: 0.17;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.board__path-over {
+  fill: none;
+  stroke: #ffd54d;
+  stroke-width: 0.09;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.board__path-start {
+  fill: #ffd54d;
+  stroke: rgb(0 0 0 / 50%);
+  stroke-width: 0.04;
+}
+
+.board__path-head {
+  fill: #ffd54d;
+  stroke: rgb(0 0 0 / 50%);
+  stroke-width: 0.04;
+}
+
 /* Rejection shake, driven by the shared motion token: when the token is 0
  * (prefers-reduced-motion), the animation has zero duration — no motion. */
 .board--shake {

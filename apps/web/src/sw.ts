@@ -29,10 +29,33 @@ interface ServiceWorkerScope {
 
 const sw = self as unknown as ServiceWorkerScope;
 
-const CACHE_VERSION = 'v1';
+const CACHE_VERSION = 'v2';
 const CACHE_NAME = `mowkoban-${CACHE_VERSION}`;
 
-const SHELL_URLS = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
+const SHELL_URLS = [
+  '/',
+  '/index.html',
+  '/manifest.webmanifest',
+  '/icon.svg',
+  // Board sprites: precached so a return visit renders the lawn with zero
+  // fetches — the timer must never run while art is still loading.
+  '/tiles/mowed1.png',
+  '/tiles/mowed2.png',
+  '/tiles/mowed3.png',
+  '/tiles/mowed4.png',
+  '/tiles/grass1.png',
+  '/tiles/tallgrass1.png',
+  '/tiles/rock1.png',
+  '/tiles/rock2.png',
+  '/tiles/mowrio-u.png',
+  '/tiles/mowrio-d.png',
+  '/tiles/mowrio-l.png',
+  '/tiles/mowrio-r.png',
+  '/tiles/fence-left.png',
+  '/tiles/fence-right.png',
+  '/tiles/fence-top.png',
+  '/tiles/fence-bottom.png',
+];
 
 sw.addEventListener('install', (event: ExtendableEventLike) => {
   event.waitUntil(

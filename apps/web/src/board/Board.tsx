@@ -17,7 +17,15 @@
  * parent (U9) drives it with move results ("moved north", "blocked by fence",
  * "lawn complete").
  */
-import { createMemo, createSignal, For, onCleanup, onMount, type Component } from 'solid-js';
+import {
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  onMount,
+  type Component,
+  type JSX,
+} from 'solid-js';
 import {
   canonicalFence,
   checkStep,
@@ -48,6 +56,9 @@ export interface BoardProps {
   /** Initial mower facing (default 'D'); completed-board views pass the
    * direction of the run's final move. */
   initialFacing?: Direction | undefined;
+  /** Decorative overlay rendered inside the board's coordinate space (e.g.
+   * the archived-day optimal path). Never passed by Replay. */
+  overlay?: JSX.Element;
 }
 
 /** game-core TileState -> CSS tile state (src/styles/tiles.ts). */
@@ -242,6 +253,7 @@ export const Board: Component<BoardProps> = (props) => {
             transform: `translate(${props.state.player.col * 100}%, ${props.state.player.row * 100}%)`,
           }}
         />
+        {props.overlay}
       </div>
       <div class="board__live visually-hidden" aria-live="polite">
         {props.announcement ?? ''}

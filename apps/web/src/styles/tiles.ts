@@ -19,3 +19,38 @@ export function tileClass(state: TileState, variant?: number): string {
   const base = `tile tile--${state}`;
   return variant && variant > 1 ? `${base} tile--${state}-${variant}` : base;
 }
+
+/** Every sprite the board can render (tiles.css + board.css). */
+export const TILE_SPRITE_URLS = [
+  '/tiles/mowed1.png',
+  '/tiles/mowed2.png',
+  '/tiles/mowed3.png',
+  '/tiles/mowed4.png',
+  '/tiles/grass1.png',
+  '/tiles/tallgrass1.png',
+  '/tiles/rock1.png',
+  '/tiles/rock2.png',
+  '/tiles/mowrio-u.png',
+  '/tiles/mowrio-d.png',
+  '/tiles/mowrio-l.png',
+  '/tiles/mowrio-r.png',
+  '/tiles/fence-left.png',
+  '/tiles/fence-right.png',
+  '/tiles/fence-top.png',
+  '/tiles/fence-bottom.png',
+] as const;
+
+let preloaded = false;
+
+/** Warm the sprite cache BEFORE the board first renders. CSS background
+ * images only fetch when an element first uses them, which is after Start
+ * has already stamped the clock — without this, the timer runs while the
+ * browser fetches art and the lawn "loads late". Fire-and-forget. */
+export function preloadTileArt(): void {
+  if (preloaded || typeof Image === 'undefined') return;
+  preloaded = true;
+  for (const url of TILE_SPRITE_URLS) {
+    const img = new Image();
+    img.src = url;
+  }
+}
