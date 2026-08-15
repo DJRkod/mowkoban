@@ -12,7 +12,9 @@ reportBoot();
 // applied and the app renders, so there is no wrong-theme flash.
 void (async () => {
   if (import.meta.env.DEV) {
-    // A later unit awaits the dev-only inverted-theme import here.
+    // REMOVE-BEFORE-RELEASE (R11): dev-only inverted test theme. Awaited so a
+    // stored 'inverted' choice is registered before applyStoredTheme reads it.
+    await import('./styles/theme-inverted.dev');
   }
   applyStoredTheme();
 
