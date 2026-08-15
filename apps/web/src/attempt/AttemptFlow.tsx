@@ -27,6 +27,7 @@ import {
   Match,
   Show,
   Switch,
+  createEffect,
   createSignal,
   onCleanup,
   onMount,
@@ -45,10 +46,13 @@ import { Board } from '../board/Board';
 import {
   fetchPuzzle,
   fetchResult,
+  fetchSolution,
   postAttemptMoves,
   postAttemptStart,
   submitScore,
 } from './api';
+import { dateForToday } from './date';
+import { OptimalPath } from '../board/OptimalPath';
 import {
   clearAttempt,
   generateAnonId,
@@ -65,6 +69,7 @@ import {
   type StoredAttempt,
 } from './storage';
 import { copyText, formatClock, formatTime, shareCardText } from './share';
+import { preloadTileArt } from '../styles/tiles';
 import './attempt.css';
 
 type Phase =
@@ -121,6 +126,21 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
   // Finish view: overlay temporarily dismissed to admire the mowed lawn.
   const [viewingBoard, setViewingBoard] = createSignal(false);
   const [copied, setCopied] = createSignal(false);
+
+  // Archived-day optimal path (never available before the date rolls over,
+  // never shown in Replay). Fetched once when a finished archived day shows.
+  const [solution, setSolution] = createSignal<Direction[] | null>(null);
+  let solutionRequested = false;
+  const archived = () => props.date < dateForToday();
+  createEffect(() => {
+    const ph = phase();
+    if ((ph === 'result' || ph === 'recap') && archived() && !solutionRequested) {
+      solutionRequested = true;
+      void fetchSolution(props.date).then((dirs) => {
+        if (!disposed && dirs) setSolution(dirs);
+      });
+    }
+  });
 
   /** The lawn shown under the score overlay: the finished board when we have
    * it (right after a run), else a synthesized COMPLETED lawn (recap after a
@@ -399,7 +419,13 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
   // ---- screens ------------------------------------------------------------
   const ReadyScreen: Component = () => {
     const firstVisit = isFirstVisit();
-    onMount(markHowToSeen);
+    onMount(() => {
+      markHowToSeen();
+      // Warm the sprite cache while the player reads, so pressing Start
+      // reveals the lawn instantly instead of charging the clock for art
+      // fetches (the board is hidden pre-Start, so nothing loaded it yet).
+      preloadTileArt();
+    });
     return (
       <section data-testid="attempt-ready" class="attempt__ready">
         <p class="attempt__date">{props.date}</p>
@@ -432,7 +458,8 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
       <section data-testid={p.testid} class="attempt__result">
         <p class="attempt__date">{props.date}</p>
         <p class="attempt__score">
-          <strong>+{r().moves - r().optimalMoves}</strong> {r().moves} moves · par {r().optimalMoves}
+          <strong>+{r().moves - r().optimalMoves}</strong> {r().moves} moves · optimal{' '}
+          {r().optimalMoves}
         </p>
         <p>Time {formatTime(r().timeMs)}</p>
         <Show when={r().late}>
@@ -540,6 +567,11 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
                       initialFacing={finishedFacing()}
                       onMove={() => {}}
                       disabled
+                      overlay={
+                        solution() ? (
+                          <OptimalPath level={level()!} directions={solution()!} />
+                        ) : undefined
+                      }
                     />
                     <Show
                       when={!viewingBoard()}
@@ -566,6 +598,9 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
                       </div>
                     </Show>
                   </div>
+                  <Show when={solution()}>
+                    <p class="attempt__pathnote">The gold line traces the optimal route.</p>
+                  </Show>
                 </section>
               </Show>
             }
@@ -713,7 +748,7 @@ const Replay: Component<{
                 <p>
                   {count() === props.optimalMoves
                     ? 'Optimal route — perfect mow! 🏆'
-                    : `+${count() - props.optimalMoves!} over par ${props.optimalMoves}`}
+                    : `+${count() - props.optimalMoves!} over optimal ${props.optimalMoves}`}
                 </p>
               </Show>
               <p class="attempt__unscored">Not scored — undo or restart to keep tinkering.</p>

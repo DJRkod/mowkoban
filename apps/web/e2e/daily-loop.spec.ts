@@ -25,12 +25,12 @@ test('first visit completes the daily loop and copies a correct share card', asy
 
   await playMoves(page, fixture, isMobile ? 'tap' : 'keyboard');
 
-  // Optimal replay: deviation +0, par revealed only now, time shown.
+  // Optimal replay: deviation +0, optimal revealed only now, time shown.
   const result = page.getByTestId('attempt-result');
   await expect(result).toBeVisible();
   await expect(result.locator('.attempt__score')).toContainText('+0');
   await expect(result.locator('.attempt__score')).toContainText(
-    `par ${fixture.optimalMoves}`,
+    `optimal ${fixture.optimalMoves}`,
   );
   await expect(result.getByText(/^Time \d+:\d{2}$/)).toBeVisible();
 

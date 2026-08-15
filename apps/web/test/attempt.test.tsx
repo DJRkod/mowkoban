@@ -7,7 +7,7 @@
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@solidjs/testing-library';
-import type { Level } from '@mowkoban/game-core/engine';
+import type { Direction, Level } from '@mowkoban/game-core/engine';
 import type { ApiError, ResultResponse, ScoreSubmitResponse } from '@mowkoban/api-contract';
 import { AttemptFlow } from '../src/attempt/AttemptFlow';
 import { TodayView } from '../src/attempt/TodayView';
@@ -33,6 +33,8 @@ type FetchCall = { url: string; init?: RequestInit };
 let fetchCalls: FetchCall[];
 /** null → 404 (no stored result). */
 let resultResponse: ResultResponse | null;
+/** null → 404 (no revealed solution; DATE is archived relative to today). */
+let solutionResponse: Direction[] | null;
 /** Queue of submit outcomes; the last entry repeats forever. */
 let submitOutcomes: Array<
   | { kind: 'ok'; body: ScoreSubmitResponse }
@@ -67,6 +69,11 @@ function stubFetch() {
       if (url.includes('/attempt/start') || url.includes('/attempt/moves')) {
         return response(200, { ok: true });
       }
+      if (url.includes('/solution?date=')) {
+        return solutionResponse
+          ? response(200, { date: DATE, directions: solutionResponse })
+          : response(404, { code: 'not-found', message: 'no solution', retryable: false });
+      }
       if (url.includes('/score/submit')) {
         const outcome = submitOutcomes.length > 1 ? submitOutcomes.shift()! : submitOutcomes[0]!;
         if (outcome.kind === 'network') throw new TypeError('network down');
@@ -91,6 +98,7 @@ let clipboardWrites: string[];
 beforeEach(() => {
   localStorage.clear();
   resultResponse = null;
+  solutionResponse = null;
   submitOutcomes = [{ kind: 'ok', body: okSubmit }];
   stubFetch();
   clipboardWrites = [];
@@ -294,6 +302,23 @@ describe('already-played landing (F6)', () => {
     }
     // No stored FinalPose in this scenario → mower falls back to the start.
     expect(r.container.querySelector('[data-row="0"][data-col="0"]')?.getAttribute('aria-label')).toContain('player');
+  });
+
+  it('an archived recap draws the optimal-path line; Replay never shows annotations', async () => {
+    // DATE (2026-08-14) is archived relative to the test clock, so the
+    // solution endpoint may reveal the route once a result exists.
+    resultResponse = { date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false };
+    solutionResponse = ['R', 'R'];
+    const r = renderFlow();
+    await r.findByTestId('attempt-recap');
+
+    await vi.waitFor(() => expect(r.container.querySelector('.board__path')).toBeTruthy());
+    expect(r.container.textContent).toMatch(/gold line traces the optimal route/i);
+
+    // Replay: the same day, the same solution available — and NO annotations.
+    fireEvent.click(r.getByRole('button', { name: /replay/i }));
+    await r.findByTestId('attempt-replay');
+    expect(r.container.querySelector('.board__path')).toBeNull();
   });
 
   it('the recap mower holds the finishing position and facing from the stored FinalPose', async () => {

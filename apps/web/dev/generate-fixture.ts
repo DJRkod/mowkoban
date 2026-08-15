@@ -11,6 +11,17 @@ const generated = generateLevel(6, 6, 0.7, 3, { seed: 20260814 });
 mkdirSync(here, { recursive: true });
 writeFileSync(
   path.join(here, 'fixture.json'),
-  JSON.stringify({ level: generated.level, optimalMoves: generated.optimalMoves }, null, 2),
+  JSON.stringify(
+    {
+      level: generated.level,
+      optimalMoves: generated.optimalMoves,
+      /* Dev-mock only: lets the mock /solution endpoint serve the optimal
+       * route for ARCHIVED dates (production never ships this to clients
+       * for days that are still submittable). */
+      directions: generated.solution.directions,
+    },
+    null,
+    2,
+  ),
 );
 console.log(`fixture.json written: ${generated.level.size.rows}x${generated.level.size.cols}, optimal ${generated.optimalMoves}, fences ${generated.level.fences.length}`);
