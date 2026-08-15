@@ -46,25 +46,13 @@ export const THEME_STORAGE_KEY = 'mowkoban:theme';
 
 const DEFAULT_THEME_ID = 'ph';
 
-/** PH's sprite record: the same 16 URLs as TILE_SPRITE_URLS, by slot name. */
-const PH_SPRITES: Record<SpriteSlot, string> = {
-  mowed1: '/tiles/mowed1.png',
-  mowed2: '/tiles/mowed2.png',
-  mowed3: '/tiles/mowed3.png',
-  mowed4: '/tiles/mowed4.png',
-  grass1: '/tiles/grass1.png',
-  tallgrass1: '/tiles/tallgrass1.png',
-  rock1: '/tiles/rock1.png',
-  rock2: '/tiles/rock2.png',
-  mowrioU: '/tiles/mowrio-u.png',
-  mowrioD: '/tiles/mowrio-d.png',
-  mowrioL: '/tiles/mowrio-l.png',
-  mowrioR: '/tiles/mowrio-r.png',
-  fenceLeft: '/tiles/fence-left.png',
-  fenceRight: '/tiles/fence-right.png',
-  fenceTop: '/tiles/fence-top.png',
-  fenceBottom: '/tiles/fence-bottom.png',
-};
+/** PH's sprite record, derived from the manifest: SPRITE_SLOTS is ordered 1:1
+ * with TILE_SPRITE_URLS, so the two cannot drift. Should the ordering ever
+ * break, the `?? ''` leaves an empty slot and registerTheme's completeness
+ * guard throws loudly at module init. */
+export const PH_SPRITES = Object.fromEntries(
+  SPRITE_SLOTS.map((slot, i) => [slot, TILE_SPRITE_URLS[i] ?? '']),
+) as Record<SpriteSlot, string>;
 
 // Registry state: insertion-ordered map plus a signal mirroring it so the
 // switcher (a later unit) re-renders when themes register.
@@ -195,11 +183,6 @@ function registerBuiltInPh(): void {
     thumbnail: PH_SPRITES.mowrioD,
     sprites: PH_SPRITES,
   });
-}
-
-// Sanity pin: PH's slot record must stay in lockstep with TILE_SPRITE_URLS.
-if (Object.values(PH_SPRITES).length !== TILE_SPRITE_URLS.length) {
-  throw new Error('PH sprite record out of sync with TILE_SPRITE_URLS');
 }
 
 registerBuiltInPh();

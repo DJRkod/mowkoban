@@ -4,28 +4,7 @@
  * imported exclusively inside main.tsx's `import.meta.env.DEV` branch, so Vite
  * drops it from production builds (R12/KTD5). Delete this file — and its
  * import and tests — when a real second theme lands. */
-import { registerTheme, themeList, type SpriteSlot, type Theme } from './themes';
-
-/** PH's 16 sprite URLs, reused verbatim: the inversion is pure CSS filter,
- * so the preload union gains no new fetches (KTD2). */
-const PH_SPRITE_URLS: Record<SpriteSlot, string> = {
-  mowed1: '/tiles/mowed1.png',
-  mowed2: '/tiles/mowed2.png',
-  mowed3: '/tiles/mowed3.png',
-  mowed4: '/tiles/mowed4.png',
-  grass1: '/tiles/grass1.png',
-  tallgrass1: '/tiles/tallgrass1.png',
-  rock1: '/tiles/rock1.png',
-  rock2: '/tiles/rock2.png',
-  mowrioU: '/tiles/mowrio-u.png',
-  mowrioD: '/tiles/mowrio-d.png',
-  mowrioL: '/tiles/mowrio-l.png',
-  mowrioR: '/tiles/mowrio-r.png',
-  fenceLeft: '/tiles/fence-left.png',
-  fenceRight: '/tiles/fence-right.png',
-  fenceTop: '/tiles/fence-top.png',
-  fenceBottom: '/tiles/fence-bottom.png',
-};
+import { PH_SPRITES, registerTheme, themeList, type Theme } from './themes';
 
 /* Scoped style block (KTD3/KTD5, AE5):
  *  - sprite-bearing elements get `filter: invert(1)` (tiles, fences, player,
@@ -71,12 +50,14 @@ const INVERTED_CSS = `
 }
 `;
 
-/** The dev-only inverted test theme entry. */
+/** The dev-only inverted test theme entry. PH's sprite record is reused
+ * verbatim: the inversion is pure CSS filter, so the preload union gains no
+ * new fetches (KTD2). */
 export const invertedTheme: Theme = {
   id: 'inverted',
   name: 'Inverted (test)',
-  thumbnail: PH_SPRITE_URLS.mowrioD,
-  sprites: PH_SPRITE_URLS,
+  thumbnail: PH_SPRITES.mowrioD,
+  sprites: PH_SPRITES,
   css: INVERTED_CSS,
 };
 
