@@ -1,0 +1,40 @@
+# Mowkoban
+
+A daily lawn-mowing puzzle at [mowkoban.com](https://mowkoban.com). One board per calendar day, one scored attempt — no undo, timed, scored as moves over the known-optimal route. Mow every blade; tall grass takes two passes; rocks and fences are in your way.
+
+## Run the prototype
+
+Requires Node 24+ (pnpm comes via corepack).
+
+```sh
+git clone https://github.com/DJRkod/mowkoban.git
+cd mowkoban
+corepack enable && pnpm install
+pnpm --filter @mowkoban/web dev
+```
+
+Open http://localhost:5173 — the game is **fully playable with no backend**: the dev server ships a mock API (`apps/web/dev/mock-api.ts`, dev-only, never bundled) serving a pregenerated level plus the attempt/submit/result endpoints. To get a different practice lawn, edit and re-run `apps/web/dev/generate-fixture.ts` (see its header).
+
+## Checks
+
+```sh
+pnpm typecheck   # strict TS across all packages
+pnpm lint
+pnpm test        # unit + property tests (includes the 500-level optimality proof)
+pnpm --filter @mowkoban/web e2e   # Playwright, mobile + desktop projects
+```
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `packages/game-core` | Rules engine + level generator. Levels are optimal-by-construction; the server replays every submission against this same engine. |
+| `packages/api-contract` | Shared request/response types and the error envelope (`/api/v1`). |
+| `apps/web` | SolidJS PWA: board, daily attempt flow, replay, share card, archive, stats, friends, account. |
+| `services/api` | Lambda API: referee, sessions (Google sign-in), claim-on-sign-in, streaks, friends, deletion. |
+| `services/pipeline` | Offline puzzle-bank CLI: generate → validate → assign calendar → publish → verify → recalibrate. |
+| `infra` | AWS CDK stacks: CloudFront + S3, API Gateway + Lambda, DynamoDB, EventBridge jobs. |
+| `docs/plans/` | The implementation plan the product was built from. |
+| `docs/runbook.md` | Deploy sequence, post-deploy verification checklist, operations. |
+
+Two rules worth knowing before touching code: par is never shown before a recorded result exists (no optimal counts in any pre-result payload or UI), and the date-window math intentionally exists in two runtimes, pinned by shared vectors in `packages/game-core/src/window-vectors.json` — don't consolidate it.
