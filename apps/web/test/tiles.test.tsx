@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { vi } from 'vitest';
 import { preloadTileArt, TILE_SPRITE_URLS, TILE_STATES, tileClass } from '../src/styles/tiles';
+import { allThemeSpriteUrls, themeCssBlocks } from '../src/styles/themes';
 
 // vitest runs with the package root (apps/web) as cwd
 const css = readFileSync(resolve(process.cwd(), 'src/styles/tiles.css'), 'utf8');
@@ -63,6 +64,48 @@ describe('placeholder tile classes', () => {
     );
     for (const url of referenced) {
       expect(TILE_SPRITE_URLS, `missing preload for ${url}`).toContain(url);
+    }
+  });
+
+  it('preloads an explicit URL list exactly once, deduplicated', async () => {
+    // Fresh module: the shared once-flag from the test above must not leak in.
+    vi.resetModules();
+    const fresh = await import('../src/styles/tiles');
+    const created: string[] = [];
+    vi.stubGlobal(
+      'Image',
+      class {
+        set src(url: string) {
+          created.push(url);
+        }
+      },
+    );
+    fresh.preloadTileArt(['/tiles/a.png', '/tiles/b.png', '/tiles/a.png']);
+    fresh.preloadTileArt(['/tiles/c.png']); // once-flag: no second fetch pass
+    vi.unstubAllGlobals();
+    expect(created).toEqual(['/tiles/a.png', '/tiles/b.png']);
+  });
+
+  it('registers PH before any preload can run (union non-empty at import time)', () => {
+    // Ordering pin: importing themes.ts must have registered PH already, so a
+    // Ready-screen preloadAllThemeArt() always has at least the 16 PH sprites.
+    expect(allThemeSpriteUrls().length).toBeGreaterThanOrEqual(16);
+    for (const url of TILE_SPRITE_URLS) {
+      expect(allThemeSpriteUrls()).toContain(url);
+    }
+  });
+
+  it('covers every CSS-referenced sprite with the registry union manifest', () => {
+    // Union completeness: every url('/tiles/…') in tiles.css + board.css AND
+    // in any registered theme's contributed css must be in the preload union.
+    const boardCss = readFileSync(resolve(process.cwd(), 'src/board/board.css'), 'utf8');
+    const allCss = css + boardCss + themeCssBlocks().join('\n');
+    const referenced = new Set(
+      [...allCss.matchAll(/url\('(\/tiles\/[^']+)'\)/g)].map((m) => m[1]!),
+    );
+    const union = allThemeSpriteUrls();
+    for (const url of referenced) {
+      expect(union, `missing union preload for ${url}`).toContain(url);
     }
   });
 

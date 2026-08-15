@@ -69,7 +69,7 @@ import {
   type StoredAttempt,
 } from './storage';
 import { copyText, formatClock, formatTime, shareCardText } from './share';
-import { preloadTileArt } from '../styles/tiles';
+import { preloadAllThemeArt } from '../styles/themes';
 import './attempt.css';
 
 type Phase =
@@ -424,7 +424,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
       // Warm the sprite cache while the player reads, so pressing Start
       // reveals the lawn instantly instead of charging the clock for art
       // fetches (the board is hidden pre-Start, so nothing loaded it yet).
-      preloadTileArt();
+      preloadAllThemeArt();
     });
     return (
       <section data-testid="attempt-ready" class="attempt__ready">

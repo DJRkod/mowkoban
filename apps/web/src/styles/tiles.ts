@@ -45,11 +45,13 @@ let preloaded = false;
 /** Warm the sprite cache BEFORE the board first renders. CSS background
  * images only fetch when an element first uses them, which is after Start
  * has already stamped the clock — without this, the timer runs while the
- * browser fetches art and the lawn "loads late". Fire-and-forget. */
-export function preloadTileArt(): void {
+ * browser fetches art and the lawn "loads late". Fire-and-forget.
+ * Registry-agnostic: callers pass the URL set to warm (the theme registry's
+ * union via preloadAllThemeArt); the default stays PH's list. */
+export function preloadTileArt(urls: readonly string[] = TILE_SPRITE_URLS): void {
   if (preloaded || typeof Image === 'undefined') return;
   preloaded = true;
-  for (const url of TILE_SPRITE_URLS) {
+  for (const url of new Set(urls)) {
     const img = new Image();
     img.src = url;
   }
