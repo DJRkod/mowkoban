@@ -14,6 +14,9 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: 'e2e',
+  // theme.spec.ts needs the dev server (dev-only inverted theme + forced
+  // switcher) and runs under playwright.dev.config.ts instead.
+  testIgnore: '**/theme.spec.ts',
   globalSetup: './e2e/global-setup.ts',
   fullyParallel: true,
   reporter: [['list']],

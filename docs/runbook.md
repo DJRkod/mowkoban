@@ -109,6 +109,42 @@ documented in the header of `apps/web/src/styles/tiles.css`:
 **PENDING-DEPLOY:** exercise the procedure once with one sample asset (per the
 Definition of Done) and record it here.
 
+### 3.1 Adding a real theme
+
+Themes re-skin the whole game (all 16 board sprite slots + UI tint tokens);
+the registry in `apps/web/src/styles/themes.ts` is the single source of truth.
+No theme art is ever AI-generated — a new production theme enters only when
+real art exists (R3). To add one:
+
+1. **Sprites.** Drop the theme's 16 PNGs under `apps/web/public/tiles/`
+   using a per-theme prefix or subfolder (e.g. `/tiles/<theme>/mowed1.png`).
+   Every slot in `SPRITE_SLOTS` must be filled — mowed 1–4, grass, tall
+   grass, rock 1–2, Mowrio up/down/left/right, fence left/right/top/bottom.
+   Partial themes are not registrable (`registerTheme` throws).
+2. **Register.** Add a `Theme` entry: `id`, display `name`, `thumbnail` (one
+   of the theme's Mowrio sprites — left, right, or down facing; down by
+   default), the full `sprites` record, and (optionally) a scoped `css`
+   block. Sprite overrides and tint-token overrides live under
+   `[data-theme='<id>']`, with a light block plus a
+   `@media (prefers-color-scheme: dark)` block so OS light/dark keeps
+   working under the theme (both variants are required).
+3. **Preload comes free.** `preloadAllThemeArt()` warms the union of every
+   registered theme's sprite URLs, so switching — including mid-attempt —
+   never waits on the network. Nothing to wire up.
+4. **Manifest test.** Every sprite URL referenced in CSS (static files or the
+   theme's contributed `css`) must appear in the registry's sprite-URL union;
+   `apps/web/test/tiles.test.tsx` enforces this and fails the build if a URL
+   is missing.
+5. **Service worker.** Add the new theme's sprite URLs to `SHELL_URLS` in
+   `apps/web/src/sw.ts` and bump `CACHE_VERSION`, so offline players get the
+   theme precached.
+6. **Budget.** Rebuild and re-run
+   `pnpm --filter @mowkoban/web run bundle-guard`.
+7. **At release of the first real second theme:** REMOVE the inverted test
+   theme — delete `apps/web/src/styles/theme-inverted.dev.ts`, its dev-gated
+   import in `apps/web/src/main.tsx`, and its tests, per the file's
+   REMOVE-BEFORE-RELEASE signpost (R11).
+
 ---
 
 ## 4. Bank-depth response
