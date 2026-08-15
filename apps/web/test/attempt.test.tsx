@@ -288,6 +288,26 @@ describe('already-played landing (F6)', () => {
     expect(clipboardWrites[0]).toBe(`Mowkoban ${DATE}\n+1 (2:10)\nhttps://mowkoban.com/?s=share`);
     // Entry into replay exists.
     expect(r.getByRole('button', { name: /replay/i })).toBeTruthy();
+    // The recap lawn shows the day COMPLETED: only mowed and rock tiles.
+    for (const tile of Array.from(r.container.querySelectorAll('.tile'))) {
+      expect(tile.className).toMatch(/tile--(mowed|rock)/);
+    }
+    // No stored FinalPose in this scenario → mower falls back to the start.
+    expect(r.container.querySelector('[data-row="0"][data-col="0"]')?.getAttribute('aria-label')).toContain('player');
+  });
+
+  it('the recap mower holds the finishing position and facing from the stored FinalPose', async () => {
+    resultResponse = { date: DATE, moves: 2, optimalMoves: 2, wasted: 0, timeMs: 65000, late: false };
+    localStorage.setItem(
+      `mowkoban:final:${DATE}`,
+      JSON.stringify({ row: 0, col: 2, facing: 'R' }),
+    );
+    const r = renderFlow();
+    await r.findByTestId('attempt-recap');
+
+    // Mower on the cell where the completing move ended, facing that move.
+    expect(r.container.querySelector('[data-row="0"][data-col="2"]')?.getAttribute('aria-label')).toContain('player');
+    expect(r.container.querySelector('.board__player--r')).toBeTruthy();
   });
 });
 
@@ -363,6 +383,13 @@ describe('submission retry (R30)', () => {
     // Terminal: the localStorage attempt is cleared and submit is not retried.
     expect(localStorage.getItem(ATTEMPT_KEY)).toBeNull();
     expect(submitCalls()).toHaveLength(1);
+
+    // Completing the replay still shows the info card — but with NO par:
+    // the day has no recorded result, so the optimal count stays hidden.
+    solve();
+    const card = await r.findByTestId('replay-complete');
+    expect(card.textContent).toMatch(/lawn complete/i);
+    expect(card.textContent).not.toMatch(/\bpar\b|optimal/i);
   });
 });
 
@@ -376,6 +403,75 @@ describe('replay (R8 / AE7)', () => {
 
     // The board did NOT disappear on finish: grid still rendered under the card.
     expect(r.getByRole('grid')).toBeTruthy();
+    // The finishing pose was persisted for later completed-board views.
+    expect(JSON.parse(localStorage.getItem(`mowkoban:final:${DATE}`)!)).toEqual({
+      row: 0,
+      col: 2,
+      facing: 'R',
+    });
+  });
+
+  it('View board (or a backdrop click) hides the overlay; Show result restores it', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    await r.findByTestId('attempt-result');
+
+    // The button.
+    fireEvent.click(r.getByRole('button', { name: /view board/i }));
+    expect(r.queryByTestId('attempt-result')).toBeNull();
+    expect(r.getByRole('grid')).toBeTruthy();
+    fireEvent.click(r.getByRole('button', { name: /show result/i }));
+    expect(r.getByTestId('attempt-result')).toBeTruthy();
+
+    // The backdrop: clicking outside the card dismisses too...
+    fireEvent.click(r.container.querySelector('.attempt__overlay')!);
+    expect(r.queryByTestId('attempt-result')).toBeNull();
+    fireEvent.click(r.getByRole('button', { name: /show result/i }));
+    // ...but a click INSIDE the card does not.
+    fireEvent.click(r.getByTestId('attempt-result'));
+    expect(r.getByTestId('attempt-result')).toBeTruthy();
+  });
+
+  it('completing the lawn in replay shows an unscored completion card with par info', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    await r.findByTestId('attempt-result');
+    fireEvent.click(r.getByRole('button', { name: /replay/i }));
+
+    // Drop the official run's pose so the replay's own completion must
+    // provide it (mirrors days recorded before FinalPose existed).
+    localStorage.removeItem(`mowkoban:final:${DATE}`);
+
+    solve(); // the optimal 2-move route
+    const card = await r.findByTestId('replay-complete');
+    expect(card.textContent).toMatch(/2 moves — lawn complete/i);
+    expect(card.textContent).toMatch(/optimal route/i); // par known post-result
+    expect(card.textContent).toMatch(/not scored/i);
+    // The replay completion recorded the pose...
+    expect(JSON.parse(localStorage.getItem(`mowkoban:final:${DATE}`)!)).toEqual({
+      row: 0,
+      col: 2,
+      facing: 'R',
+    });
+    // ...so Back to result keeps the mower on the finishing cell.
+    fireEvent.click(r.getByRole('button', { name: /back to result/i }));
+    await r.findByTestId('attempt-result');
+    expect(
+      r.container.querySelector('[data-row="0"][data-col="2"]')?.getAttribute('aria-label'),
+    ).toContain('player');
+    fireEvent.click(r.getByRole('button', { name: /replay/i }));
+    solve(); // fresh replay instance: complete it again to bring the card back
+
+    // View board dismisses the card; Z-undo reopens play and hides it for good.
+    fireEvent.click(r.getByRole('button', { name: /view board/i }));
+    expect(r.queryByTestId('replay-complete')).toBeNull();
+    fireEvent.keyDown(window, { key: 'z' });
+    expect(r.container.textContent).toMatch(/1 move(?!s)/);
+    expect(r.queryByTestId('replay-complete')).toBeNull();
   });
 
   it('after the result, replay is visibly unscored, has undo, and never calls submit again', async () => {

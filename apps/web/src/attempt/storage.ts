@@ -14,6 +14,45 @@ export interface StoredAttempt {
 const HOWTO_KEY = 'mowkoban:howto-seen';
 export const ANON_KEY = 'mowkoban:anon-id';
 
+/** Where (and which way) the mower ended the day's official run — kept after
+ * the attempt itself is cleared so completed-board views can show the mower
+ * in its finishing position instead of resetting it to the start. */
+export interface FinalPose {
+  row: number;
+  col: number;
+  facing: Direction;
+}
+
+function finalPoseKey(date: string): string {
+  return `mowkoban:final:${date}`;
+}
+
+export function saveFinalPose(date: string, pose: FinalPose): void {
+  try {
+    localStorage.setItem(finalPoseKey(date), JSON.stringify(pose));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function loadFinalPose(date: string): FinalPose | null {
+  try {
+    const raw = localStorage.getItem(finalPoseKey(date));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as FinalPose;
+    if (
+      typeof parsed.row !== 'number' ||
+      typeof parsed.col !== 'number' ||
+      !['U', 'D', 'L', 'R'].includes(parsed.facing)
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export function attemptKey(date: string): string {
   return `mowkoban:attempt:${date}`;
 }

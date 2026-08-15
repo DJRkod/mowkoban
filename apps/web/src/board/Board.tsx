@@ -45,6 +45,9 @@ export interface BoardProps {
   announcement?: string | undefined;
   /** When true, all inputs are ignored (e.g. before start / after finish). */
   disabled?: boolean | undefined;
+  /** Initial mower facing (default 'D'); completed-board views pass the
+   * direction of the run's final move. */
+  initialFacing?: Direction | undefined;
 }
 
 /** game-core TileState -> CSS tile state (src/styles/tiles.ts). */
@@ -80,7 +83,7 @@ export const Board: Component<BoardProps> = (props) => {
 
   // Mowrio faces the direction of the last attempted move (even a blocked
   // one — the mower turns toward a fence it bumps). Down = toward the viewer.
-  const [facing, setFacing] = createSignal<Direction>('D');
+  const [facing, setFacing] = createSignal<Direction>(props.initialFacing ?? 'D');
 
   const dispatch = (direction: Direction) => {
     if (props.disabled) return;

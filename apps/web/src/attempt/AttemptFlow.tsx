@@ -55,10 +55,13 @@ import {
   generateAttemptId,
   isFirstVisit,
   loadAttempt,
+  loadFinalPose,
   markHowToSeen,
   saveAttempt,
+  saveFinalPose,
   storeAnonId,
   storedAnonId,
+  type FinalPose,
   type StoredAttempt,
 } from './storage';
 import { copyText, formatClock, formatTime, shareCardText } from './share';
@@ -115,15 +118,43 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
   const [announcement, setAnnouncement] = createSignal('');
   const [displayResult, setDisplayResult] = createSignal<DisplayResult | null>(null);
   const [replaying, setReplaying] = createSignal(false);
+  // Finish view: overlay temporarily dismissed to admire the mowed lawn.
+  const [viewingBoard, setViewingBoard] = createSignal(false);
   const [copied, setCopied] = createSignal(false);
 
   /** The lawn shown under the score overlay: the finished board when we have
-   * it (right after a run), else the day's starting lawn (recap after a
-   * reload — the final state isn't persisted once the result is recorded). */
-  const finishedBoard = () => {
+   * it (right after a run), else a synthesized COMPLETED lawn (recap after a
+   * reload — the move list isn't persisted once the result is recorded, so
+   * every mowable tile is shown mowed). The mower holds the stored FinalPose:
+   * the position/facing of the most recent completing move on this device —
+   * written by the official finish AND by replay completions, so "Back to
+   * result" after a replay keeps the mower where that replay ended. Without
+   * a pose (played on another device) it falls back to the start. */
+  const storedPose = (): FinalPose | null => {
     const lvl = level();
-    return board() ?? (lvl ? createBoardState(lvl) : null);
+    const pose = loadFinalPose(props.date);
+    if (!lvl || !pose) return null;
+    const inBounds =
+      pose.row >= 0 && pose.row < lvl.size.rows && pose.col >= 0 && pose.col < lvl.size.cols;
+    return inBounds ? pose : null;
   };
+
+  const finishedBoard = (): BoardState | null => {
+    const lvl = level();
+    if (!lvl) return null;
+    const pose = storedPose();
+    const live = board();
+    const base = live ?? {
+      ...createBoardState(lvl),
+      grid: createBoardState(lvl).grid.map((row) =>
+        row.map((tile) => (tile === 'Rock' ? tile : 'Mowed')),
+      ),
+    };
+    return pose ? { ...base, player: { row: pose.row, col: pose.col } } : base;
+  };
+
+  /** The facing to show on a completed board: the final move's direction. */
+  const finishedFacing = (): Direction => storedPose()?.facing ?? 'D';
 
   // Non-reactive attempt bookkeeping.
   let moves: Direction[] = [];
@@ -282,6 +313,13 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     finalElapsedMs = Date.now() - startedAtEpochMs;
     clearInterval(clockInterval);
     setElapsedMs(finalElapsedMs);
+    // Remember where (and which way) the mower ended, so completed-board
+    // views keep it on the finishing cell after the attempt is cleared.
+    const finalState = board();
+    const lastMove = moves[moves.length - 1];
+    if (finalState && lastMove) {
+      saveFinalPose(props.date, { ...finalState.player, facing: lastMove });
+    }
     flushMoves(true);
     setPhase('submitting');
     // Mint the anonymous id client-side BEFORE the first submit so a
@@ -388,7 +426,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     );
   };
 
-  const ResultSummary: Component<{ testid: string }> = (p) => {
+  const ResultSummary: Component<{ testid: string; onViewBoard?: () => void }> = (p) => {
     const r = () => displayResult()!;
     return (
       <section data-testid={p.testid} class="attempt__result">
@@ -411,6 +449,11 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
           <Show when={level()}>
             <button type="button" onClick={() => setReplaying(true)}>
               Replay
+            </button>
+          </Show>
+          <Show when={p.onViewBoard}>
+            <button type="button" onClick={() => p.onViewBoard?.()}>
+              View board
             </button>
           </Show>
         </div>
@@ -487,17 +530,53 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
                       {displayResult()?.moves} {displayResult()?.moves === 1 ? 'move' : 'moves'}
                     </span>
                   </div>
-                  <div class="attempt__finish">
-                    <Board level={level()!} state={finishedBoard()!} onMove={() => {}} disabled />
-                    <div class="attempt__overlay">
-                      <ResultSummary testid={phase() === 'recap' ? 'attempt-recap' : 'attempt-result'} />
-                    </div>
+                  <div
+                    class="attempt__finish"
+                    classList={{ 'attempt__finish--viewing': viewingBoard() }}
+                  >
+                    <Board
+                      level={level()!}
+                      state={finishedBoard()!}
+                      initialFacing={finishedFacing()}
+                      onMove={() => {}}
+                      disabled
+                    />
+                    <Show
+                      when={!viewingBoard()}
+                      fallback={
+                        <div class="actions">
+                          <button type="button" onClick={() => setViewingBoard(false)}>
+                            Show result
+                          </button>
+                        </div>
+                      }
+                    >
+                      {/* Clicking the backdrop (anywhere outside the card) is
+                          the same as "View board". */}
+                      <div
+                        class="attempt__overlay"
+                        onClick={(e) => {
+                          if (e.target === e.currentTarget) setViewingBoard(true);
+                        }}
+                      >
+                        <ResultSummary
+                          testid={phase() === 'recap' ? 'attempt-recap' : 'attempt-result'}
+                          onViewBoard={() => setViewingBoard(true)}
+                        />
+                      </div>
+                    </Show>
                   </div>
                 </section>
               </Show>
             }
           >
-            <Replay date={props.date} level={level()!} onBack={() => setReplaying(false)} />
+            <Replay
+              date={props.date}
+              level={level()!}
+              optimalMoves={displayResult()?.optimalMoves}
+              onBack={() => setReplaying(false)}
+              onComplete={(pose) => saveFinalPose(props.date, pose)}
+            />
           </Show>
         </Match>
         <Match when={phase() === 'rejected'}>
@@ -509,7 +588,11 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
           </section>
           {/* The player has already seen the board — no spoiler risk. */}
           <Show when={level()}>
-            <Replay date={props.date} level={level()!} />
+            <Replay
+              date={props.date}
+              level={level()!}
+              onComplete={(pose) => saveFinalPose(props.date, pose)}
+            />
           </Show>
         </Match>
       </Switch>
@@ -520,13 +603,27 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
 /** R8: replay the same board, visibly unscored — and WITH undo (button or Z),
  * so perfectionists can hunt the optimal route. No persistence, no submission.
  * The "not scored" notice lives in the top bar's mode slot, and the header
- * matches the active view (date + HUD) so the board doesn't reflow. */
-const Replay: Component<{ date: string; level: Level; onBack?: () => void }> = (props) => {
+ * matches the active view (date + HUD) so the board doesn't reflow.
+ * `optimalMoves` is provided only when a recorded result already revealed par
+ * (the rejected path keeps par hidden — no official result exists). */
+const Replay: Component<{
+  date: string;
+  level: Level;
+  optimalMoves?: number | undefined;
+  onBack?: () => void;
+  /** Fired on every lawn completion with the completing move's pose, so the
+   * flow can remember where the mower last finished (FinalPose). */
+  onComplete?: (pose: FinalPose) => void;
+}> = (props) => {
   // Full state history: index 0 is the fresh lawn, the last entry is current.
   const [history, setHistory] = createSignal<BoardState[]>([createBoardState(props.level)]);
   const [announcement, setAnnouncement] = createSignal('');
+  // Completion card dismissed to look at the lawn; any move brings it back.
+  const [peeking, setPeeking] = createSignal(false);
   const state = () => history()[history().length - 1]!;
   const count = () => history().length - 1;
+  const complete = () => isComplete(state().grid);
+  const cardShown = () => complete() && !peeking();
 
   const setModeSlot = (text: string) => {
     const slot = document.querySelector('[data-slot="mode"]');
@@ -536,19 +633,28 @@ const Replay: Component<{ date: string; level: Level; onBack?: () => void }> = (
   const onMove = (direction: Direction) => {
     const result = applyMove(props.level, state(), direction);
     if (!result.legal) return;
+    // A FRESH completion re-opens the card; wasted moves made while peeking
+    // at an already-complete lawn don't yank it back.
+    const fresh = !complete();
+    if (fresh) setPeeking(false);
     setHistory((h) => [...h, result.state]);
-    setAnnouncement(
-      isComplete(result.state.grid) ? 'lawn complete' : `moved ${DIRECTION_WORD[direction]}`,
-    );
+    if (isComplete(result.state.grid)) {
+      setAnnouncement('lawn complete');
+      if (fresh) props.onComplete?.({ ...result.state.player, facing: direction });
+    } else {
+      setAnnouncement(`moved ${DIRECTION_WORD[direction]}`);
+    }
   };
 
   const undo = () => {
     if (count() === 0) return;
+    setPeeking(false);
     setHistory((h) => h.slice(0, -1));
     setAnnouncement('move undone');
   };
 
   const restart = () => {
+    setPeeking(false);
     setHistory([createBoardState(props.level)]);
     setAnnouncement('board reset');
   };
@@ -579,17 +685,47 @@ const Replay: Component<{ date: string; level: Level; onBack?: () => void }> = (
         <span>
           {count()} {count() === 1 ? 'move' : 'moves'}
         </span>
-        <Show when={isComplete(state().grid)}>
+        <Show when={complete()}>
           <span>lawn complete (not scored)</span>
         </Show>
       </div>
-      <Board
-        level={props.level}
-        state={state()}
-        onMove={onMove}
-        onRejected={(reason) => setAnnouncement(REJECT_WORD[reason])}
-        announcement={announcement()}
-      />
+      <div class="attempt__finish" classList={{ 'attempt__finish--viewing': !cardShown() }}>
+        <Board
+          level={props.level}
+          state={state()}
+          onMove={onMove}
+          onRejected={(reason) => setAnnouncement(REJECT_WORD[reason])}
+          announcement={announcement()}
+          disabled={cardShown()}
+        />
+        <Show when={cardShown()}>
+          <div
+            class="attempt__overlay"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setPeeking(true);
+            }}
+          >
+            <section data-testid="replay-complete" class="attempt__result">
+              <p class="attempt__score">
+                <strong>{count()}</strong> {count() === 1 ? 'move' : 'moves'} — lawn complete
+              </p>
+              <Show when={typeof props.optimalMoves === 'number'}>
+                <p>
+                  {count() === props.optimalMoves
+                    ? 'Optimal route — perfect mow! 🏆'
+                    : `+${count() - props.optimalMoves!} over par ${props.optimalMoves}`}
+                </p>
+              </Show>
+              <p class="attempt__unscored">Not scored — undo or restart to keep tinkering.</p>
+              <div class="actions">
+                <button type="button" onClick={() => setPeeking(true)}>
+                  View board
+                </button>
+              </div>
+            </section>
+          </div>
+        </Show>
+      </div>
       <div class="actions">
         <button type="button" onClick={undo} disabled={count() === 0}>
           Undo (Z)
