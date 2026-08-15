@@ -176,6 +176,7 @@ input {
   top: 0;
   z-index: 10;
   display: flex;
+  flex-wrap: wrap; /* theme buttons may push the nav to a second row */
   align-items: center;
   gap: var(--space);
   min-height: var(--topbar-height);
@@ -213,6 +214,38 @@ input {
 
 .topbar__mode:empty {
   display: none;
+}
+
+/* Theme switcher (U3/KTD6): one pixel-art thumbnail button per theme. */
+.topbar__themes {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+/* Compact icon buttons: override the global pill padding but keep a 44px
+ * minimum hit area; chrome (border/hover/focus) matches the shared button. */
+.topbar__themes button {
+  padding: 0.4rem;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+}
+
+.topbar__themes img {
+  width: 2rem;
+  height: 2rem;
+  image-rendering: pixelated;
+  display: block;
+}
+
+/* Active theme (R6): accent border + tint, mirroring the nav's accent wash. */
+.topbar__themes button[aria-pressed='true'] {
+  border-color: var(--color-accent-strong);
+  background: color-mix(in srgb, var(--color-accent) 18%, var(--color-surface));
 }
 
 .topbar__nav {

@@ -19,6 +19,7 @@ import { ArchiveView } from './archive/ArchiveView';
 import { FriendsView } from './friends/FriendsView';
 import { TodayView } from './attempt/TodayView';
 import { StatsView } from './stats/StatsView';
+import { ThemeSwitcher } from './layout/ThemeSwitcher';
 import './layout/shell.css';
 import './styles/tiles.css';
 
@@ -60,6 +61,7 @@ export const App: Component<{ views?: Partial<Record<ViewName, Component>> }> = 
         {/* Mode badge (e.g. "Replay — not scored"); views fill it like the
             date slot. Empty = hidden, so it costs no space normally. */}
         <span class="topbar__mode" data-slot="mode" />
+        <ThemeSwitcher />
         <nav class="topbar__nav" aria-label="Main">
           <For each={NAV_ITEMS}>{(item) => <a href={viewHref(item.name)}>{item.label}</a>}</For>
         </nav>
