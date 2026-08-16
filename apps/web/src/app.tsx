@@ -9,10 +9,10 @@
  *   - The top bar date slot is `[data-slot="date"]`; U9 fills it with the
  *     puzzle date.
  */
-import { Component, Show, For } from 'solid-js';
+import { Component, Show, For, createSignal, onMount, onCleanup } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import { adsEnabled } from './config';
-import { isBetaNow } from './attempt/date';
+import { dateForToday, isBetaNow } from './attempt/date';
 import { useCurrentView, viewHref, ViewName } from './router';
 import { AccountView } from './account/AccountView';
 import { AboutView } from './about/AboutView';
@@ -52,13 +52,29 @@ export const BetaBadge: Component<{
   /** Overrides the client date; defaults to `dateForToday()`. Tests pass this
    * explicitly so both sides of the boundary are deterministic. */
   today?: string | undefined;
-}> = (props) => (
-  <Show when={isBetaNow(props.today)}>
-    <a class="topbar__beta" href="#/about">
-      Open Beta
-    </a>
-  </Show>
-);
+}> = (props) => {
+  // Live client date so a tab left open across the beta's final midnight drops
+  // the badge without a reload (R9/AE4) — same recheck seam as TodayView.
+  const [date, setDate] = createSignal(dateForToday());
+  const recheck = () => setDate(dateForToday());
+
+  onMount(() => {
+    document.addEventListener('visibilitychange', recheck);
+    window.addEventListener('focus', recheck);
+  });
+  onCleanup(() => {
+    document.removeEventListener('visibilitychange', recheck);
+    window.removeEventListener('focus', recheck);
+  });
+
+  return (
+    <Show when={isBetaNow(props.today ?? date())}>
+      <a class="topbar__beta" href="#/about">
+        Open Beta
+      </a>
+    </Show>
+  );
+};
 
 /** R23: renders nothing at all (zero height) unless ads are enabled. */
 const AdSlot: Component = () => (

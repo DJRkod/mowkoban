@@ -1,5 +1,5 @@
 /* U7 shell tests: written before implementation (red-first). */
-import { describe, expect, it, afterEach } from 'vitest';
+import { describe, expect, it, afterEach, vi } from 'vitest';
 import { render, cleanup } from '@solidjs/testing-library';
 import { App, BetaBadge } from '../src/app';
 import { adsEnabled } from '../src/config';
@@ -40,6 +40,55 @@ describe('Open Beta topbar badge (client-date derived)', () => {
     expect(container.querySelector('.topbar__beta')).toBeNull();
     const later = render(() => <BetaBadge today="2026-09-01" />);
     expect(later.container.querySelector('.topbar__beta')).toBeNull();
+  });
+
+  describe('rollover in a long-lived tab (R9/AE4)', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('disappears when the tab wakes after midnight into the first official date', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-08-16T23:59:00')); // local time, last beta minute
+      const { container } = render(() => <BetaBadge />);
+      expect(container.querySelector('.topbar__beta')).toBeTruthy();
+
+      vi.setSystemTime(new Date('2026-08-17T00:01:00'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(container.querySelector('.topbar__beta')).toBeNull();
+    });
+
+    it('disappears on window focus after the rollover too', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-08-16T23:59:00'));
+      const { container } = render(() => <BetaBadge />);
+      expect(container.querySelector('.topbar__beta')).toBeTruthy();
+
+      vi.setSystemTime(new Date('2026-08-17T00:01:00'));
+      window.dispatchEvent(new Event('focus'));
+      expect(container.querySelector('.topbar__beta')).toBeNull();
+    });
+
+    it('stays visible on refresh events while still inside the beta', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-08-15T12:00:00'));
+      const { container } = render(() => <BetaBadge />);
+      expect(container.querySelector('.topbar__beta')).toBeTruthy();
+
+      vi.setSystemTime(new Date('2026-08-16T08:00:00')); // still beta next morning
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+      expect(container.querySelector('.topbar__beta')).toBeTruthy();
+    });
+
+    it('lets an explicit today prop win over the live client date', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-08-20T12:00:00')); // post-beta clock
+      const { container } = render(() => <BetaBadge today="2026-08-16" />);
+      expect(container.querySelector('.topbar__beta')).toBeTruthy();
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(container.querySelector('.topbar__beta')).toBeTruthy();
+    });
   });
 
   it('lives beside the mode slot in the shell, never inside it (AE5)', () => {
