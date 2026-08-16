@@ -8,7 +8,15 @@
  * validated by the consuming view. */
 import { createSignal, onCleanup } from 'solid-js';
 
-export const VIEW_NAMES = ['today', 'stats', 'archive', 'friends', 'account', 'privacy'] as const;
+export const VIEW_NAMES = [
+  'today',
+  'stats',
+  'archive',
+  'friends',
+  'account',
+  'about',
+  'privacy',
+] as const;
 export type ViewName = (typeof VIEW_NAMES)[number];
 
 export interface Route {

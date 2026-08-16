@@ -162,7 +162,7 @@ function getSolution(h: Harness, date: string, opts: CallOpts = {}) {
 }
 
 /** A 404 must use the shared envelope and never leak the route (scenario 7). */
-function expectHiddenNotFound(res: { status: number; raw: string; body: any }) {
+function expectHiddenNotFound(res: { status: number; raw: string; body: unknown }) {
   expect(res.status).toBe(404);
   expect(res.body).toMatchObject({ code: 'not-found', retryable: false });
   expect(res.body).not.toHaveProperty('directions');

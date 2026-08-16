@@ -14,6 +14,7 @@ import { Dynamic } from 'solid-js/web';
 import { adsEnabled } from './config';
 import { useCurrentView, viewHref, ViewName } from './router';
 import { AccountView } from './account/AccountView';
+import { AboutView } from './about/AboutView';
 import { PrivacyView } from './legal/PrivacyView';
 import { ArchiveView } from './archive/ArchiveView';
 import { FriendsView } from './friends/FriendsView';
@@ -28,6 +29,7 @@ const NAV_ITEMS: { name: ViewName; label: string }[] = [
   { name: 'archive', label: 'Archive' },
   { name: 'friends', label: 'Friends' },
   { name: 'account', label: 'Account' },
+  { name: 'about', label: 'About' },
 ];
 
 const DEFAULT_VIEWS: Record<ViewName, Component> = {
@@ -36,6 +38,7 @@ const DEFAULT_VIEWS: Record<ViewName, Component> = {
   archive: ArchiveView,
   friends: FriendsView,
   account: AccountView,
+  about: AboutView,
   privacy: PrivacyView,
 };
 

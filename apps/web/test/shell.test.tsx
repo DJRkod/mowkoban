@@ -17,7 +17,7 @@ describe('app shell', () => {
 
   it('renders nav placeholders for Stats, Archive, Friends, Account', () => {
     const { getByRole } = render(() => <App />);
-    for (const name of ['Stats', 'Archive', 'Friends', 'Account']) {
+    for (const name of ['Stats', 'Archive', 'Friends', 'Account', 'About']) {
       expect(getByRole('link', { name })).toBeTruthy();
     }
   });
