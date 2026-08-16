@@ -370,6 +370,15 @@ input {
  * container's scheme to the iframe's keeps it transparent. */
 [data-testid='gis-button'] {
   color-scheme: light;
+  /* Reserve the rendered button's height so the pending-state hide (below)
+   * and the iframe swap-in cause no layout shift. */
+  min-height: 44px;
+}
+
+/* Until the GIS iframe has loaded, its unstyled fallback sibling would flash
+ * as a giant logo; gis.ts holds this class until the iframe's load event. */
+.gis-button--pending > * {
+  visibility: hidden;
 }
 
 .account label {

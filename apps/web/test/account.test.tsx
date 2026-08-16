@@ -100,6 +100,24 @@ describe('AccountView signed out', () => {
     );
   });
 
+  it('hides the GIS fallback markup until the iframe loads (no giant-G flash)', async () => {
+    // Mimic the real renderButton: injects a fallback button + the iframe.
+    renderButton.mockImplementation((parent: HTMLElement) => {
+      const fallback = document.createElement('div');
+      fallback.setAttribute('role', 'button');
+      const iframe = document.createElement('iframe');
+      parent.appendChild(fallback);
+      parent.appendChild(iframe);
+    });
+    const { findByTestId } = render(() => <AccountView />);
+    const container = await findByTestId('gis-button');
+    await vi.waitFor(() => expect(renderButton).toHaveBeenCalled());
+    // Pending until the iframe's load event: fallback must not be visible.
+    expect(container.classList.contains('gis-button--pending')).toBe(true);
+    container.querySelector('iframe')!.dispatchEvent(new Event('load'));
+    expect(container.classList.contains('gis-button--pending')).toBe(false);
+  });
+
   it('renders the full "Sign in with Google" text button, never the bare icon', async () => {
     const { findByTestId } = render(() => <AccountView />);
     await findByTestId('gis-button');

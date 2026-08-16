@@ -71,4 +71,16 @@ export async function renderSignInButton(
     logo_alignment: 'left',
     width: 320,
   });
+  // GIS injects an unstyled fallback button next to the iframe and removes it
+  // only once the iframe loads; until then the fallback's size-less logo
+  // flashes at container width (its inline styles are CSP-blocked). Hide
+  // everything until the iframe is ready, but reveal on a timeout so the
+  // fallback stays usable if the iframe never loads.
+  const iframe = container.querySelector('iframe');
+  if (iframe) {
+    container.classList.add('gis-button--pending');
+    const reveal = () => container.classList.remove('gis-button--pending');
+    iframe.addEventListener('load', reveal, { once: true });
+    setTimeout(reveal, 2500);
+  }
 }
