@@ -83,6 +83,7 @@ Apply this whenever writing or reviewing anything whose job is to fail when an i
 - completeness/manifest tests that scrape a registry, a glob, or a generated list and assert coverage
 - CI gates and coverage gates (does the gate actually run on the changed code path, or can changed code silently sit outside its scope?)
 - test harnesses and mocks that could mask a production code path failing (does the mock's behavior track a real invariant, or could it return success unconditionally?)
+- deployed operational monitors — alarms, health checks, watchdogs — that can exist without ever being able to fire: an alarm with no wired action chain, or one watching a metric nothing emits, is the runtime form of a vacuous guard (see `docs/solutions/integration-issues/cloudwatch-alarms-no-actions-and-unemitted-metric.md` for the CloudWatch instance and its three-leg existence proof)
 
 ## Examples
 
@@ -101,3 +102,4 @@ Apply this whenever writing or reviewing anything whose job is to fail when an i
 - `docs/solutions/ui-bugs/attempt-timer-starts-before-css-tile-art-loads.md` — the invariant both guards protect; its Prevention section describes the original (pre-PR #6) shape of Guard 2.
 - `docs/solutions/developer-experience/playwright-e2e-prod-build-cannot-exercise-dev-only-features.md` — same PR, orthogonal lesson about which harness can run Guard 1 at all.
 - PR #6, `github.com/DJRkod/mowkoban` — both guard fixes and the mutation verification.
+- `docs/solutions/integration-issues/cloudwatch-alarms-no-actions-and-unemitted-metric.md` — same principle applied to operational monitoring: CloudWatch alarms deployed with no actions and an unemitted metric, fixed via a wired action chain, a real emitter, and deliberate missing-data semantics (each with its own existence proof).

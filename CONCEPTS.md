@@ -27,6 +27,18 @@ The finished-day view for a date that already has a recorded result: the complet
 ### Theme
 A complete, named visual identity for the game: all 16 board sprite slots (tiles, fences, Mowrio) plus UI tint tokens in both light and dark variants. A theme is all-or-nothing — partial sprite sets are not registrable. Theme art is never AI-generated. "PH" (placeholder) is the original theme; the color-inverted PH used to test switching in dev is a test theme, excluded from production builds.
 
+## Puzzle Supply
+
+### Bank
+The durable store of generated, solver-validated levels and their calendar assignments. Levels enter the Bank in batches from the generator and never leave; assignment marks them scheduled rather than removing them. The Bank is the source of truth for both what can be served (Pools) and what will be served (the assigned calendar).
+
+### Pool
+A weekday's reservoir of banked levels not yet assigned to a date. Each weekday serves exactly one square board size (Monday smallest, growing one size per day through Sunday), so a Pool is a per-size inventory: a drained Pool means no fresh levels of that size remain. Levels leave a Pool only by being assigned to a calendar date of the matching weekday.
+*Avoid:* reservoir, bucket (as user-facing terms)
+
+### Horizon
+The rolling window of upcoming dates whose puzzle files are published to the CDN ahead of time. The nightly publish job tops the Horizon up and verifies it; a gap in the Horizon is a failure, not a backlog. Publishing ahead is safe because the edge date-gate keeps a date's file unfetchable until just before the earliest timezone can need it.
+
 ## Launch
 
 ### Official result
