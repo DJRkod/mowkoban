@@ -310,3 +310,62 @@ describe('depth metrics (daily Lambda)', () => {
     expect(depth.poolCounts).toHaveLength(7);
   });
 });
+
+describe('human-readable reservoir notices', () => {
+  it('says nothing when every pool and the calendar are healthy', async () => {
+    const { composeReservoirNotice } = await import('../src/metrics.js');
+    expect(
+      composeReservoirNotice({ futureDays: 1095, poolCounts: [15, 15, 16, 15, 15, 14, 14], ok: true }),
+    ).toBeUndefined();
+  });
+
+  it('names each low size in plain English with exact counts and the refill command', async () => {
+    const { composeReservoirNotice } = await import('../src/metrics.js');
+    const notice = composeReservoirNotice({
+      futureDays: 1095,
+      poolCounts: [8, 15, 16, 15, 15, 14, 1],
+      ok: true,
+    })!;
+    expect(notice).toContain('Only 8 new 6x6 (Monday) puzzles remain');
+    expect(notice).toContain('Only 1 new 12x12 (Sunday) puzzle remains');
+    expect(notice).not.toContain('7x7');
+    expect(notice).toContain('pnpm --filter @mowkoban/pipeline run generate');
+    expect(notice).toContain('[8, 15, 16, 15, 15, 14, 1]');
+  });
+
+  it('warns on a short assigned calendar too', async () => {
+    const { composeReservoirNotice } = await import('../src/metrics.js');
+    const notice = composeReservoirNotice({
+      futureDays: 90,
+      poolCounts: [15, 15, 16, 15, 15, 14, 14],
+      ok: false,
+    })!;
+    expect(notice).toContain('Only 90 future days of the puzzle calendar remain assigned');
+  });
+
+  it('notifyIfLow publishes to the topic only when something is low', async () => {
+    const { notifyIfLow } = await import('../src/handler.js');
+    const published: Array<Record<string, unknown>> = [];
+    const sns = {
+      send: (command: { input: Record<string, unknown> }) => {
+        published.push(command.input);
+        return Promise.resolve({});
+      },
+    };
+    const logs: string[] = [];
+    const log = (line: string) => logs.push(line);
+
+    await notifyIfLow(sns as never, 'arn:topic', { futureDays: 1095, poolCounts: [15, 15, 16, 15, 15, 14, 14], ok: true }, log);
+    expect(published).toHaveLength(0);
+
+    await notifyIfLow(sns as never, 'arn:topic', { futureDays: 1095, poolCounts: [9, 15, 16, 15, 15, 14, 14], ok: true }, log);
+    expect(published).toHaveLength(1);
+    expect(published[0]!['TopicArn']).toBe('arn:topic');
+    expect(published[0]!['Subject']).toBe('Mowkoban: level reservoir low');
+    expect(published[0]!['Message']).toContain('Only 9 new 6x6 (Monday) puzzles remain');
+
+    await notifyIfLow(sns as never, undefined, { futureDays: 1095, poolCounts: [9, 15, 16, 15, 15, 14, 14], ok: true }, log);
+    expect(published).toHaveLength(1);
+    expect(logs.some((l) => l.includes('ALARM_TOPIC_ARN unset'))).toBe(true);
+  });
+});
