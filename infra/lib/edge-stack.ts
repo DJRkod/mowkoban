@@ -1,4 +1,4 @@
-import { Duration, Fn, Stack, type StackProps } from "aws-cdk-lib";
+import { CfnOutput, Duration, Fn, Stack, type StackProps } from "aws-cdk-lib";
 import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
@@ -180,6 +180,33 @@ export class EdgeStack extends Stack {
       );
       new route53.ARecord(this, "AliasA", { zone, target });
       new route53.AaaaRecord(this, "AliasAaaa", { zone, target });
+
+      new CfnOutput(this, "HostedZoneId", {
+        value: zone.hostedZoneId,
+        description: "Route 53 hosted zone for mowkoban.com",
+      });
+      // A zone from fromLookup carries no name-server list (only zones
+      // created in-stack do); emit it when available so the registrar
+      // delegation step can read it straight from the stack outputs.
+      if (zone.hostedZoneNameServers) {
+        new CfnOutput(this, "NameServers", {
+          value: Fn.join(",", zone.hostedZoneNameServers),
+          description: "Delegate the registrar to these name servers",
+        });
+      }
     }
+
+    // Stable identifiers the deploy steps consume (web sync + invalidation,
+    // puzzle publish target, DNS checks).
+    new CfnOutput(this, "SiteBucketName", { value: this.siteBucket.bucketName });
+    new CfnOutput(this, "PuzzlesBucketName", {
+      value: this.puzzlesBucket.bucketName,
+    });
+    new CfnOutput(this, "DistributionId", {
+      value: this.distribution.distributionId,
+    });
+    new CfnOutput(this, "DistributionDomain", {
+      value: this.distribution.distributionDomainName,
+    });
   }
 }
