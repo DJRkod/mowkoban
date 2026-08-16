@@ -13,6 +13,14 @@ import { AttemptFlow } from '../src/attempt/AttemptFlow';
 import { TodayView } from '../src/attempt/TodayView';
 import { dateForToday } from '../src/attempt/date';
 import { ANON_KEY } from '../src/attempt/storage';
+import { preloadAllThemeArt } from '../src/styles/themes';
+
+// Spy-wrap preloadAllThemeArt so calls stay observable even after the tiles
+// module's once-flag has been consumed by an earlier render in this file.
+vi.mock('../src/styles/themes', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/styles/themes')>();
+  return { ...actual, preloadAllThemeArt: vi.fn(actual.preloadAllThemeArt) };
+});
 
 const DATE = '2026-08-14';
 const ATTEMPT_KEY = `mowkoban:attempt:${DATE}`;
@@ -267,6 +275,28 @@ describe('resume (R26 / AE8)', () => {
     expect(body.directions).toEqual(['R', 'R']);
     expect(body.attemptId).toBe('ab'.repeat(16));
     expect(body.clientElapsedMs).toBeGreaterThanOrEqual(10 * 60 * 1000);
+  });
+
+  it('warms the theme sprite union on mount even though resume skips the Ready screen (R9)', async () => {
+    localStorage.setItem(
+      ATTEMPT_KEY,
+      JSON.stringify({
+        date: DATE,
+        attemptId: 'ab'.repeat(16),
+        moves: ['R'],
+        startedAtEpochMs: Date.now() - 5000,
+        lastSavedAt: Date.now(),
+      }),
+    );
+    vi.mocked(preloadAllThemeArt).mockClear();
+    const r = renderFlow();
+
+    // Resumed session: straight to the active board, no Ready screen…
+    await r.findByRole('grid');
+    expect(r.queryByRole('button', { name: /start/i })).toBeNull();
+    // …yet the union preload still ran, so a mid-attempt theme switch never
+    // fetches cold sprites while the clock is running.
+    expect(preloadAllThemeArt).toHaveBeenCalled();
   });
 });
 

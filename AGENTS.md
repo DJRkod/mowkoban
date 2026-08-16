@@ -13,7 +13,8 @@ Daily lawn-mowing puzzle at mowkoban.com. pnpm monorepo: `packages/game-core` (r
 - The optimal move count is hidden until a recorded result exists — no pre-result payload or UI may reveal it, and no solution data ever ships in client puzzle payloads.
 - Date-window math intentionally exists in two runtimes, pinned by `packages/game-core/src/window-vectors.json` — do not consolidate.
 - Replay mode renders no annotations of any kind.
-- Board sprites must appear in `TILE_SPRITE_URLS` (`apps/web/src/styles/tiles.ts`) when added to CSS — a test enforces this (see docs/solutions/ui-bugs/).
+- Every sprite referenced in CSS — static files or theme-contributed `css` blocks — must appear in the theme registry's sprite-URL union (`apps/web/src/styles/themes.ts`; PH's list stays `TILE_SPRITE_URLS` in `apps/web/src/styles/tiles.ts`) — a test enforces this (see docs/solutions/ui-bugs/).
+- Themes never ship AI-generated art, and the theme switcher stays hidden in production until a second real theme registers (dev builds force it visible with the inverted test theme).
 
 ## Checks
 

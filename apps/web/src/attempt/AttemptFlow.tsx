@@ -69,7 +69,7 @@ import {
   type StoredAttempt,
 } from './storage';
 import { copyText, formatClock, formatTime, shareCardText } from './share';
-import { preloadTileArt } from '../styles/tiles';
+import { preloadAllThemeArt } from '../styles/themes';
 import './attempt.css';
 
 type Phase =
@@ -232,7 +232,15 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
       setPhase('ready');
     }
   }
-  onMount(() => void load());
+  onMount(() => {
+    // Warm the sprite cache for EVERY theme before the board can render: on a
+    // fresh day the player reads the Ready screen while art fetches, and a
+    // resumed session lands straight on the active board — either way, a
+    // mid-attempt theme switch must never fetch cold sprites while the clock
+    // runs (R9). The module once-flag makes duplicate calls free.
+    preloadAllThemeArt();
+    void load();
+  });
 
   /** The streak spread, exactOptionalPropertyTypes-safe (omitted when absent). */
   function streakOf(value: { streak?: number }): { streak?: number } {
@@ -419,13 +427,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
   // ---- screens ------------------------------------------------------------
   const ReadyScreen: Component = () => {
     const firstVisit = isFirstVisit();
-    onMount(() => {
-      markHowToSeen();
-      // Warm the sprite cache while the player reads, so pressing Start
-      // reveals the lawn instantly instead of charging the clock for art
-      // fetches (the board is hidden pre-Start, so nothing loaded it yet).
-      preloadTileArt();
-    });
+    onMount(() => markHowToSeen());
     return (
       <section data-testid="attempt-ready" class="attempt__ready">
         <p class="attempt__date">{props.date}</p>
