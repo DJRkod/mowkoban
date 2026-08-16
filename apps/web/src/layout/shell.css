@@ -364,6 +364,14 @@ input {
   align-items: flex-start;
 }
 
+/* The GIS button iframe content is always light. When the page resolves to
+ * dark, the color-scheme mismatch makes Chromium paint an opaque white canvas
+ * behind the (transparent) iframe — a white box under the pill. Matching the
+ * container's scheme to the iframe's keeps it transparent. */
+[data-testid='gis-button'] {
+  color-scheme: light;
+}
+
 .account label {
   font-size: 0.85rem;
   font-weight: 600;
