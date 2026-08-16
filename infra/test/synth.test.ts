@@ -190,7 +190,7 @@ describe("edge stack", () => {
             }),
             ContentTypeOptions: { Override: true },
             ReferrerPolicy: Match.objectLike({
-              ReferrerPolicy: "same-origin",
+              ReferrerPolicy: "strict-origin-when-cross-origin",
             }),
             ContentSecurityPolicy: Match.objectLike({
               ContentSecurityPolicy: Match.stringLikeRegexp(
