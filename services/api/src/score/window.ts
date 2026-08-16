@@ -70,3 +70,13 @@ export function withinWindow(date: string, nowMs: number): boolean {
   const w = dateWindow(date);
   return nowMs >= w.startMs && nowMs <= w.endMs;
 }
+
+/** GLOBAL archival predicate (U3 solution reveal): true only when NO
+ * submission path could still record an official (late:false) result for ANY
+ * identity. The last such path is isLate's R26 exception (score/routes.ts):
+ * a signed-in player whose server-persisted attempt start fell inside the
+ * window stays official until `endMs + IN_WINDOW_START_EXTENSION_MS`, so the
+ * date is archived only strictly after that instant. */
+export function isArchived(date: string, nowMs: number): boolean {
+  return nowMs > dateWindow(date).endMs + IN_WINDOW_START_EXTENSION_MS;
+}

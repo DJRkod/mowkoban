@@ -1,7 +1,9 @@
 /**
- * Weekday bucketing: the weekly difficulty ramp (R19/R20, KTD9). A scored
- * population is split by percentile into seven equal-count pools, Monday
- * (0) easiest through Sunday (6) hardest, with a deterministic tie-break so
+ * Weekday bucketing: the weekly grid-size ramp (R16-R18, KTD5). Each
+ * weekday serves one square board size — Monday 6x6 through Sunday 12x12 —
+ * so a level's pool is fixed by its size (weekday = size - 6). Difficulty
+ * scores no longer choose the weekday; they order candidates WITHIN a
+ * weekday pool (easiest first), with a deterministic signature tie-break so
  * the same population always buckets identically whatever its input order.
  */
 
@@ -15,41 +17,52 @@ export interface ScoredLevel {
   score: number;
 }
 
+export interface SizedScoredLevel extends ScoredLevel {
+  /** Board rows; must equal cols (weekday boards are square). */
+  rows: number;
+  /** Board cols; must equal rows. */
+  cols: number;
+}
+
 export interface BucketAssignment<T extends ScoredLevel = ScoredLevel> {
   item: T;
   weekday: Weekday;
 }
 
 /**
- * Assign every level a weekday by percentile: sorted ascending by score
- * (ties broken by signature, so identical populations bucket identically
- * regardless of input order), rank r of n lands in pool floor(7r / n) —
- * seven pools whose sizes differ by at most one, Monday lowest scores,
- * Sunday highest. Returns assignments in the input's order. Exact
- * duplicates (same score and signature) are interchangeable, so any of
- * them may land on either side of a pool boundary, but the multiset of
- * assignments is always the same.
+ * The weekday a square board size belongs to: 6x6 -> Monday (0) ...
+ * 12x12 -> Sunday (6). Throws for non-square boards or sizes outside
+ * 6..12 — those have no weekday under the size ramp.
  */
-export function bucketPopulation<T extends ScoredLevel>(
+export function weekdayForSize(rows: number, cols: number): Weekday {
+  if (rows !== cols) {
+    throw new Error(`Weekday boards are square; got ${rows} x ${cols}`);
+  }
+  if (!Number.isInteger(rows) || rows < 6 || rows > 12) {
+    throw new Error(`No weekday serves size ${rows} x ${cols} (sizes run 6x6..12x12)`);
+  }
+  return (rows - 6) as Weekday;
+}
+
+/**
+ * Assign every level the weekday of its board size (weekday = size - 6).
+ * Returns assignments sorted by weekday, then ascending score within each
+ * pool (ties broken by signature), so the output order doubles as each
+ * pool's deterministic easiest-first candidate order — identical for any
+ * permutation of the same population.
+ */
+export function bucketPopulation<T extends SizedScoredLevel>(
   levels: readonly T[],
 ): BucketAssignment<T>[] {
-  const n = levels.length;
-  const order = levels.map((_, i) => i);
-  order.sort((a, b) => {
-    const la = levels[a]!;
-    const lb = levels[b]!;
-    if (la.score !== lb.score) return la.score - lb.score;
-    return la.signature < lb.signature ? -1 : la.signature > lb.signature ? 1 : 0;
+  const assignments = levels.map((item) => ({
+    item,
+    weekday: weekdayForSize(item.rows, item.cols),
+  }));
+  assignments.sort((a, b) => {
+    if (a.weekday !== b.weekday) return a.weekday - b.weekday;
+    if (a.item.score !== b.item.score) return a.item.score - b.item.score;
+    return a.item.signature < b.item.signature ? -1 : a.item.signature > b.item.signature ? 1 : 0;
   });
-
-  const assignments = new Array<BucketAssignment<T>>(n);
-  for (let rank = 0; rank < n; rank++) {
-    const index = order[rank]!;
-    assignments[index] = {
-      item: levels[index]!,
-      weekday: Math.floor((7 * rank) / n) as Weekday,
-    };
-  }
   return assignments;
 }
 

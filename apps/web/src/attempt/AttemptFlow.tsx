@@ -51,7 +51,7 @@ import {
   postAttemptStart,
   submitScore,
 } from './api';
-import { dateForToday } from './date';
+import { dateForToday, isBetaNow } from './date';
 import { OptimalPath } from '../board/OptimalPath';
 import {
   clearAttempt,
@@ -106,12 +106,18 @@ interface DisplayResult {
   optimalMoves: number;
   timeMs: number;
   late: boolean;
+  /** Open Beta result — ONLY ever from the server's wire field, never a clock. */
+  beta?: boolean;
   streak?: number;
 }
 
 export interface AttemptFlowProps {
   /** The puzzle date (YYYY-MM-DD) this flow plays. */
   date: string;
+  /** Client-local date override for the ambient Open Beta line (KTD4: this
+   * surface is CLIENT-derived); defaults to `dateForToday()`. Tests pass it
+   * explicitly so both sides of the boundary are deterministic. */
+  today?: string | undefined;
 }
 
 export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
@@ -214,6 +220,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
         optimalMoves: result.optimalMoves,
         timeMs: result.timeMs,
         late: result.late,
+        ...betaOf(result),
         ...streakOf(result),
       });
       if (lvl) setLevel(lvl);
@@ -246,6 +253,15 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
   function streakOf(value: { streak?: number }): { streak?: number } {
     return typeof value.streak === 'number' ? { streak: value.streak } : {};
   }
+
+  /** The beta spread, same convention: recorded-outcome beta status comes
+   * ONLY from the server's wire field (KTD4) — never a client clock. */
+  function betaOf(value: { beta?: boolean }): { beta?: boolean } {
+    return value.beta === true ? { beta: true } : {};
+  }
+
+  /** The ambient (non-recorded) beta line: client-local date only. */
+  const betaNow = () => isBetaNow(props.today);
 
   // ---- start / resume -----------------------------------------------------
   function start() {
@@ -386,6 +402,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
             optimalMoves: result.optimalMoves,
             timeMs: result.timeMs,
             late: result.late,
+            ...betaOf(result),
             ...streakOf(result),
           });
           setPhase('recap');
@@ -409,6 +426,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
       optimalMoves: result.optimalMoves,
       timeMs: result.timeMs,
       late: result.late,
+      ...betaOf(result),
       ...streakOf(result),
     });
     setPhase('result');
@@ -432,6 +450,11 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
       <section data-testid="attempt-ready" class="attempt__ready">
         <p class="attempt__date">{props.date}</p>
         <p>Today's lawn is waiting. One scored try — every move counts.</p>
+        <Show when={betaNow()}>
+          <p class="attempt__beta">
+            Open Beta — results before Monday 17 Aug don't count toward streaks or history.
+          </p>
+        </Show>
         {/* R28: reachable always, auto-expanded on a browser's first-ever
             visit; viewing it never starts the clock. */}
         <details class="attempt__howto" open={firstVisit}>
@@ -464,8 +487,18 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
           {r().optimalMoves}
         </p>
         <p>Time {formatTime(r().timeMs)}</p>
-        <Show when={r().late}>
-          <p class="attempt__late">Recorded late — outside the daily window.</p>
+        {/* Beta note ONLY from the server's wire field; when both beta and
+            late are true, the beta note wins (lateness is moot for a result
+            that never counts). */}
+        <Show
+          when={r().beta}
+          fallback={
+            <Show when={r().late}>
+              <p class="attempt__late">Recorded late — outside the daily window.</p>
+            </Show>
+          }
+        >
+          <p class="attempt__beta">Beta — this result won't count toward streaks or history.</p>
         </Show>
         {/* Streak slot: filled once U13's streak arrives in the response. */}
         <span data-slot="streak">

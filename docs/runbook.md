@@ -13,6 +13,19 @@ Verification Contract gates.
 
 Run in order; every step is idempotent.
 
+0. **Create the Route 53 hosted zone and start delegation** (the long pole —
+   first, always). The edge stack looks the zone up (`HostedZone.fromLookup`);
+   it never creates it.
+
+   ```sh
+   aws route53 create-hosted-zone --name mowkoban.com --caller-reference mowkoban-$(date +%s)
+   aws route53 get-hosted-zone --id <zone-id>   # read the four NS records
+   ```
+
+   The owner then replaces mowkoban.com's nameservers at Squarespace with
+   those four NS records. Registrar processing plus propagation can take
+   hours (sometimes 24-48h) — everything below proceeds without waiting.
+
 1. **Bootstrap CDK** (once per account/region; the edge stack must be in
    `us-east-1` for the CloudFront ACM certificate):
 
@@ -20,34 +33,62 @@ Run in order; every step is idempotent.
    pnpm --filter @mowkoban/infra exec cdk bootstrap
    ```
 
-2. **Set SSM parameters and secrets** (before the first deploy; none of these
-   live in code):
+2. **Set SSM parameters and deploy-time context** (before the first deploy;
+   none of these live in code):
 
-   | Parameter / env | Where | Value |
+   | Parameter / context | Where | Value |
    |---|---|---|
    | `/mowkoban/origin-verify` | SSM Parameter Store | random 128-bit hex secret; CloudFront adds it as the `x-origin-verify` header on API-origin requests (`infra/lib/edge-stack.ts`), and the API rejects any request missing it (`ORIGIN_VERIFY_SECRET` env, `services/api/src/lib/config.ts`) |
-   | `OWNER_SUB` | API Lambda env, sourced from SSM | the owner's Google `sub`; the only identity allowed on `GET /api/v1/owner/stats` (unset = endpoint always 403s) |
-   | `GOOGLE_CLIENT_ID` | API Lambda env AND `VITE_GOOGLE_CLIENT_ID` at web build time | the production OAuth client ID; the GIS credential audience must match on both sides (`apps/web/src/config.ts`, `services/api/src/lib/config.ts`) |
-   | `SITE_ORIGIN` | API Lambda env | `https://mowkoban.com` — exact Origin every state-changing request must present |
+   | `/mowkoban/owner-sub` | SSM Parameter Store (must exist before the first deploy — CFN resolves it at deploy time) | the owner's Google `sub`; feeds the API Lambda's `OWNER_SUB` env — the only identity allowed on `GET /api/v1/owner/stats` (unset = endpoint always 403s) |
+   | `googleClientId` | CDK context (`-c googleClientId=...`) AND `VITE_GOOGLE_CLIENT_ID` at web build time | the production OAuth client ID; the GIS credential audience must match on both sides (`apps/web/src/config.ts`, `services/api/src/lib/config.ts`). Create the OAuth client with authorized origin `https://mowkoban.com` only — the CloudFront origin is added after step 3 reveals the domain |
+   | `siteOrigin` | CDK context (`-c siteOrigin=...`) → API Lambda `SITE_ORIGIN` env | comma-separated allowlist of origins every state-changing request's Origin must be in; the first entry is the canonical origin. At go-live: `https://mowkoban.com,https://<distribution-domain>` (the CloudFront entry is retired after DNS stabilizes) |
 
-3. **Deploy with the domain enabled** (requires account credentials; without
-   the flag the distribution stays on `*.cloudfront.net` and no DNS lookup
-   happens):
+3. **Deploy — two phases; the domain flag never gates the first deploy.**
+
+   Phase A (immediately — the distribution comes up on `*.cloudfront.net`
+   with no DNS/ACM dependency):
 
    ```sh
-   pnpm --filter @mowkoban/infra exec cdk deploy --all --context domainEnabled=true
+   pnpm --filter @mowkoban/infra exec cdk deploy --all -c googleClientId=... -c siteOrigin=...
    ```
+
+   Read the `DistributionDomain` output, then: add it to the OAuth client's
+   authorized origins (Google origin changes can lag minutes-to-hours) and
+   redeploy with `siteOrigin` including it, so sign-in and submissions work
+   at the CloudFront URL during the propagation window.
+
+   Phase B (only after `dig NS mowkoban.com` shows the Route 53 nameservers
+   at the registry — with `domainEnabled=true` CloudFormation waits on ACM
+   DNS validation, which cannot complete until delegation is live):
+
+   ```sh
+   pnpm --filter @mowkoban/infra exec cdk deploy --all --context domainEnabled=true -c googleClientId=... -c siteOrigin=...
+   ```
+
+   This is an in-place update adding the certificate and alias; the
+   CloudFront URL is unchanged. After mowkoban.com serves traffic and DNS
+   has stabilized, retire the CloudFront entry from the `siteOrigin`
+   allowlist and the OAuth client's authorized origins (or record it as an
+   accepted standing origin).
 
 4. **Build and upload the web client** with the production client ID
    (`VITE_GOOGLE_CLIENT_ID=... pnpm --filter @mowkoban/web build`), run the
    bundle guard (`pnpm --filter @mowkoban/web run bundle-guard`), then sync
-   `apps/web/dist/` to the site bucket and invalidate `/*`.
-
-5. **Fill the puzzle bank and publish** (`services/pipeline`):
+   `apps/web/dist/` to the site bucket and invalidate `/*` — bucket and
+   distribution come from the stack outputs, no console archaeology:
 
    ```sh
-   pnpm --filter @mowkoban/pipeline run generate                # bank generation
-   pnpm --filter @mowkoban/pipeline exec tsx src/cli.ts assign-calendar --years 3
+   aws s3 sync apps/web/dist/ s3://<SiteBucketName output>/ --delete
+   aws cloudfront create-invalidation --distribution-id <DistributionId output> --paths "/*"
+   ```
+
+5. **Fill the puzzle bank and publish** (`services/pipeline`). The bank must
+   be regenerated under the weekday size profiles (6x6 Monday … 12x12 Sunday)
+   before first publish; `--start 2026-08-15` covers the Open Beta days:
+
+   ```sh
+   pnpm --filter @mowkoban/pipeline run generate                # bank generation (weekday size profiles)
+   pnpm --filter @mowkoban/pipeline exec tsx src/cli.ts assign-calendar --years 3 --start 2026-08-15
    pnpm --filter @mowkoban/pipeline exec tsx src/cli.ts publish
    pnpm --filter @mowkoban/pipeline exec tsx src/cli.ts verify  # next-7-days live at the edge
    ```
@@ -59,9 +100,11 @@ Run in order; every step is idempotent.
    owner's email and send a test notification.
 
 7. **DNS cutover to mowkoban.com** happens ONLY after the deployed-stage
-   checklist below is fully green AND the owner's real art and sound are in
-   place — the owner's explicit go decision. Placeholder assets are never
-   publicly served.
+   checklist below is fully green — the owner's explicit go decision. The art
+   rule: **no AI-generated art is ever publicly served.** The hand-authored PH
+   theme is real art and is approved for public serving (owner decision,
+   2026-08-15); "placeholder" in earlier wording meant AI-generated stand-ins,
+   not PH.
 
 ---
 
@@ -89,6 +132,10 @@ environment (no AWS credentials) and must be run against the deployed stage.
 | D15 | Log hygiene spot-check — see section 6 | CloudWatch Logs Insights | PENDING-DEPLOY |
 | D16 | Offline shell against the real CDN: first load installs the service worker; airplane-mode reload still renders the shell and the cached board | manual on a phone | PENDING-DEPLOY |
 | D17 | Every Product Contract Success Criterion individually checked and recorded here before cutover | walkthrough | PENDING-DEPLOY |
+| D18 | `GET /api/v1/solution` honors the hidden-optimal rule live: the current date 404s even for an identity that already submitted; an archived played date (beta rows count) returns the route | `curl` with a played identity's `x-anon-id` on the live date and an archived date | PENDING-DEPLOY |
+| D19 | Publish automation works: the daily publish Lambda's next scheduled run (03:00 UTC) completes without error and tops up the 7-day horizon; `PublishFailureAlarm` stays OK | CloudWatch logs + `verify` after the first scheduled run | PENDING-DEPLOY |
+| D20 | Weekday sizes on live puzzle files: Saturday 2026-08-15 serves 11x11, Sunday 12x12, Monday 2026-08-17 serves 6x6 | `curl` the published `/puzzles/*.json` and check rows/cols | PENDING-DEPLOY |
+| D21 | Full state-changing flow from the CloudFront URL during the propagation window: GIS sign-in succeeds and a score submission records (origin allowlist covers the CloudFront domain); a third origin still 403s | manual sign-in + submit from `https://<DistributionDomain>`, scripted third-origin POST | PENDING-DEPLOY |
 
 ---
 

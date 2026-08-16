@@ -27,12 +27,12 @@ import { createMintLimiter } from '../src/score/rateLimit';
 const SITE_ORIGIN = 'https://mowkoban.test';
 
 /** The clock all tests start at (12:00Z means TODAY is valid in every timezone). */
-const NOW = Date.parse('2026-08-14T12:00:00Z');
-const TODAY = '2026-08-14';
+const NOW = Date.parse('2026-09-14T12:00:00Z');
+const TODAY = '2026-09-14';
 
 const config: ApiConfig = {
   googleClientId: 'test-client-id.apps.googleusercontent.com',
-  siteOrigin: SITE_ORIGIN,
+  siteOrigins: [SITE_ORIGIN],
   tables: {
     users: 'users',
     sessions: 'sessions',
@@ -75,8 +75,8 @@ function dayItem(date: string, level: Level, optimalMoves: number) {
     metrics: {},
     score: 50,
     weightsVersion: 'v1',
-    assignedAt: '2026-08-01T00:00:00Z',
-    publishedAt: '2026-08-13T00:00:00Z',
+    assignedAt: '2026-09-01T00:00:00Z',
+    publishedAt: '2026-09-13T00:00:00Z',
   };
 }
 
@@ -104,8 +104,8 @@ function makeHarness(): Harness {
   ddb.addTable('bank', { pk: 'date' });
   ddb.addTable('counters', { pk: 'counterId' });
   ddb.seed('bank', dayItem(TODAY, gen.level, gen.optimalMoves));
-  ddb.seed('bank', dayItem('2026-08-10', gen.level, gen.optimalMoves));
-  ddb.seed('bank', dayItem('2026-08-13', fencedLevel, FENCED_SOLUTION.length));
+  ddb.seed('bank', dayItem('2026-09-10', gen.level, gen.optimalMoves));
+  ddb.seed('bank', dayItem('2026-09-13', fencedLevel, FENCED_SOLUTION.length));
 
   const clock = { now: NOW };
   const app = createApp({
@@ -176,9 +176,9 @@ describe('window.ts (KTD7 shared vectors)', () => {
   });
 
   it('computes the window bounds used by the in-window-start exception', () => {
-    const w = dateWindow('2026-08-14');
-    expect(w.startMs).toBe(Date.parse('2026-08-13T09:00:00Z')); // 00:00Z - 14h - 1h grace
-    expect(w.endMs).toBe(Date.parse('2026-08-15T13:00:00Z')); // 24:00Z + 12h + 1h grace
+    const w = dateWindow('2026-09-14');
+    expect(w.startMs).toBe(Date.parse('2026-09-13T09:00:00Z')); // 00:00Z - 14h - 1h grace
+    expect(w.endMs).toBe(Date.parse('2026-09-15T13:00:00Z')); // 24:00Z + 12h + 1h grace
   });
 });
 
@@ -242,14 +242,14 @@ describe('POST /score/submit — replay rejections', () => {
     const h = makeHarness();
     const cookie = await signIn(h);
     await call(h.app, 'POST', '/attempt/start', {
-      body: { date: '2026-08-13', attemptId: 'a-1' },
+      body: { date: '2026-09-13', attemptId: 'a-1' },
       cookie,
     });
     const before = h.ddb.items('attempts');
     expect(before).toHaveLength(1);
 
     const res = await call(h.app, 'POST', '/score/submit', {
-      body: submitBody({ date: '2026-08-13', attemptId: 'a-1', directions: ['D', 'R', 'U'] }),
+      body: submitBody({ date: '2026-09-13', attemptId: 'a-1', directions: ['D', 'R', 'U'] }),
       cookie,
     });
     expect(res.status).toBe(422);
@@ -263,7 +263,7 @@ describe('POST /score/submit — replay rejections', () => {
     const h = makeHarness();
     const cookie = await signIn(h);
     const res = await call(h.app, 'POST', '/score/submit', {
-      body: submitBody({ date: '2026-08-13', directions: ['R'] }),
+      body: submitBody({ date: '2026-09-13', directions: ['R'] }),
       cookie,
     });
     expect(res.status).toBe(422);
@@ -275,7 +275,7 @@ describe('POST /score/submit — replay rejections', () => {
     const h = makeHarness();
     const cookie = await signIn(h);
     const res = await call(h.app, 'POST', '/score/submit', {
-      body: submitBody({ date: '2026-08-12' }),
+      body: submitBody({ date: '2026-09-12' }),
       cookie,
     });
     expect(res.status).toBe(404);
@@ -317,9 +317,9 @@ describe('POST /score/submit — date window (KTD7)', () => {
   it('records an out-of-window claimed date with late:true, never official', async () => {
     const h = makeHarness();
     const cookie = await signIn(h);
-    // 2026-08-10's window closed 2026-08-11T13:00Z; NOW is days later.
+    // 2026-09-10's window closed 2026-09-11T13:00Z; NOW is days later.
     const res = await call(h.app, 'POST', '/score/submit', {
-      body: submitBody({ date: '2026-08-10' }),
+      body: submitBody({ date: '2026-09-10' }),
       cookie,
     });
     expect(res.status).toBe(200);
@@ -338,8 +338,8 @@ describe('POST /score/submit — date window (KTD7)', () => {
       body: { date: TODAY, attemptId: 'attempt-1' },
       cookie,
     });
-    // Window for TODAY ends 2026-08-15T13:00Z; submit 7h after it closed.
-    h.clock.now = Date.parse('2026-08-15T20:00:00Z');
+    // Window for TODAY ends 2026-09-15T13:00Z; submit 7h after it closed.
+    h.clock.now = Date.parse('2026-09-15T20:00:00Z');
     const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
     expect(res.status).toBe(200);
     expect(res.body.late).toBe(false);
@@ -352,7 +352,7 @@ describe('POST /score/submit — date window (KTD7)', () => {
       body: { date: TODAY, attemptId: 'attempt-1' },
       cookie,
     });
-    h.clock.now = Date.parse('2026-08-16T13:00:01Z'); // window end +24h passed
+    h.clock.now = Date.parse('2026-09-16T13:00:01Z'); // window end +24h passed
     const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
     expect(res.status).toBe(200);
     expect(res.body.late).toBe(true);
@@ -643,37 +643,37 @@ describe('GET /results (U14 archive listing)', () => {
     };
   }
 
-  it('returns the signed-in identity rows descending with only {date, moves, optimalMoves, late}', async () => {
+  it('returns the signed-in identity rows descending with only {date, moves, optimalMoves, late, beta}', async () => {
     const h = makeHarness();
     const cookie = await signIn(h);
-    h.ddb.seed('results', resultRow('sub-1', '2026-08-01'));
-    h.ddb.seed('results', resultRow('sub-1', '2026-08-10', { late: true, moves: 15 }));
-    h.ddb.seed('results', resultRow('sub-1', '2026-08-05'));
+    h.ddb.seed('results', resultRow('sub-1', '2026-09-01'));
+    h.ddb.seed('results', resultRow('sub-1', '2026-09-10', { late: true, moves: 15 }));
+    h.ddb.seed('results', resultRow('sub-1', '2026-09-05'));
 
     const res = await call(h.app, 'GET', '/results', { cookie });
     expect(res.status).toBe(200);
     expect(res.body).toEqual([
-      { date: '2026-08-10', moves: 15, optimalMoves: 10, late: true },
-      { date: '2026-08-05', moves: 12, optimalMoves: 10, late: false },
-      { date: '2026-08-01', moves: 12, optimalMoves: 10, late: false },
+      { date: '2026-09-10', moves: 15, optimalMoves: 10, late: true, beta: false },
+      { date: '2026-09-05', moves: 12, optimalMoves: 10, late: false, beta: false },
+      { date: '2026-09-01', moves: 12, optimalMoves: 10, late: false, beta: false },
     ]);
   });
 
   it('omits TTL-expired rows', async () => {
     const h = makeHarness();
     const anonId = 'd'.repeat(32);
-    h.ddb.seed('results', resultRow(anonId, '2026-08-05', { expiresAt: Math.floor(h.clock.now / 1000) + 60 }));
-    h.ddb.seed('results', resultRow(anonId, '2026-08-06', { expiresAt: Math.floor(h.clock.now / 1000) - 1 }));
+    h.ddb.seed('results', resultRow(anonId, '2026-09-05', { expiresAt: Math.floor(h.clock.now / 1000) + 60 }));
+    h.ddb.seed('results', resultRow(anonId, '2026-09-06', { expiresAt: Math.floor(h.clock.now / 1000) - 1 }));
 
     const res = await call(h.app, 'GET', '/results', { headers: { 'x-anon-id': anonId } });
     expect(res.status).toBe(200);
-    expect(res.body.map((r: { date: string }) => r.date)).toEqual(['2026-08-05']);
+    expect(res.body.map((r: { date: string }) => r.date)).toEqual(['2026-09-05']);
   });
 
   it('resolves an anonymous identity via x-anon-id; a foreign identity sees nothing', async () => {
     const h = makeHarness();
     const anonId = 'e'.repeat(32);
-    h.ddb.seed('results', resultRow(anonId, '2026-08-05'));
+    h.ddb.seed('results', resultRow(anonId, '2026-09-05'));
 
     const mine = await call(h.app, 'GET', '/results', { headers: { 'x-anon-id': anonId } });
     expect(mine.status).toBe(200);
@@ -692,7 +692,7 @@ describe('GET /results (U14 archive listing)', () => {
     const h = makeHarness();
     const anonId = 'a'.repeat(32);
     const nowSec = Math.floor(h.clock.now / 1000);
-    h.ddb.seed('results', resultRow(anonId, '2026-08-13', { expiresAt: nowSec + 60 }));
+    h.ddb.seed('results', resultRow(anonId, '2026-09-13', { expiresAt: nowSec + 60 }));
     // The claim flow's marker row shares the identity's partition ('meta'
     // sorts after every YYYY-MM-DD, so it is the first row descending).
     h.ddb.seed('results', {
@@ -704,7 +704,7 @@ describe('GET /results (U14 archive listing)', () => {
     });
     const res = await call(h.app, 'GET', '/results', { headers: { 'x-anon-id': anonId } });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual([{ date: '2026-08-13', moves: 12, optimalMoves: 10, late: false }]);
+    expect(res.body).toEqual([{ date: '2026-09-13', moves: 12, optimalMoves: 10, late: false, beta: false }]);
   });
 
   it('pages through a history larger than one Query page, still descending', async () => {

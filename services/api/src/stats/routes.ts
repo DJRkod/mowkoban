@@ -11,8 +11,9 @@
  * Cost note: /streak is O(streak length) via the shared derivation in
  * streak.ts. /stats is the ONE endpoint allowed to read the identity's full
  * history — a paginated Query over all of their result rows (bounded in
- * practice by one row per day since the account existed). Late (late:true)
- * and expired-anonymous rows are excluded from every aggregate.
+ * practice by one row per day since the account existed). Late (late:true),
+ * Open Beta (isOfficial in streak.ts), and expired-anonymous rows are
+ * excluded from every aggregate.
  */
 import { QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { DISTRIBUTION_BUCKETS, type StatsResponse, type StreakResponse } from '@mowkoban/api-contract';
@@ -20,7 +21,7 @@ import { type BaseDeps, type RequestContext, type Router } from '../lib/http';
 import { resolveIdentity, type DocClientLike } from '../auth/sessions';
 import { liveItem } from '../score/ttl';
 import { isPuzzleDate, requireDate } from '../score/window';
-import { deriveStreak } from './streak';
+import { deriveStreak, isOfficial } from './streak';
 
 export interface StatsDeps extends BaseDeps {
   ddb: DocClientLike;
@@ -54,7 +55,7 @@ async function loadOfficialHistory(ctx: Ctx, identityId: string): Promise<Histor
     );
     for (const raw of (res.Items ?? []) as HistoryRow[]) {
       const item = liveItem(raw, ctx.now());
-      if (item && !item.late && isPuzzleDate(item.date)) rows.push(item);
+      if (item && isOfficial(item) && isPuzzleDate(item.date)) rows.push(item);
     }
     startKey = res.LastEvaluatedKey as Record<string, unknown> | undefined;
   } while (startKey !== undefined);

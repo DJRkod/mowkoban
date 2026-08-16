@@ -1,15 +1,17 @@
 /**
- * `generate`: bulk-generate levels across a fixed size/density/tall-grass
- * spread (deterministic from a base seed), validate every one, dedup by
- * signature, difficulty-score with DEFAULT_WEIGHTS_V1, bucket the batch
- * into the 7 weekday pools, and write full bank records to the pool
- * keyspace (see layout.ts).
+ * `generate`: bulk-generate levels across the seven weekday board sizes
+ * (deterministic from a base seed), validate every one, dedup by
+ * signature, difficulty-score with DEFAULT_WEIGHTS_V1, bucket each level
+ * into its size's weekday pool (KTD5: 6x6 Monday ... 12x12 Sunday,
+ * scores order candidates within a pool), and write full bank records to
+ * the pool keyspace (see layout.ts).
  */
 import {
   bucketPopulation,
   computeMetrics,
   DEFAULT_WEIGHTS_V1,
   difficultyScore,
+  type Weekday,
 } from '@mowkoban/game-core/difficulty';
 import { generateLevel, validateLevel, type GeneratedLevel } from '@mowkoban/game-core/generate';
 
@@ -24,27 +26,44 @@ export interface GenerateProfile {
   cols: number;
   density: number;
   tallGrass: number;
+  /** The weekday pool this size serves: 0 = Monday (6x6) ... 6 = Sunday (12x12). */
+  weekday: Weekday;
 }
 
 /**
- * The banked spread: sizes 5x5–10x12, densities 0.55–0.95, tall grass
- * 0–10. Level i uses PROFILES[i % 12] with seed baseSeed + i, so a batch
- * is reproducible end to end from its base seed.
+ * Density/tall-grass variants applied identically at every size for
+ * in-pool variety. Tall grass is deliberately independent of board size
+ * so the difficulty signals stay decorrelated from the weekday ramp
+ * (recalibration fits metric-vs-observed correlations across the whole
+ * population; a size-coupled tall-grass spread would confound them).
  */
-export const PROFILES: readonly GenerateProfile[] = [
-  { rows: 5, cols: 5, density: 0.85, tallGrass: 0 },
-  { rows: 6, cols: 6, density: 0.8, tallGrass: 1 },
-  { rows: 6, cols: 8, density: 0.75, tallGrass: 2 },
-  { rows: 7, cols: 7, density: 0.7, tallGrass: 2 },
-  { rows: 7, cols: 9, density: 0.85, tallGrass: 3 },
-  { rows: 8, cols: 8, density: 0.65, tallGrass: 4 },
-  { rows: 8, cols: 10, density: 0.75, tallGrass: 5 },
-  { rows: 9, cols: 9, density: 0.9, tallGrass: 6 },
-  { rows: 9, cols: 11, density: 0.6, tallGrass: 7 },
-  { rows: 10, cols: 10, density: 0.8, tallGrass: 8 },
-  { rows: 10, cols: 12, density: 0.7, tallGrass: 9 },
-  { rows: 10, cols: 12, density: 0.95, tallGrass: 10 },
+const PROFILE_VARIANTS: readonly { density: number; tallGrass: number }[] = [
+  { density: 0.85, tallGrass: 2 },
+  { density: 0.7, tallGrass: 4 },
+  { density: 0.9, tallGrass: 6 },
+  { density: 0.75, tallGrass: 8 },
 ];
+
+/**
+ * The banked spread (KTD5 weekday size ramp): seven square sizes, 6x6
+ * Monday through 12x12 Sunday (size = weekday + 6), times four
+ * density/tall-grass variants = 28 profiles. Sizes cycle fastest, so any
+ * prefix of a batch covers all seven pools as evenly as possible. Level i
+ * uses PROFILES[i % 28] with seed baseSeed + i, so a batch is
+ * reproducible end to end from its base seed.
+ */
+export const PROFILES: readonly GenerateProfile[] = PROFILE_VARIANTS.flatMap((variant) =>
+  Array.from({ length: 7 }, (_, weekday): GenerateProfile => {
+    const size = weekday + 6;
+    return {
+      rows: size,
+      cols: size,
+      density: variant.density,
+      tallGrass: variant.tallGrass,
+      weekday: weekday as Weekday,
+    };
+  }),
+);
 
 export interface GenerateReport {
   requested: number;
@@ -104,7 +123,10 @@ export async function runGenerate(deps: PipelineDeps, opts: GenerateOpts): Promi
     accepted.push(generated);
   }
 
-  // Bucket this batch's population by percentile (KTD9 Mon->Sun ramp).
+  // Bucket by board size (KTD5 Mon->Sun size ramp): each level's pool is
+  // its size's weekday. The assignments come back ordered by weekday then
+  // ascending score, so the pool index's insertion order below doubles as
+  // each pool's easiest-first candidate order for assign-calendar.
   const scored = accepted.map((generated) => {
     const metrics = computeMetrics(generated.level, generated.solution.cells);
     return {
@@ -112,6 +134,8 @@ export async function runGenerate(deps: PipelineDeps, opts: GenerateOpts): Promi
       metrics,
       signature: generated.signature,
       score: difficultyScore(metrics, DEFAULT_WEIGHTS_V1),
+      rows: generated.level.size.rows,
+      cols: generated.level.size.cols,
     };
   });
   const assignments = bucketPopulation(scored);

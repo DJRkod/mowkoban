@@ -27,6 +27,17 @@ The finished-day view for a date that already has a recorded result: the complet
 ### Theme
 A complete, named visual identity for the game: all 16 board sprite slots (tiles, fences, Mowrio) plus UI tint tokens in both light and dark variants. A theme is all-or-nothing — partial sprite sets are not registrable. Theme art is never AI-generated. "PH" (placeholder) is the original theme; the color-inverted PH used to test switching in dev is a test theme, excluded from production builds.
 
+## Launch
+
+### Official result
+A result that counts: recorded on time (`late: false`) for a puzzle date on or after launch (2026-08-17). Only official results anchor or extend streaks and feed stats aggregates and history. Late results and Beta results are recorded and visible but never official.
+
+### Open Beta
+The pre-launch public period (2026-08-15 and 16): the site is fully live at mowkoban.com with every feature on, but results on those puzzle dates are Beta results. The boundary is the puzzle date — dates before 2026-08-17 are beta — and it flips to full launch automatically; nothing is deployed or toggled on launch day.
+
+### Beta result
+A result recorded for a puzzle date before 2026-08-17. It submits and stores through the normal pipeline, flagged server-side at record time, and is permanently excluded from streaks, stats, and history — the same never-counts treatment as a late result, surviving account claiming. There is no path by which a pre-launch puzzle date produces an official result.
+
 ## Flagged ambiguities
 
 - "par" and "optimal" had both been used for the known-minimal move count — the settled term is **Optimal**; "par" is retired from all user-facing surfaces.

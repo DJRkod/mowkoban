@@ -11,7 +11,7 @@
  *
  * Cross-cutting behavior applied to every request:
  *   - `x-origin-verify` shared-secret check when configured (edge-only access)
- *   - CSRF: every non-GET route requires Origin === config.siteOrigin (KTD5)
+ *   - CSRF: every non-GET route requires an Origin in config.siteOrigins (KTD5/KTD11)
  *   - JSON body parsing; the ApiError envelope for every failure
  *   - `Cache-Control: no-store` on every response
  */
@@ -181,9 +181,11 @@ export function createRouter<TDeps extends BaseDeps>(): Router<TDeps> {
         return finish(errorResult(404, 'NOT_FOUND', 'unknown path', false));
       }
 
-      // CSRF posture (KTD5): all state-changing routes are POST-only and must
-      // present an Origin exactly equal to the site origin.
-      if (method !== 'GET' && method !== 'HEAD' && headers['origin'] !== config.siteOrigin) {
+      // CSRF posture (KTD5/KTD11): all state-changing routes are POST-only and
+      // must present an Origin that is a member of the site-origin allowlist.
+      // An absent Origin header never matches (undefined is in no allowlist).
+      const origin = headers['origin'];
+      if (method !== 'GET' && method !== 'HEAD' && (origin === undefined || !config.siteOrigins.includes(origin))) {
         return finish(errorResult(403, 'ORIGIN_FORBIDDEN', 'cross-origin request rejected', false));
       }
 

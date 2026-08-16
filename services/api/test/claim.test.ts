@@ -28,13 +28,13 @@ import { CLAIM_MARKER_DATE } from '../src/claim/routes';
 const SITE_ORIGIN = 'https://mowkoban.test';
 
 /** 12:00Z means TODAY is in-window in every timezone (KTD7). */
-const NOW = Date.parse('2026-08-14T12:00:00Z');
-const TODAY = '2026-08-14';
+const NOW = Date.parse('2026-09-14T12:00:00Z');
+const TODAY = '2026-09-14';
 const DAY_SECONDS = 24 * 60 * 60;
 
 const config: ApiConfig = {
   googleClientId: 'test-client-id.apps.googleusercontent.com',
-  siteOrigin: SITE_ORIGIN,
+  siteOrigins: [SITE_ORIGIN],
   tables: {
     users: 'users',
     sessions: 'sessions',
@@ -218,7 +218,7 @@ describe('POST /claim — happy path (AE1)', () => {
     const h = makeHarness();
     const id = anonId('1');
     const nowSec = Math.floor(h.clock.now / 1000);
-    seedAnonResult(h, id, '2026-08-13');
+    seedAnonResult(h, id, '2026-09-13');
     h.ddb.seed('attempts', {
       identityId: id,
       date: TODAY,
@@ -280,8 +280,8 @@ describe('POST /claim — idempotence', () => {
   it('a second claim by the same account returns claimed:0 and changes nothing', async () => {
     const h = makeHarness();
     const id = anonId('3');
-    seedAnonResult(h, id, '2026-08-12');
-    seedAnonResult(h, id, '2026-08-13');
+    seedAnonResult(h, id, '2026-09-12');
+    seedAnonResult(h, id, '2026-09-13');
 
     const cookie = await signIn(h);
     const first = await call(h.app, 'POST', '/claim', { body: { anonId: id }, cookie });
@@ -299,7 +299,7 @@ describe('POST /claim — crash resume', () => {
   it('a crash after k of N dates followed by a rerun converges with no loss or duplication', async () => {
     const h = makeHarness();
     const id = anonId('4');
-    const dates = ['2026-08-10', '2026-08-11', '2026-08-12', '2026-08-13'];
+    const dates = ['2026-09-10', '2026-09-11', '2026-09-12', '2026-09-13'];
     for (const d of dates) seedAnonResult(h, id, d);
 
     const cookie = await signIn(h);
@@ -331,7 +331,7 @@ describe('POST /claim — concurrent claims by different accounts', () => {
   it('exactly one account wins; the loser gets the uniform empty response', async () => {
     const h = makeHarness();
     const id = anonId('5');
-    seedAnonResult(h, id, '2026-08-13');
+    seedAnonResult(h, id, '2026-09-13');
     seedAnonResult(h, id, TODAY);
 
     const cookieA = await signIn(h, 'ok:sub-A:Alice');
@@ -358,7 +358,7 @@ describe('POST /claim — concurrent claims by different accounts', () => {
     expect(aResumed.body).toEqual({ claimed: 2 });
 
     // No row transferred twice, nothing stranded.
-    expect(accountRows(h, 'sub-A').map((r) => r.date).sort()).toEqual(['2026-08-13', TODAY]);
+    expect(accountRows(h, 'sub-A').map((r) => r.date).sort()).toEqual(['2026-09-13', TODAY]);
     expect(accountRows(h, 'sub-B')).toHaveLength(0);
     expect(anonRows(h, id)).toHaveLength(0);
   });
@@ -382,7 +382,7 @@ describe('POST /claim — no enumeration oracle', () => {
     // Expired: every row of this identity is past its TTL.
     const expired = anonId('7');
     const past = Math.floor(h.clock.now / 1000) - 10;
-    seedAnonResult(h, expired, '2026-08-01', { expiresAt: past });
+    seedAnonResult(h, expired, '2026-09-01', { expiresAt: past });
     const expiredRes = await call(h.app, 'POST', '/claim', { body: { anonId: expired }, cookie });
 
     for (const res of [unknown, malformed, missing, expiredRes]) {
@@ -414,7 +414,7 @@ describe('POST /claim — TTL semantics', () => {
     const h = makeHarness();
     const id = anonId('9');
     const past = Math.floor(h.clock.now / 1000) - 10;
-    seedAnonResult(h, id, '2026-08-01', { expiresAt: past }); // dead
+    seedAnonResult(h, id, '2026-09-01', { expiresAt: past }); // dead
     seedAnonResult(h, id, TODAY); // live
 
     const cookie = await signIn(h);

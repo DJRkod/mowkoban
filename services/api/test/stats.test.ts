@@ -24,12 +24,12 @@ import { deriveStreak, previousDate, STREAK_PAGE_SIZE } from '../src/stats/strea
 const SITE_ORIGIN = 'https://mowkoban.test';
 
 /** 12:00Z on the fixture "today" (matches score.test.ts conventions). */
-const NOW = Date.parse('2026-08-14T12:00:00Z');
-const TODAY = '2026-08-14';
+const NOW = Date.parse('2026-09-14T12:00:00Z');
+const TODAY = '2026-09-14';
 
 const config: ApiConfig = {
   googleClientId: 'test-client-id.apps.googleusercontent.com',
-  siteOrigin: SITE_ORIGIN,
+  siteOrigins: [SITE_ORIGIN],
   tables: {
     users: 'users',
     sessions: 'sessions',
@@ -144,8 +144,8 @@ async function signIn(h: Harness, credential = 'ok:sub-1:Mo Ward') {
 
 describe('previousDate', () => {
   it('does date-only UTC arithmetic across month and year boundaries', () => {
-    expect(previousDate('2026-08-14')).toBe('2026-08-13');
-    expect(previousDate('2026-08-01')).toBe('2026-07-31');
+    expect(previousDate('2026-09-14')).toBe('2026-09-13');
+    expect(previousDate('2026-09-01')).toBe('2026-08-31');
     expect(previousDate('2026-01-01')).toBe('2025-12-31');
     expect(previousDate('2024-03-01')).toBe('2024-02-29'); // leap year
   });
@@ -154,52 +154,52 @@ describe('previousDate', () => {
 describe('streak derivation', () => {
   it('counts a 23:50/00:10-style adjacent pair as two consecutive dates (AE3)', async () => {
     const h = makeHarness();
-    // Finished 2026-08-12 at 23:50 local, then 2026-08-13 at 00:10 local:
+    // Finished 2026-09-12 at 23:50 local, then 2026-09-13 at 00:10 local:
     // the server only ever sees the two consecutive puzzle dates.
-    seedResult(h.ddb, ANON, '2026-08-12', { createdAt: Math.floor(Date.parse('2026-08-13T03:50:00Z') / 1000) });
-    seedResult(h.ddb, ANON, '2026-08-13', { createdAt: Math.floor(Date.parse('2026-08-13T04:10:00Z') / 1000) });
+    seedResult(h.ddb, ANON, '2026-09-12', { createdAt: Math.floor(Date.parse('2026-09-13T03:50:00Z') / 1000) });
+    seedResult(h.ddb, ANON, '2026-09-13', { createdAt: Math.floor(Date.parse('2026-09-13T04:10:00Z') / 1000) });
     expect(await deriveStreak(h.ddb, 'results', ANON, NOW)).toBe(2);
   });
 
   it('is alive without today being played: counts back from the newest official date', async () => {
     const h = makeHarness();
-    seedResult(h.ddb, ANON, '2026-08-10');
-    seedResult(h.ddb, ANON, '2026-08-11');
-    // Today (2026-08-14) unplayed: streak 2 means 2 consecutive dates ending 08-11.
+    seedResult(h.ddb, ANON, '2026-09-10');
+    seedResult(h.ddb, ANON, '2026-09-11');
+    // Today (2026-09-14) unplayed: streak 2 means 2 consecutive dates ending 08-11.
     expect(await deriveStreak(h.ddb, 'results', ANON, NOW)).toBe(2);
   });
 
   it('breaks at a missed date', async () => {
     const h = makeHarness();
-    seedResult(h.ddb, ANON, '2026-08-10');
-    seedResult(h.ddb, ANON, '2026-08-11');
-    // 2026-08-12 missed.
-    seedResult(h.ddb, ANON, '2026-08-13');
-    seedResult(h.ddb, ANON, '2026-08-14');
+    seedResult(h.ddb, ANON, '2026-09-10');
+    seedResult(h.ddb, ANON, '2026-09-11');
+    // 2026-09-12 missed.
+    seedResult(h.ddb, ANON, '2026-09-13');
+    seedResult(h.ddb, ANON, '2026-09-14');
     expect(await deriveStreak(h.ddb, 'results', ANON, NOW)).toBe(2);
   });
 
   it('a late result on an intervening date neither heals nor extends the streak (AE6)', async () => {
     const h = makeHarness();
-    seedResult(h.ddb, ANON, '2026-08-11');
-    seedResult(h.ddb, ANON, '2026-08-12');
-    seedResult(h.ddb, ANON, '2026-08-13', { late: true }); // archive make-up play
-    seedResult(h.ddb, ANON, '2026-08-14');
+    seedResult(h.ddb, ANON, '2026-09-11');
+    seedResult(h.ddb, ANON, '2026-09-12');
+    seedResult(h.ddb, ANON, '2026-09-13', { late: true }); // archive make-up play
+    seedResult(h.ddb, ANON, '2026-09-14');
     expect(await deriveStreak(h.ddb, 'results', ANON, NOW)).toBe(1);
   });
 
   it('a late result NEWER than the last official one does not move the anchor', async () => {
     const h = makeHarness();
-    seedResult(h.ddb, ANON, '2026-08-09');
-    seedResult(h.ddb, ANON, '2026-08-10');
-    seedResult(h.ddb, ANON, '2026-08-13', { late: true });
+    seedResult(h.ddb, ANON, '2026-09-09');
+    seedResult(h.ddb, ANON, '2026-09-10');
+    seedResult(h.ddb, ANON, '2026-09-13', { late: true });
     expect(await deriveStreak(h.ddb, 'results', ANON, NOW)).toBe(2);
   });
 
   it('treats an expired anonymous row as absent', async () => {
     const h = makeHarness();
-    seedResult(h.ddb, ANON, '2026-08-13');
-    seedResult(h.ddb, ANON, '2026-08-14', { expiresAt: Math.floor(NOW / 1000) - 1 });
+    seedResult(h.ddb, ANON, '2026-09-13');
+    seedResult(h.ddb, ANON, '2026-09-14', { expiresAt: Math.floor(NOW / 1000) - 1 });
     expect(await deriveStreak(h.ddb, 'results', ANON, NOW)).toBe(1);
   });
 
@@ -216,10 +216,10 @@ describe('streak derivation', () => {
       seedResult(h.ddb, ANON, date);
       date = previousDate(date);
     }
-    // ...then a gap, then a 3-day current streak ending 2026-08-14.
-    seedResult(h.ddb, ANON, '2026-08-12');
-    seedResult(h.ddb, ANON, '2026-08-13');
-    seedResult(h.ddb, ANON, '2026-08-14');
+    // ...then a gap, then a 3-day current streak ending 2026-09-14.
+    seedResult(h.ddb, ANON, '2026-09-12');
+    seedResult(h.ddb, ANON, '2026-09-13');
+    seedResult(h.ddb, ANON, '2026-09-14');
 
     const queries: { limit: number | undefined; returned: number; forward: unknown }[] = [];
     h.ddb.onQuery((table, input, returned) => {
@@ -250,8 +250,8 @@ describe('streak derivation', () => {
       claimedAt: nowSec,
       expiresAt: nowSec + 90 * 24 * 60 * 60,
     });
-    seedResult(h.ddb, ANON, '2026-08-13');
-    seedResult(h.ddb, ANON, '2026-08-14');
+    seedResult(h.ddb, ANON, '2026-09-13');
+    seedResult(h.ddb, ANON, '2026-09-14');
     // Descending, the marker is the FIRST row: it must not anchor the streak
     // (its missing `late` reads official) nor reach previousDate('meta').
     expect(await deriveStreak(h.ddb, 'results', ANON, NOW)).toBe(2);
@@ -269,7 +269,7 @@ describe('streak derivation', () => {
 
   it('mid-claim state: transferred rows without TTL derive the same streak as a clean fixture', async () => {
     const h = makeHarness();
-    const dates = ['2026-08-11', '2026-08-12', '2026-08-13', '2026-08-14'];
+    const dates = ['2026-09-11', '2026-09-12', '2026-09-13', '2026-09-14'];
     // "sub-x" as a claim rerun would leave it: TTL cleared, original anonymous
     // attemptIds and old createdAt stamps preserved.
     for (const d of dates) {
@@ -287,8 +287,8 @@ describe('streak derivation', () => {
 describe('GET /streak', () => {
   it('returns the current streak for the anonymous x-anon-id identity', async () => {
     const h = makeHarness();
-    seedResult(h.ddb, ANON, '2026-08-13');
-    seedResult(h.ddb, ANON, '2026-08-14');
+    seedResult(h.ddb, ANON, '2026-09-13');
+    seedResult(h.ddb, ANON, '2026-09-14');
     const res = await call(h.app, 'GET', '/streak', { headers: { 'x-anon-id': ANON } });
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ streak: 2 });
@@ -296,12 +296,12 @@ describe('GET /streak', () => {
 
   it('honors the optional ?date= upper bound', async () => {
     const h = makeHarness();
-    seedResult(h.ddb, ANON, '2026-08-10');
-    seedResult(h.ddb, ANON, '2026-08-11');
-    seedResult(h.ddb, ANON, '2026-08-14');
+    seedResult(h.ddb, ANON, '2026-09-10');
+    seedResult(h.ddb, ANON, '2026-09-11');
+    seedResult(h.ddb, ANON, '2026-09-14');
     const asOf = await call(h.app, 'GET', '/streak', {
       headers: { 'x-anon-id': ANON },
-      query: { date: '2026-08-11' },
+      query: { date: '2026-09-11' },
     });
     expect(asOf.body).toEqual({ streak: 2 });
     const current = await call(h.app, 'GET', '/streak', { headers: { 'x-anon-id': ANON } });
@@ -321,15 +321,15 @@ describe('GET /stats', () => {
     const h = makeHarness();
     const cookie = await signIn(h);
     // over-optimal values: 0, 0, 1, 2, 5, 9 (buckets: 0->2, 1->1, 2->1, 5+->2)
-    seedResult(h.ddb, 'sub-1', '2026-08-08', { moves: 10, optimalMoves: 10 });
-    seedResult(h.ddb, 'sub-1', '2026-08-09', { moves: 8, optimalMoves: 8 });
-    seedResult(h.ddb, 'sub-1', '2026-08-10', { moves: 11, optimalMoves: 10 });
-    seedResult(h.ddb, 'sub-1', '2026-08-11', { moves: 12, optimalMoves: 10 });
-    seedResult(h.ddb, 'sub-1', '2026-08-13', { moves: 15, optimalMoves: 10 });
-    seedResult(h.ddb, 'sub-1', '2026-08-14', { moves: 19, optimalMoves: 10 });
+    seedResult(h.ddb, 'sub-1', '2026-09-08', { moves: 10, optimalMoves: 10 });
+    seedResult(h.ddb, 'sub-1', '2026-09-09', { moves: 8, optimalMoves: 8 });
+    seedResult(h.ddb, 'sub-1', '2026-09-10', { moves: 11, optimalMoves: 10 });
+    seedResult(h.ddb, 'sub-1', '2026-09-11', { moves: 12, optimalMoves: 10 });
+    seedResult(h.ddb, 'sub-1', '2026-09-13', { moves: 15, optimalMoves: 10 });
+    seedResult(h.ddb, 'sub-1', '2026-09-14', { moves: 19, optimalMoves: 10 });
     // Late and expired rows must not appear anywhere in the aggregates.
-    seedResult(h.ddb, 'sub-1', '2026-08-12', { late: true, moves: 30, optimalMoves: 10 });
-    seedResult(h.ddb, 'sub-1', '2026-08-01', {
+    seedResult(h.ddb, 'sub-1', '2026-09-12', { late: true, moves: 30, optimalMoves: 10 });
+    seedResult(h.ddb, 'sub-1', '2026-09-01', {
       moves: 40,
       optimalMoves: 10,
       expiresAt: Math.floor(NOW / 1000) - 1,
@@ -349,7 +349,7 @@ describe('GET /stats', () => {
 
   it('returns the zero-games shape for an identity with no official results', async () => {
     const h = makeHarness();
-    seedResult(h.ddb, ANON, '2026-08-12', { late: true }); // late-only history
+    seedResult(h.ddb, ANON, '2026-09-12', { late: true }); // late-only history
     const res = await call(h.app, 'GET', '/stats', { headers: { 'x-anon-id': ANON } });
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
@@ -371,8 +371,8 @@ describe('GET /stats', () => {
       claimedAt: nowSec,
       expiresAt: nowSec + 90 * 24 * 60 * 60,
     });
-    seedResult(h.ddb, ANON, '2026-08-13', { moves: 10, optimalMoves: 10 });
-    seedResult(h.ddb, ANON, '2026-08-14', { moves: 11, optimalMoves: 10 });
+    seedResult(h.ddb, ANON, '2026-09-13', { moves: 10, optimalMoves: 10 });
+    seedResult(h.ddb, ANON, '2026-09-14', { moves: 11, optimalMoves: 10 });
 
     const stats = await call(h.app, 'GET', '/stats', { headers: { 'x-anon-id': ANON } });
     expect(stats.status).toBe(200);
@@ -401,8 +401,8 @@ describe('streak in score flow responses', () => {
   it('POST /score/submit and GET /result both carry the derived streak', async () => {
     const h = makeHarness();
     const cookie = await signIn(h);
-    seedResult(h.ddb, 'sub-1', '2026-08-12');
-    seedResult(h.ddb, 'sub-1', '2026-08-13');
+    seedResult(h.ddb, 'sub-1', '2026-09-12');
+    seedResult(h.ddb, 'sub-1', '2026-09-13');
     const submit = await call(h.app, 'POST', '/score/submit', {
       body: {
         date: TODAY,

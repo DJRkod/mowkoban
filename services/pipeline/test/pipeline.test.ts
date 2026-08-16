@@ -51,6 +51,12 @@ describe('generate', () => {
     for (const item of pools) {
       expect(item.date).toBe(`pool#${item.bucket}#${item.signature}`);
       expect(item.level).toBeDefined();
+      // KTD5 size ramp: every banked board is square, 6x6..12x12, and its
+      // pool bucket is its size's weekday (size - 6).
+      expect(item.level.size.rows).toBe(item.level.size.cols);
+      expect(item.level.size.rows).toBeGreaterThanOrEqual(6);
+      expect(item.level.size.rows).toBeLessThanOrEqual(12);
+      expect(item.bucket).toBe(item.level.size.rows - 6);
       expect(item.solution.cells.length).toBe(item.moves + 1);
       expect(item.solution.directions.length).toBe(item.moves);
       expect(item.moves).toBe(item.optimalMoves);
@@ -105,9 +111,13 @@ describe('assign-calendar', () => {
     // No puzzle on two dates.
     const signatures = days.map((d) => d.signature);
     expect(new Set(signatures).size).toBe(30);
-    // Each date's weekday matches its puzzle's bucket, and the pool item is flagged.
+    // Each date's weekday matches its puzzle's bucket, the served board is
+    // the weekday's size (KTD5: size = weekday + 6), and the pool item is
+    // flagged.
     for (const day of days) {
       expect(day.bucket).toBe(weekdayOfDate(day.date));
+      expect(day.level.size.rows).toBe(day.bucket + 6);
+      expect(day.level.size.cols).toBe(day.bucket + 6);
       const pool = bank.get(`pool#${day.bucket}#${day.signature}`)!;
       expect(pool['scheduled']).toBe(day.date);
     }
@@ -132,6 +142,17 @@ describe('assign-calendar', () => {
 
     const verify = await runVerify(deps, { today: TODAY });
     expect(verify.gaps).toHaveLength(0);
+  });
+
+  it('beta weekend: Sat 2026-08-15 gets 11x11, Sun 2026-08-16 gets 12x12, Mon 2026-08-17 gets 6x6', async () => {
+    const { deps, bank } = makeDeps();
+    await seedBank(deps);
+    const report = await runAssignCalendar(deps, { startDate: '2026-08-15', days: 3 });
+    expect(report.assigned).toBe(3);
+    const byDate = new Map(dayItems(bank).map((d) => [d.date, d]));
+    expect(byDate.get('2026-08-15')!.level.size).toEqual({ rows: 11, cols: 11 });
+    expect(byDate.get('2026-08-16')!.level.size).toEqual({ rows: 12, cols: 12 });
+    expect(byDate.get('2026-08-17')!.level.size).toEqual({ rows: 6, cols: 6 });
   });
 
   it('re-running assignment is a byte-identical no-op for assigned dates', async () => {

@@ -21,15 +21,15 @@ import { createMintLimiter } from '../src/score/rateLimit';
 const SITE_ORIGIN = 'https://mowkoban.test';
 
 /** 12:00Z on the fixture "today" (matches stats.test.ts conventions). */
-const NOW = Date.parse('2026-08-14T12:00:00Z');
-const TODAY = '2026-08-14';
-const YESTERDAY = '2026-08-13';
+const NOW = Date.parse('2026-09-14T12:00:00Z');
+const TODAY = '2026-09-14';
+const YESTERDAY = '2026-09-13';
 
 const OWNER_SUB = 'owner-sub-google';
 
 const config: ApiConfig = {
   googleClientId: 'test-client-id.apps.googleusercontent.com',
-  siteOrigin: SITE_ORIGIN,
+  siteOrigins: [SITE_ORIGIN],
   ownerSub: OWNER_SUB,
   tables: {
     users: 'users',
@@ -225,7 +225,7 @@ describe('POST /beacon kind visit (server-side day-2 detection)', () => {
 
   it('never increments when the first-ever result is long ago, even with a result yesterday', async () => {
     const h = makeHarness();
-    seedResult(h.ddb, ANON, '2026-08-01'); // first-ever
+    seedResult(h.ddb, ANON, '2026-09-01'); // first-ever
     seedResult(h.ddb, ANON, YESTERDAY);
     const res = await call(h.app, 'POST', '/beacon', {
       body: { kind: 'visit' },
@@ -309,19 +309,19 @@ describe('GET /owner/stats', () => {
       flaggedCount: 1,
     });
     // Outside the 30-day window: must not contribute anywhere.
-    h.ddb.seed('counters', { counterId: 'share-tap#2026-07-15', count: 99 });
-    h.ddb.seed('counters', { counterId: 'agg#2026-07-15', flaggedCount: 99 });
+    h.ddb.seed('counters', { counterId: 'share-tap#2026-08-15', count: 99 });
+    h.ddb.seed('counters', { counterId: 'agg#2026-08-15', flaggedCount: 99 });
 
     const res = await call(h.app, 'GET', '/owner/stats', { cookie });
     expect(res.status).toBe(200);
     const days = res.body.days as { date: string; shareTaps: number; day2Returns: number }[];
     expect(days).toHaveLength(30);
     // Ascending, oldest first, ending today (window = today-29 .. today UTC).
-    expect(days[0]!.date).toBe('2026-07-16');
+    expect(days[0]!.date).toBe('2026-08-16');
     expect(days[29]!.date).toBe(TODAY);
     expect(days[29]).toEqual({ date: TODAY, shareTaps: 5, day2Returns: 3 });
     expect(days[28]).toEqual({ date: YESTERDAY, shareTaps: 2, day2Returns: 0 });
-    expect(days[0]).toEqual({ date: '2026-07-16', shareTaps: 0, day2Returns: 0 });
+    expect(days[0]).toEqual({ date: '2026-08-16', shareTaps: 0, day2Returns: 0 });
     expect(res.body.flaggedResults).toBe(3);
   });
 

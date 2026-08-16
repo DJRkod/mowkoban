@@ -9,11 +9,12 @@
 // endpoints return their zero shape (streak 0 / zero games) — never an error.
 //
 // Streak semantics (the one derivation, used by every surface): streak N means
-// N consecutive puzzle dates with an official (late:false) result, ending at
-// the identity's MOST RECENT official date. Puzzle dates are date-only UTC
-// strings — the server never learns a timezone — so a streak is alive whether
-// or not today has been played yet. Late (archive) results never extend or
-// heal a streak.
+// N consecutive puzzle dates with an official result, ending at the identity's
+// MOST RECENT official date. Official means late:false AND not an Open Beta
+// date (see beta.ts — dates before OPEN_BETA_END_DATE never count). Puzzle
+// dates are date-only UTC strings — the server never learns a timezone — so a
+// streak is alive whether or not today has been played yet. Late (archive)
+// results and beta results never extend or heal a streak.
 
 /** Response for GET /streak. `?date=` bounds the walk: the streak ending at
  * the newest official result on or before that date. */
@@ -24,8 +25,8 @@ export interface StreakResponse {
 /** Number of buckets in StatsResponse.distribution (over-optimal 0..4, 5+). */
 export const DISTRIBUTION_BUCKETS = 6;
 
-/** Response for GET /stats. Aggregated from official (late:false) results
- * only; late and expired-anonymous rows appear nowhere. */
+/** Response for GET /stats. Aggregated from official results only (late:false
+ * and not a beta date); late, beta, and expired-anonymous rows appear nowhere. */
 export interface StatsResponse {
   /** Official games recorded. Everything below is null/zero when this is 0. */
   gamesPlayed: number;

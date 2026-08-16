@@ -16,6 +16,11 @@ import type { Plugin } from 'vite';
  * (The config loader runs in plain Node, which can't import game-core's TS
  * source directly, so the level is baked to JSON.) */
 import fixture from './fixture.json';
+/* Relative source import (not the '@mowkoban/api-contract' bare specifier):
+ * the vite config loader bundles relative TS with esbuild, but bare workspace
+ * imports resolve at plain-Node runtime, which can't load the package's .ts
+ * entry (same constraint as the game-core note above). */
+import { isBetaDate } from '../../../packages/api-contract/src/beta';
 
 /* The web package deliberately has no @types/node, so the middleware req/res
  * are typed by these minimal local shapes (only what the mock touches). */
@@ -54,7 +59,10 @@ export function mockApi(): Plugin {
     wasted: 3,
     timeMs: 111000,
     late: false,
-    streak: 1,
+    // Beta parity with the real server: beta is ALWAYS an explicit boolean;
+    // streak is OMITTED on beta results (no streak claim for a beta game).
+    beta: isBetaDate(yesterday),
+    ...(isBetaDate(yesterday) ? {} : { streak: 1 }),
   });
 
   return {
@@ -98,7 +106,10 @@ export function mockApi(): Plugin {
               wasted: Math.max(0, body.directions.length - generated.optimalMoves),
               timeMs: body.clientElapsedMs,
               late: false,
-              streak: 1,
+              // Same beta rule as the server: explicit boolean, streak
+              // omitted on beta results.
+              beta: isBetaDate(body.date),
+              ...(isBetaDate(body.date) ? {} : { streak: 1 }),
             };
             submitted.set(body.date, result);
             send(200, { ...result, anonId: 'ab'.repeat(16) });

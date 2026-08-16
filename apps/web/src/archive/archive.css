@@ -39,7 +39,8 @@
   color: var(--color-accent);
 }
 
-.archive__late {
+.archive__late,
+.archive__beta {
   font-size: 0.75em;
   color: var(--color-text-muted);
   text-transform: uppercase;

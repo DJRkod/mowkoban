@@ -162,6 +162,43 @@ describe('archive list', () => {
   });
 });
 
+describe('Open Beta in the archive (U4)', () => {
+  it('tags beta rows from the row beta field, beside the late tag', async () => {
+    listEntries = [
+      { date: YESTERDAY, moves: 4, optimalMoves: 2, late: false, beta: true },
+      { date: '2026-08-11', moves: 5, optimalMoves: 2, late: true },
+    ];
+    const r = renderArchive();
+    const list = await r.findByTestId('archive-list');
+    const betaRow = list.querySelector(`[data-date="${YESTERDAY}"]`)!;
+    expect(betaRow.querySelector('.archive__beta')).toBeTruthy();
+    expect(betaRow.textContent).toMatch(/beta/i);
+    const plainRow = list.querySelector('[data-date="2026-08-11"]')!;
+    expect(plainRow.querySelector('.archive__beta')).toBeNull();
+    expect(plainRow.textContent).not.toMatch(/beta/i);
+  });
+
+  it('the day banner for a beta date says results don\'t count, without asserting lateness', async () => {
+    listEntries = [];
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    navigate(`#/archive/${YESTERDAY}`); // 2026-08-13 < OPEN_BETA_END_DATE
+    await r.findByTestId('attempt-ready');
+    expect(r.container.textContent).toMatch(/don't count toward streaks or history/i);
+    expect(r.container.textContent).not.toMatch(/record as late/i);
+  });
+
+  it('the day banner keeps the records-as-late claim for genuinely archived official dates', async () => {
+    vi.setSystemTime(new Date('2026-08-20T12:00:00'));
+    listEntries = [];
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    navigate('#/archive/2026-08-18'); // official, archived
+    await r.findByTestId('attempt-ready');
+    expect(r.container.textContent).toMatch(/record as late and never count as official/i);
+  });
+});
+
 describe('archive day selection', () => {
   it('clicking an unplayed date mounts AttemptFlow behind its Ready screen for that date', async () => {
     listEntries = [];

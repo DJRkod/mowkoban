@@ -214,6 +214,17 @@ describe("edge stack", () => {
     expect(csp).toContain("frame-src https://accounts.google.com/gsi/");
     expect(csp).toContain("connect-src 'self' https://accounts.google.com/gsi/");
   });
+
+  it("exports the identifiers the deploy steps need", () => {
+    templates.edge.hasOutput("SiteBucketName", {});
+    templates.edge.hasOutput("PuzzlesBucketName", {});
+    templates.edge.hasOutput("DistributionId", {});
+    templates.edge.hasOutput("DistributionDomain", {});
+    // NameServers/HostedZoneId only exist when domainEnabled=true; this app
+    // synthesizes with the default (offline) gate, so they must be absent.
+    const outputs = templates.edge.toJSON().Outputs ?? {};
+    expect(outputs).not.toHaveProperty("HostedZoneId");
+  });
 });
 
 describe("api stack", () => {
@@ -226,6 +237,67 @@ describe("api stack", () => {
       Architectures: ["arm64"],
     });
     templates.api.resourceCountIs("AWS::ApiGatewayV2::Route", 1);
+  });
+
+  it("the API Lambda runs the real services/api handler with the full env contract", () => {
+    const fns = templates.api.findResources("AWS::Lambda::Function");
+    expect(Object.keys(fns)).toHaveLength(1);
+    const fn = Object.values(fns)[0] as any;
+    // Real bundled asset, not the stub: the config contract's env is present.
+    const env = fn.Properties.Environment?.Variables ?? {};
+    for (const key of [
+      "GOOGLE_CLIENT_ID",
+      "SITE_ORIGIN",
+      "ORIGIN_VERIFY_SECRET",
+      "OWNER_SUB",
+      "TABLE_USERS",
+      "TABLE_SESSIONS",
+      "TABLE_RESULTS",
+      "TABLE_ATTEMPTS",
+      "TABLE_FRIENDS",
+      "TABLE_BANK",
+      "TABLE_COUNTERS",
+    ]) {
+      expect(env, `missing env var ${key}`).toHaveProperty(key);
+    }
+    expect(fn.Properties.Handler).toMatch(/handler$/);
+  });
+
+  it("origin-verify and owner-sub come from SSM, never from code", () => {
+    const params = templates.api.toJSON().Parameters ?? {};
+    const ssmNames = Object.values(params)
+      .filter((p: any) => String(p.Type).startsWith("AWS::SSM::Parameter::Value"))
+      .map((p: any) => p.Default);
+    expect(ssmNames).toContain("/mowkoban/origin-verify");
+    expect(ssmNames).toContain("/mowkoban/owner-sub");
+  });
+
+  it("grants read/write on six tables and read-only on the bank", () => {
+    const policies = templates.api.findResources("AWS::IAM::Policy");
+    const statements = Object.values(policies).flatMap(
+      (p: any) => p.Properties.PolicyDocument.Statement as any[],
+    );
+    // Each grant emits a table-actions statement plus a stream-actions
+    // statement (GetRecords/GetShardIterator); assert on the table ones.
+    const ddbStatements = statements.filter((s) =>
+      [s.Action].flat().includes("dynamodb:GetItem"),
+    );
+    expect(ddbStatements).toHaveLength(7);
+    const writable = ddbStatements.filter((s) =>
+      [s.Action].flat().includes("dynamodb:PutItem"),
+    );
+    const readOnly = ddbStatements.filter(
+      (s) => ![s.Action].flat().includes("dynamodb:PutItem"),
+    );
+    expect(writable).toHaveLength(6);
+    expect(readOnly).toHaveLength(1); // the bank table
+    for (const s of ddbStatements) {
+      expect([s.Action].flat()).not.toContain("dynamodb:*");
+    }
+  });
+
+  it("exports the API endpoint", () => {
+    templates.api.hasOutput("ApiEndpoint", {});
   });
 
   it("default stage has throttling configured", () => {
@@ -269,6 +341,51 @@ describe("jobs stack", () => {
     templates.jobs.hasResourceProperties("AWS::CloudWatch::Alarm", {
       Namespace: "AWS/Billing",
       MetricName: "EstimatedCharges",
+    });
+  });
+
+  it("the publish Lambda runs the real pipeline handler; recalibrate stays a stub", () => {
+    const fns = templates.jobs.findResources("AWS::Lambda::Function");
+    expect(Object.keys(fns)).toHaveLength(2);
+    const envs = Object.values(fns).map(
+      (f: any) => f.Properties.Environment?.Variables,
+    );
+    // Publish: real bundled handler with the pipeline env contract.
+    const publishEnv = envs.find((e) => e !== undefined);
+    expect(publishEnv).toHaveProperty("BANK_TABLE");
+    expect(publishEnv).toHaveProperty("PUZZLES_BUCKET");
+    // Recalibrate: deliberately still the stub (U16) — no env at all.
+    expect(envs.filter((e) => e === undefined)).toHaveLength(1);
+  });
+
+  it("the publish Lambda can write puzzle objects and stamp the bank", () => {
+    const policies = templates.jobs.findResources("AWS::IAM::Policy");
+    const statements = Object.values(policies).flatMap(
+      (p: any) => p.Properties.PolicyDocument.Statement as any[],
+    );
+    const actions = statements.flatMap((s) => [s.Action].flat());
+    expect(actions).toContain("s3:PutObject");
+    expect(actions).toContain("s3:GetObject*"); // HeadObject for verify
+    expect(actions).toContain("dynamodb:PutItem");
+    expect(actions).toContain("dynamodb:GetItem");
+    expect(actions).not.toContain("dynamodb:*");
+    expect(actions).not.toContain("s3:*");
+  });
+
+  it("the publish-failure alarm watches the real publish function", () => {
+    const fns = templates.jobs.findResources("AWS::Lambda::Function");
+    const publishLogicalId = Object.entries(fns).find(
+      ([, f]) => (f as any).Properties.Environment !== undefined,
+    )?.[0];
+    templates.jobs.hasResourceProperties("AWS::CloudWatch::Alarm", {
+      Namespace: "AWS/Lambda",
+      MetricName: "Errors",
+      Dimensions: Match.arrayWith([
+        Match.objectLike({
+          Name: "FunctionName",
+          Value: { Ref: publishLogicalId },
+        }),
+      ]),
     });
   });
 

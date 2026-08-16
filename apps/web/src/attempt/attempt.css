@@ -77,6 +77,12 @@
   font-style: italic;
 }
 
+/* Open Beta notes (U4): the ready-screen line and the result/recap note. */
+.attempt__beta {
+  font-style: italic;
+  color: var(--color-text-muted, inherit);
+}
+
 .attempt__unscored {
   font-size: 0.85rem;
   color: var(--color-text-muted, inherit);

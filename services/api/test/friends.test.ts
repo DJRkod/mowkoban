@@ -23,13 +23,13 @@ import { createLogger } from '../src/lib/log';
 import { createMintLimiter } from '../src/score/rateLimit';
 
 const SITE_ORIGIN = 'https://mowkoban.test';
-const NOW = Date.parse('2026-08-14T12:00:00Z');
-const TODAY = '2026-08-14';
+const NOW = Date.parse('2026-09-14T12:00:00Z');
+const TODAY = '2026-09-14';
 const TOKEN = /^[0-9a-f]{32}$/;
 
 const config: ApiConfig = {
   googleClientId: 'test-client-id.apps.googleusercontent.com',
-  siteOrigin: SITE_ORIGIN,
+  siteOrigins: [SITE_ORIGIN],
   tables: {
     users: 'users',
     sessions: 'sessions',
@@ -402,8 +402,8 @@ describe('GET /friends/today', () => {
     const h = makeHarness();
     const { alice, bob } = await twoUsers(h);
     await befriend(h, alice, bob);
-    seedResult(h.ddb, 'sub-b', '2026-08-12');
-    seedResult(h.ddb, 'sub-b', '2026-08-13');
+    seedResult(h.ddb, 'sub-b', '2026-09-12');
+    seedResult(h.ddb, 'sub-b', '2026-09-13');
     seedResult(h.ddb, 'sub-b', TODAY);
     const res = await call(h.app, 'GET', '/friends/today', {
       cookie: alice,

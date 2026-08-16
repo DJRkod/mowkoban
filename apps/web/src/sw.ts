@@ -29,7 +29,7 @@ interface ServiceWorkerScope {
 
 const sw = self as unknown as ServiceWorkerScope;
 
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v3';
 const CACHE_NAME = `mowkoban-${CACHE_VERSION}`;
 
 const SHELL_URLS = [

@@ -3,7 +3,8 @@
  * U15's friends list).
  *
  * Definition: streak N means N consecutive PUZZLE DATES with an official
- * (late:false) result, ending at the identity's most recent official date.
+ * (late:false, non-beta — see isOfficial) result, ending at the identity's
+ * most recent official date.
  * Dates are date-only UTC strings (YYYY-MM-DD) — the server never learns a
  * timezone — so a streak is alive whether or not today is played yet (AE3's
  * 23:50/00:10 pair is simply two consecutive calendar dates), and a late
@@ -16,9 +17,20 @@
  * account merge can never leave a stale counter behind).
  */
 import { QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { isBetaDate } from '@mowkoban/api-contract';
 import type { DocClientLike } from '../auth/sessions';
 import { liveItem } from '../score/ttl';
 import { isPuzzleDate } from '../score/window';
+
+/**
+ * Whether a result row is OFFICIAL — i.e. counts toward streaks and stats
+ * (go-live plan KTD2). Late results and Open Beta dates are recorded and
+ * displayed, but never counted. This is THE one predicate both exclusion
+ * sites share (streak derivation here, history aggregation in stats/routes).
+ */
+export function isOfficial(row: { date: string; late: boolean }): boolean {
+  return !row.late && !isBetaDate(row.date);
+}
 
 /** Items fetched per page while walking backwards (bounds one round trip). */
 export const STREAK_PAGE_SIZE = 32;
@@ -75,13 +87,16 @@ export async function deriveStreak(
       if (asOfDate !== undefined && item.date > asOfDate) continue;
       if (expected === undefined) {
         // Anchoring: the newest OFFICIAL result starts the streak; newer late
-        // results are skipped — they never move the anchor (AE6).
-        if (item.late) continue;
+        // or beta results are skipped — they never move the anchor (AE6).
+        if (!isOfficial(item)) continue;
         streak = 1;
         expected = previousDate(item.date);
       } else if (item.date === expected) {
-        // A late result here means the date has no official result: gap.
-        if (item.late) return streak;
+        // A non-official result here means the date has no official result:
+        // gap. (A beta date here also ENDS the walk without breaking anything
+        // already counted — every date before it is beta too, so nothing older
+        // could ever extend the streak.)
+        if (!isOfficial(item)) return streak;
         streak += 1;
         expected = previousDate(expected);
       } else {

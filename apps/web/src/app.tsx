@@ -9,11 +9,13 @@
  *   - The top bar date slot is `[data-slot="date"]`; U9 fills it with the
  *     puzzle date.
  */
-import { Component, Show, For } from 'solid-js';
+import { Component, Show, For, createSignal, onMount, onCleanup } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import { adsEnabled } from './config';
+import { dateForToday, isBetaNow } from './attempt/date';
 import { useCurrentView, viewHref, ViewName } from './router';
 import { AccountView } from './account/AccountView';
+import { AboutView } from './about/AboutView';
 import { PrivacyView } from './legal/PrivacyView';
 import { ArchiveView } from './archive/ArchiveView';
 import { FriendsView } from './friends/FriendsView';
@@ -28,6 +30,7 @@ const NAV_ITEMS: { name: ViewName; label: string }[] = [
   { name: 'archive', label: 'Archive' },
   { name: 'friends', label: 'Friends' },
   { name: 'account', label: 'Account' },
+  { name: 'about', label: 'About' },
 ];
 
 const DEFAULT_VIEWS: Record<ViewName, Component> = {
@@ -36,7 +39,41 @@ const DEFAULT_VIEWS: Record<ViewName, Component> = {
   archive: ArchiveView,
   friends: FriendsView,
   account: AccountView,
+  about: AboutView,
   privacy: PrivacyView,
+};
+
+/** Open Beta topbar badge (U4/KTD4): ambient, CLIENT-derived from the local
+ * date (recorded-outcome messaging instead renders only from the server's
+ * `beta` wire field). Rendered as its own element BESIDE the mode slot —
+ * never inside it, because Replay writes that slot imperatively and clears
+ * it on cleanup (AE5: badge and "Replay — not scored" must coexist). */
+export const BetaBadge: Component<{
+  /** Overrides the client date; defaults to `dateForToday()`. Tests pass this
+   * explicitly so both sides of the boundary are deterministic. */
+  today?: string | undefined;
+}> = (props) => {
+  // Live client date so a tab left open across the beta's final midnight drops
+  // the badge without a reload (R9/AE4) — same recheck seam as TodayView.
+  const [date, setDate] = createSignal(dateForToday());
+  const recheck = () => setDate(dateForToday());
+
+  onMount(() => {
+    document.addEventListener('visibilitychange', recheck);
+    window.addEventListener('focus', recheck);
+  });
+  onCleanup(() => {
+    document.removeEventListener('visibilitychange', recheck);
+    window.removeEventListener('focus', recheck);
+  });
+
+  return (
+    <Show when={isBetaNow(props.today ?? date())}>
+      <a class="topbar__beta" href="#/about">
+        Open Beta
+      </a>
+    </Show>
+  );
 };
 
 /** R23: renders nothing at all (zero height) unless ads are enabled. */
@@ -46,7 +83,11 @@ const AdSlot: Component = () => (
   </Show>
 );
 
-export const App: Component<{ views?: Partial<Record<ViewName, Component>> }> = (props) => {
+export const App: Component<{
+  views?: Partial<Record<ViewName, Component>>;
+  /** Client date override for the beta badge (tests); defaults to today. */
+  today?: string;
+}> = (props) => {
   const view = useCurrentView();
   const views = { ...DEFAULT_VIEWS, ...props.views };
   return (
@@ -61,6 +102,7 @@ export const App: Component<{ views?: Partial<Record<ViewName, Component>> }> = 
         {/* Mode badge (e.g. "Replay — not scored"); views fill it like the
             date slot. Empty = hidden, so it costs no space normally. */}
         <span class="topbar__mode" data-slot="mode" />
+        <BetaBadge today={props.today} />
         <ThemeSwitcher />
         <nav class="topbar__nav" aria-label="Main">
           <For each={NAV_ITEMS}>{(item) => <a href={viewHref(item.name)}>{item.label}</a>}</For>
