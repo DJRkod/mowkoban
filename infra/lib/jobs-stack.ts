@@ -56,6 +56,7 @@ export class JobsStack extends Stack {
       environment: {
         BANK_TABLE: props.bankTable.tableName,
         PUZZLES_BUCKET: props.puzzlesBucket.bucketName,
+        // Set below once the topic exists (addEnvironment avoids a cycle).
       },
     });
     // publish reads the horizon's day items and conditionally stamps
@@ -108,6 +109,12 @@ export class JobsStack extends Stack {
       alarm.addOkAction(new cloudwatchActions.SnsAction(alarmTopic));
       return alarm;
     };
+
+    // The nightly job also sends a plain-English low-reservoir email through
+    // the same topic (exact counts + refill command); the metric alarms stay
+    // as the can't-miss backstop.
+    publishFn.addEnvironment("ALARM_TOPIC_ARN", alarmTopic.topicArn);
+    alarmTopic.grantPublish(publishFn);
 
     // KTD13: alarm when fewer than 180 validated future days remain. The
     // pipeline publishes this custom metric daily; a missed publish means

@@ -10,11 +10,12 @@ import { CloudWatchClient } from '@aws-sdk/client-cloudwatch';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { S3Client } from '@aws-sdk/client-s3';
+import { SNSClient } from '@aws-sdk/client-sns';
 
 import type { CommandSender, PipelineDeps } from './deps.js';
 import { runDepthReport, type DepthReport } from './depth.js';
 import { isoDateUTC } from './layout.js';
-import { publishDepthMetrics } from './metrics.js';
+import { composeReservoirNotice, publishDepthMetrics, publishReservoirNotice } from './metrics.js';
 import { runPublish, runVerify, type PublishReport, type VerifyReport } from './publish.js';
 
 export function realDeps(): PipelineDeps {
@@ -48,10 +49,30 @@ export async function publishAndVerify(
   return { publish, verify, depth };
 }
 
+/** Human-readable low-reservoir email (ops-only), alongside the metric-driven
+ * alarms: the alarms are the can't-miss safety net (they also fire on a dead
+ * job via missing data); this notice is the friendly version with exact
+ * counts and the refill command. No notice when nothing is low. */
+export async function notifyIfLow(
+  sns: CommandSender,
+  topicArn: string | undefined,
+  depth: DepthReport,
+  log: (line: string) => void,
+): Promise<void> {
+  const notice = composeReservoirNotice(depth);
+  if (notice === undefined) return;
+  if (!topicArn) {
+    log('reservoir low but ALARM_TOPIC_ARN unset; alarms remain the only notification');
+    return;
+  }
+  await publishReservoirNotice(sns, topicArn, notice);
+}
+
 export async function handler(_event: unknown): Promise<{ published: string[]; verified: string[]; futureDays: number; poolCounts: number[] }> {
   const deps = realDeps();
   const cw = new CloudWatchClient({});
   const { publish, verify, depth } = await publishAndVerify(deps, isoDateUTC(new Date()), cw);
+  await notifyIfLow(new SNSClient({}), process.env['ALARM_TOPIC_ARN'], depth, deps.log);
   return {
     published: publish.published,
     verified: verify.present,

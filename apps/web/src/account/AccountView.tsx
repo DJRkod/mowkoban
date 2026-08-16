@@ -58,7 +58,10 @@ export const AccountView: Component<{
   onMount(() => void refresh());
 
   function mountGisButton(container: HTMLElement) {
-    void renderSignInButton(container, googleClientId, (credential) => {
+    // Solid refs fire before the element is attached; GIS measures the
+    // container at render time, so defer one microtask past attachment.
+    void Promise.resolve().then(() =>
+      renderSignInButton(container, googleClientId, (credential) => {
       void (async () => {
         try {
           await signInWithGoogle(credential);
@@ -78,7 +81,8 @@ export const AccountView: Component<{
         }
         await refresh().catch(() => {});
       })();
-    }).catch(() => setError('Could not load Google sign-in.'));
+    }),
+    ).catch(() => setError('Could not load Google sign-in.'));
   }
 
   async function saveName() {

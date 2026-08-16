@@ -59,5 +59,16 @@ export async function renderSignInButton(
     client_id: clientId,
     callback: (response) => onCredential(response.credential),
   });
-  id.renderButton(container, { type: 'standard', theme: 'outline', size: 'large' });
+  // Explicit width + text force the full "Sign in with Google" button: GIS
+  // measures the container at render time, and a not-yet-laid-out (or
+  // zero-width) container makes it fall back to the bare icon ("big G").
+  id.renderButton(container, {
+    type: 'standard',
+    theme: 'outline',
+    size: 'large',
+    text: 'signin_with',
+    shape: 'rectangular',
+    logo_alignment: 'left',
+    width: 220,
+  });
 }

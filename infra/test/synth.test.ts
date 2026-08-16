@@ -389,6 +389,16 @@ describe("jobs stack", () => {
     expect(metricStatement.Condition).toEqual({
       StringEquals: { "cloudwatch:namespace": "Mowkoban" },
     });
+    // Human-readable reservoir notices: the job publishes to the alarm topic.
+    expect(actions).toContain("sns:Publish");
+  });
+
+  it("the publish Lambda knows the alarm topic for readable notices", () => {
+    const fns = templates.jobs.findResources("AWS::Lambda::Function");
+    const publishEnv = Object.values(fns)
+      .map((f: any) => f.Properties.Environment?.Variables)
+      .find((e) => e !== undefined);
+    expect(publishEnv).toHaveProperty("ALARM_TOPIC_ARN");
   });
 
   it("the publish-failure alarm watches the real publish function", () => {
