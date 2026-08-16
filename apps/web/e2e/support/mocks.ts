@@ -15,6 +15,10 @@ import type {
   ResultResponse,
   ScoreSubmitRequest,
 } from '@mowkoban/api-contract';
+// Relative source import: Playwright's TS loader skips node_modules, so the
+// workspace package's .ts entry can't provide runtime values here — types
+// above are erased, this one is real.
+import { isBetaDate } from '../../../../packages/api-contract/src/beta';
 import { localToday, type Fixture } from './fixture';
 
 export interface MockOptions {
@@ -69,7 +73,10 @@ export async function installMocks(
         wasted: Math.max(0, body.directions.length - fixture.optimalMoves),
         timeMs: body.clientElapsedMs,
         late: body.date < localToday(), // archive submissions record late (R17)
-        streak: opts.streak ?? 1,
+        // Beta parity with the server: flag beta-date results and OMIT streak
+        // (the request date is authoritative — a pinned browser clock changes
+        // the date the app submits, not this Node-side computation).
+        ...(isBetaDate(body.date) ? { beta: true } : { streak: opts.streak ?? 1 }),
       };
       submitted.set(body.date, result);
       return route.fulfill({

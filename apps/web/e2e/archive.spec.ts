@@ -2,6 +2,10 @@
  * tag (from the mocked results listing) and an unplayed one whose day mode
  * mounts the Ready screen behind the unofficial banner. */
 import { expect, test } from '@playwright/test';
+// Relative source import (Playwright's TS loader skips node_modules — see
+// support/mocks.ts): the banner text is date-dependent across the Open Beta
+// boundary, so the expectation must follow the same rule as the app.
+import { isBetaDate } from '../../../packages/api-contract/src/beta';
 import { loadFixture, localDaysAgo } from './support/fixture';
 import { installMocks } from './support/mocks';
 
@@ -38,8 +42,14 @@ test('archive lists played (+N, late) and unplayed (Ready screen) past dates', a
   await expect(unplayedRow.locator('.archive__play')).toHaveText('Play');
   await unplayedRow.getByRole('link').click();
 
+  // Beta dates get the honest Open-Beta banner instead of the records-late
+  // claim (ArchiveView derives this from the date alone).
   await expect(
-    page.getByText('Archive play — results record as late and never count as official.'),
+    page.getByText(
+      isBetaDate(unplayedDate)
+        ? "Open Beta date — results don't count toward streaks or history."
+        : 'Archive play — results record as late and never count as official.',
+    ),
   ).toBeVisible();
   await expect(page.getByTestId('attempt-ready')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
