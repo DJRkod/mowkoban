@@ -41,11 +41,9 @@ const ArchiveList: Component = () => {
   }
   onMount(() => void load());
 
-  /** Yesterday down to the range start (earliest played or default window). */
-  const dates = () => {
-    const played = [...results().keys()].sort();
-    return archiveDates(dateForToday(), played[0]);
-  };
+  /** Yesterday down to the range start (floored at the first official date;
+   * this identity's played Open Beta dates stay listed). */
+  const dates = () => archiveDates(dateForToday(), [...results().keys()]);
 
   return (
     <Switch>

@@ -14,8 +14,9 @@ import type { Level } from '@mowkoban/game-core/engine';
 import type { ResultListEntry } from '@mowkoban/api-contract';
 import { ArchiveView } from '../src/archive/ArchiveView';
 
-const TODAY = '2026-08-14';
-const YESTERDAY = '2026-08-13';
+/* Official-era fixture dates (post-launch; the list floors at 2026-08-17). */
+const TODAY = '2026-09-14';
+const YESTERDAY = '2026-09-13';
 
 /* 1x3 fixture; solution R, R. */
 function fixtureLevel(): Level {
@@ -108,7 +109,7 @@ describe('archive list', () => {
   it('renders played rows with +N (late tagged) and unplayed rows, descending, today absent', async () => {
     listEntries = [
       { date: YESTERDAY, moves: 4, optimalMoves: 2, late: false },
-      { date: '2026-08-11', moves: 5, optimalMoves: 2, late: true },
+      { date: '2026-09-11', moves: 5, optimalMoves: 2, late: true },
     ];
     const r = renderArchive();
     const list = await r.findByTestId('archive-list');
@@ -124,22 +125,38 @@ describe('archive list', () => {
     const played = rows.find((row) => row.getAttribute('data-date') === YESTERDAY)!;
     expect(played.textContent).toContain('+2');
     expect(played.textContent).not.toMatch(/late/i);
-    const late = rows.find((row) => row.getAttribute('data-date') === '2026-08-11')!;
+    const late = rows.find((row) => row.getAttribute('data-date') === '2026-09-11')!;
     expect(late.textContent).toContain('+3');
     expect(late.textContent).toMatch(/late/i);
 
     // Unplayed rows offer a play affordance.
-    const unplayed = rows.find((row) => row.getAttribute('data-date') === '2026-08-12')!;
+    const unplayed = rows.find((row) => row.getAttribute('data-date') === '2026-09-12')!;
     expect(unplayed.textContent).toMatch(/play/i);
   });
 
-  it('extends the range back to the identity earliest result when older than the default window', async () => {
-    listEntries = [{ date: '2026-06-01', moves: 3, optimalMoves: 2, late: true }];
+  it('never lists dates before the first official puzzle for a fresh identity', async () => {
+    listEntries = [];
     const r = renderArchive();
     const list = await r.findByTestId('archive-list');
     const dates = [...list.querySelectorAll('[data-date]')].map((row) => row.getAttribute('data-date'));
-    expect(dates[dates.length - 1]).toBe('2026-06-01');
-    expect(dates[0]).toBe(YESTERDAY);
+    // The default window (30 days back from 2026-09-14) would reach 2026-08-15,
+    // but no puzzle exists before launch: the list bottoms at 2026-08-17.
+    expect(dates[dates.length - 1]).toBe('2026-08-17');
+    expect(dates).not.toContain('2026-08-16');
+    expect(dates).not.toContain('2026-08-15');
+  });
+
+  it('keeps played Open Beta dates listed while dropping unplayed pre-launch dates', async () => {
+    listEntries = [{ date: '2026-08-16', moves: 3, optimalMoves: 2, late: false, beta: true }];
+    const r = renderArchive();
+    const list = await r.findByTestId('archive-list');
+    const dates = [...list.querySelectorAll('[data-date]')].map((row) => row.getAttribute('data-date'));
+    // The played beta date stays (R20/AE7: a recorded game never vanishes)...
+    expect(dates[dates.length - 1]).toBe('2026-08-16');
+    // ...but its unplayed pre-launch neighbor is not offered.
+    expect(dates).not.toContain('2026-08-15');
+    // The contiguous unplayed range still bottoms at the first official date.
+    expect(dates).toContain('2026-08-17');
   });
 
   it('shows skeleton rows while the results fetch is in flight', async () => {
@@ -182,7 +199,7 @@ describe('Open Beta in the archive (U4)', () => {
     listEntries = [];
     const r = renderArchive();
     await r.findByTestId('archive-list');
-    navigate(`#/archive/${YESTERDAY}`); // 2026-08-13 < OPEN_BETA_END_DATE
+    navigate('#/archive/2026-08-16'); // < OPEN_BETA_END_DATE
     await r.findByTestId('attempt-ready');
     expect(r.container.textContent).toMatch(/don't count toward streaks or history/i);
     expect(r.container.textContent).not.toMatch(/record as late/i);
