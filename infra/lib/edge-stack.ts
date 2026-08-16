@@ -86,7 +86,12 @@ export class EdgeStack extends Stack {
           },
           contentTypeOptions: { override: true }, // X-Content-Type-Options: nosniff
           referrerPolicy: {
-            referrerPolicy: cloudfront.HeadersReferrerPolicy.SAME_ORIGIN,
+            // Not SAME_ORIGIN: the GIS button iframe needs the embedding
+            // origin in the Referer, or accounts.google.com/gsi/button
+            // rejects it 400 ("origin is not allowed") and GIS falls back
+            // to unstyled markup. This policy sends origin-only cross-site.
+            referrerPolicy:
+              cloudfront.HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN,
             override: true,
           },
           contentSecurityPolicy: {
