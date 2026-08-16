@@ -110,8 +110,37 @@ Run in order; every step is idempotent.
 
 ## 2. Deployed-stage verification checklist
 
-Every row is **PENDING-DEPLOY**: it could not be executed in the local U18
-environment (no AWS credentials) and must be run against the deployed stage.
+Rows marked **PENDING-DEPLOY** have not yet been executed against the live
+stage; rows with a date were executed as recorded in the go-live log below.
+
+### Go-live execution log — 2026-08-16 (Open Beta, phase A + B)
+
+Deployed by the compound-engineering session with the owner present.
+Credentials: temporary root-session credentials via `aws login` (deviation
+from the scoped-IAM-user policy; accepted by the owner — temporary creds
+self-expire). Stack outputs: CloudFront `d21p2q0ahl9qa9.cloudfront.net`,
+distribution `EIU3D7AF5SJRT`, site bucket
+`mowkobanedge-sitebucket397a1860-hpibbpj16nvs`, puzzles bucket
+`mowkobanedge-puzzlesbuckete86bd436-0yle6mwxipao`, hosted zone
+`Z06940331K94TD5NBS3OO`. Bank: 1200 generated, 1096 dates assigned
+(3 years from 2026-08-15), 0 shortages; 7-day horizon published + verified.
+mowkoban.com resolves with a validated certificate (phase B complete).
+
+- D1 PASS 2026-08-16 — all four headers exact on `/` (curl).
+- D3 PASS 2026-08-16 — both bucket URLs return 403.
+- D4 PASS 2026-08-16 — raw execute-api without `x-origin-verify` → 403;
+  same route through CloudFront → 200.
+- D5 PASS (boundary observed) 2026-08-16 — 2026-08-18 gated 404 while
+  2026-08-16 serves; full boundary-time assertion still open.
+- D14 PARTIAL 2026-08-16 — alarms wired to SNS topic + owner email
+  (subscription confirmation pending); forced-ALARM test still open.
+- D20 PARTIAL 2026-08-16 — live Sunday puzzle is 12x12; Monday 6x6 check
+  opens with the 09:00 UTC gate.
+- D21 PARTIAL 2026-08-16 — third-origin POST → 403; CloudFront-origin
+  sign-in/submission pending owner test.
+- Open owner items: click the SNS confirmation email; first sign-in (then
+  set `/mowkoban/owner-sub` to the real Google sub and refresh MowkobanApi);
+  real beta submission (AE1 live check); remaining D2, D6-D13, D15-D19.
 
 | # | Check | How | Status |
 |---|---|---|---|
