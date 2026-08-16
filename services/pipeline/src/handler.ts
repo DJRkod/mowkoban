@@ -6,12 +6,15 @@
  * Environment: BANK_TABLE (default mowkoban-bank), PUZZLES_BUCKET
  * (default mowkoban-puzzles).
  */
+import { CloudWatchClient } from '@aws-sdk/client-cloudwatch';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { S3Client } from '@aws-sdk/client-s3';
 
-import type { PipelineDeps } from './deps.js';
+import type { CommandSender, PipelineDeps } from './deps.js';
+import { runDepthReport, type DepthReport } from './depth.js';
 import { isoDateUTC } from './layout.js';
+import { publishDepthMetrics } from './metrics.js';
 import { runPublish, runVerify, type PublishReport, type VerifyReport } from './publish.js';
 
 export function realDeps(): PipelineDeps {
@@ -24,21 +27,35 @@ export function realDeps(): PipelineDeps {
   };
 }
 
-/** Publish-then-verify, as one schedulable unit. */
+/** Threshold mirrored from BankDepthAlarm (KTD13); report-only here. */
+const DEPTH_THRESHOLD_DAYS = 180;
+
+/** Publish-then-verify-then-measure, as one schedulable unit. Metrics feed
+ * the BankDepth and PoolSpare alarms; a failed publish throws before the
+ * metrics, so missing data breaches those alarms too (by design). */
 export async function publishAndVerify(
   deps: PipelineDeps,
   today: string,
-): Promise<{ publish: PublishReport; verify: VerifyReport }> {
+  cw?: CommandSender,
+): Promise<{ publish: PublishReport; verify: VerifyReport; depth: DepthReport }> {
   const publish = await runPublish(deps, { today });
   const verify = await runVerify(deps, { today });
   if (verify.gaps.length > 0) {
     throw new Error(`publish horizon has gaps: ${verify.gaps.join(', ')}`);
   }
-  return { publish, verify };
+  const depth = await runDepthReport(deps, { today, thresholdDays: DEPTH_THRESHOLD_DAYS });
+  if (cw) await publishDepthMetrics(cw, depth);
+  return { publish, verify, depth };
 }
 
-export async function handler(_event: unknown): Promise<{ published: string[]; verified: string[] }> {
+export async function handler(_event: unknown): Promise<{ published: string[]; verified: string[]; futureDays: number; poolCounts: number[] }> {
   const deps = realDeps();
-  const { publish, verify } = await publishAndVerify(deps, isoDateUTC(new Date()));
-  return { published: publish.published, verified: verify.present };
+  const cw = new CloudWatchClient({});
+  const { publish, verify, depth } = await publishAndVerify(deps, isoDateUTC(new Date()), cw);
+  return {
+    published: publish.published,
+    verified: verify.present,
+    futureDays: depth.futureDays,
+    poolCounts: depth.poolCounts,
+  };
 }

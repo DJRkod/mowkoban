@@ -261,3 +261,52 @@ describe('depth-report', () => {
     expect(totalRemaining).toBe(generated.banked - 30);
   });
 });
+
+describe('depth metrics (daily Lambda)', () => {
+  it('publishAndVerify publishes BankFutureDays and 7 PoolSpareLevels series', async () => {
+    const { publishAndVerify } = await import('../src/handler.js');
+    const { deps, bank } = makeDeps();
+    const generated = await seedBank(deps, 40);
+    await runAssignCalendar(deps, { startDate: TODAY, days: 30 });
+    void bank;
+
+    const putInputs: Array<Record<string, unknown>> = [];
+    const cw = {
+      send: (command: { input: Record<string, unknown> }) => {
+        putInputs.push(command.input);
+        return Promise.resolve({});
+      },
+    };
+    const { depth } = await publishAndVerify(deps, TODAY, cw as never);
+
+    expect(putInputs).toHaveLength(1);
+    const input = putInputs[0]! as {
+      Namespace: string;
+      MetricData: Array<{ MetricName: string; Value: number; Dimensions?: Array<{ Name: string; Value: string }> }>;
+    };
+    expect(input.Namespace).toBe('Mowkoban');
+
+    const bankMetric = input.MetricData.find((m) => m.MetricName === 'BankFutureDays')!;
+    expect(bankMetric.Value).toBe(depth.futureDays);
+    expect(bankMetric.Value).toBeGreaterThan(0);
+
+    const poolMetrics = input.MetricData.filter((m) => m.MetricName === 'PoolSpareLevels');
+    expect(poolMetrics).toHaveLength(7);
+    for (let weekday = 0; weekday < 7; weekday++) {
+      const metric = poolMetrics.find((m) => m.Dimensions?.[0]?.Value === String(weekday))!;
+      expect(metric.Dimensions).toEqual([{ Name: 'Weekday', Value: String(weekday) }]);
+      expect(metric.Value).toBe(depth.poolCounts[weekday]);
+    }
+    const totalSpare = poolMetrics.reduce((a, m) => a + m.Value, 0);
+    expect(totalSpare).toBe(generated.banked - depth.futureDays);
+  });
+
+  it('publishAndVerify without a CloudWatch sender publishes nothing and still reports depth', async () => {
+    const { publishAndVerify } = await import('../src/handler.js');
+    const { deps } = makeDeps();
+    await seedBank(deps, 40);
+    await runAssignCalendar(deps, { startDate: TODAY, days: 30 });
+    const { depth } = await publishAndVerify(deps, TODAY);
+    expect(depth.poolCounts).toHaveLength(7);
+  });
+});

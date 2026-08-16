@@ -4,6 +4,7 @@ import * as cloudwatchActions from "aws-cdk-lib/aws-cloudwatch-actions";
 import type * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as events from "aws-cdk-lib/aws-events";
 import * as eventTargets from "aws-cdk-lib/aws-events-targets";
+import * as iam from "aws-cdk-lib/aws-iam";
 import type * as s3 from "aws-cdk-lib/aws-s3";
 import * as sns from "aws-cdk-lib/aws-sns";
 import * as snsSubscriptions from "aws-cdk-lib/aws-sns-subscriptions";
@@ -79,20 +80,27 @@ export class JobsStack extends Stack {
       description: "Weekly difficulty recalibration",
     });
 
-    // Alarm notifications: an SNS topic with the owner's email, supplied via
-    // `-c ownerEmail=...` at deploy. Without the context value no subscription
-    // is created (offline synth stays clean) — but every alarm still gets the
-    // topic action, so wiring the email later is a config-only redeploy. The
-    // subscriber must click SNS's confirmation email once.
+    // Alarm notifications: an SNS topic with the operators' emails, supplied
+    // via `-c alarmEmails=a@x,b@y` (comma-separated; legacy `-c ownerEmail=`
+    // still honored) at deploy. Ops-only — nothing user-facing. Without a
+    // context value no subscription is created (offline synth stays clean) —
+    // but every alarm still gets the topic action, so wiring emails later is
+    // a config-only redeploy. Each subscriber must click SNS's confirmation
+    // email once.
     const alarmTopic = new sns.Topic(this, "AlarmTopic", {
       displayName: "Mowkoban operational alarms",
     });
-    const ownerEmail = this.node.tryGetContext("ownerEmail") as
-      | string
-      | undefined;
-    if (ownerEmail) {
+    const alarmEmails = [
+      this.node.tryGetContext("alarmEmails") as string | undefined,
+      this.node.tryGetContext("ownerEmail") as string | undefined,
+    ]
+      .filter((v): v is string => typeof v === "string")
+      .flatMap((v) => v.split(","))
+      .map((v) => v.trim())
+      .filter((v) => v.length > 0);
+    for (const email of new Set(alarmEmails)) {
       alarmTopic.addSubscription(
-        new snsSubscriptions.EmailSubscription(ownerEmail),
+        new snsSubscriptions.EmailSubscription(email),
       );
     }
     const notify = (alarm: cloudwatch.Alarm) => {
@@ -147,5 +155,40 @@ export class JobsStack extends Stack {
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
       alarmDescription: "Estimated AWS charges exceeded the expected ceiling",
     }));
+
+    // Per-weekday spare-pool alarms: each weekday serves one fixed board size
+    // (Monday 6x6 ... Sunday 12x12), so a drained weekday pool is a drained
+    // SIZE. The daily job publishes PoolSpareLevels per weekday after
+    // publish-then-verify; <= 10 spares (or a missed job = missing data)
+    // emails the operators. Refill: `pipeline generate` tops up every pool.
+    const WEEKDAY_SIZES = ["Mon 6x6", "Tue 7x7", "Wed 8x8", "Thu 9x9", "Fri 10x10", "Sat 11x11", "Sun 12x12"];
+    for (let weekday = 0; weekday < 7; weekday++) {
+      notify(new cloudwatch.Alarm(this, `PoolSpareAlarm${weekday}`, {
+        metric: new cloudwatch.Metric({
+          namespace: "Mowkoban",
+          metricName: "PoolSpareLevels",
+          dimensionsMap: { Weekday: String(weekday) },
+          statistic: "Minimum",
+          period: Duration.hours(24),
+        }),
+        threshold: 10,
+        comparisonOperator:
+          cloudwatch.ComparisonOperator.LESS_THAN_OR_EQUAL_TO_THRESHOLD,
+        evaluationPeriods: 1,
+        treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+        alarmDescription: `10 or fewer spare ${WEEKDAY_SIZES[weekday]} levels remain in the pool`,
+      }));
+    }
+
+    // The daily job publishes the depth metrics itself.
+    publishFn.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["cloudwatch:PutMetricData"],
+        resources: ["*"],
+        conditions: {
+          StringEquals: { "cloudwatch:namespace": "Mowkoban" },
+        },
+      }),
+    );
   }
 }
