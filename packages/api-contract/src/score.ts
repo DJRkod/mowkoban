@@ -63,9 +63,13 @@ export interface ScoreSubmitResponse {
   timeMs: number;
   /** False only for official (in-window per KTD7) results. */
   late: boolean;
+  /** True for Open Beta puzzle dates (before OPEN_BETA_END_DATE): recorded and
+   * visible, but permanently excluded from streaks, stats, and history. */
+  beta?: boolean;
   /** Present only when the server minted a fresh anonymous identity. */
   anonId?: string;
-  /** Current streak derived after recording (U13); the share card shows it. */
+  /** Current streak derived after recording (U13); the share card shows it.
+   * OMITTED on beta results — no streak claim is ever made for a beta game. */
   streak?: number;
 }
 
@@ -79,6 +83,8 @@ export interface ResultListEntry {
   moves: number;
   optimalMoves: number;
   late: boolean;
+  /** True for Open Beta puzzle dates — listed and tagged, never counted. */
+  beta?: boolean;
 }
 
 /** Response for GET /results: the identity's played dates, descending. */
@@ -92,6 +98,10 @@ export interface ResultResponse {
   wasted: number;
   timeMs: number;
   late: boolean;
-  /** Current streak (U13) so the recap screen shows it without extra calls. */
+  /** True for Open Beta puzzle dates — the recap shows the beta note from
+   * this field only, never from a clock. */
+  beta?: boolean;
+  /** Current streak (U13) so the recap screen shows it without extra calls.
+   * OMITTED on beta results. */
   streak?: number;
 }
