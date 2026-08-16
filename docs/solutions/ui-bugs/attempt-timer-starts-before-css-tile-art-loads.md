@@ -12,6 +12,7 @@ symptoms:
 root_cause: async_timing
 resolution_type: code_fix
 severity: medium
+last_updated: 2026-08-15
 tags: [css-background-image, lazy-loading, asset-preload, service-worker, precache, timer, solidjs, pwa]
 ---
 
@@ -43,7 +44,7 @@ All tile art is CSS background-images — 16 pixel-art PNGs under `apps/web/publ
 
 The fix (shipped in PR #4 of `DJRkod/mowkoban`) deliberately did **not** change clock semantics — the clock still stamps at Start. Instead it makes the art already-cached by the time Start is pressed, in two layers.
 
-**Layer 1 — preload during idle time.** `apps/web/src/styles/tiles.ts` gained a canonical sprite manifest and a fire-and-forget warmer:
+**Layer 1 — preload during idle time.** `apps/web/src/styles/tiles.ts` gained a canonical sprite manifest and a fire-and-forget warmer. Since the theme system landed (PR #6), the warmer takes the URL list as a parameter — `TILE_SPRITE_URLS` remains PH's manifest and the default — and the theme registry (`apps/web/src/styles/themes.ts`) supplies the union of every registered theme's sprites via `preloadAllThemeArt()`:
 
 ```ts
 /** Every sprite the board can render (tiles.css + board.css). */
@@ -56,14 +57,12 @@ export const TILE_SPRITE_URLS = [
 
 let preloaded = false;
 
-/** Warm the sprite cache BEFORE the board first renders. CSS background
- * images only fetch when an element first uses them, which is after Start
- * has already stamped the clock — without this, the timer runs while the
- * browser fetches art and the lawn "loads late". Fire-and-forget. */
-export function preloadTileArt(): void {
+/** Warm the sprite cache BEFORE the board first renders. Fire-and-forget;
+ * the once-flag makes repeated calls a no-op. */
+export function preloadTileArt(urls: readonly string[] = TILE_SPRITE_URLS): void {
   if (preloaded || typeof Image === 'undefined') return;
   preloaded = true;
-  for (const url of TILE_SPRITE_URLS) {
+  for (const url of new Set(urls)) {
     const img = new Image();
     img.src = url;
   }
@@ -72,20 +71,7 @@ export function preloadTileArt(): void {
 
 Setting `src` on a detached `Image()` triggers a real fetch that lands in the HTTP cache; when the board later renders and the CSS rules resolve the same URLs, they hit cache. The module-level `preloaded` flag makes repeated calls a no-op, and the `typeof Image === 'undefined'` guard keeps it safe in non-DOM environments (SSR/tests).
 
-It is called from the Ready screen's `onMount` in `apps/web/src/attempt/AttemptFlow.tsx` — the player reads "how to play" while the sprites warm:
-
-```tsx
-const ReadyScreen: Component = () => {
-  const firstVisit = isFirstVisit();
-  onMount(() => {
-    markHowToSeen();
-    // Warm the sprite cache while the player reads, so pressing Start
-    // reveals the lawn instantly instead of charging the clock for art
-    // fetches (the board is hidden pre-Start, so nothing loaded it yet).
-    preloadTileArt();
-  });
-  // ...
-```
+The warm-up is called from `AttemptFlow`'s **top-level** `onMount` in `apps/web/src/attempt/AttemptFlow.tsx` (as `preloadAllThemeArt()`), before the attempt loads. It originally lived in the Ready screen's `onMount`, but a PR #6 review pass found that resumed mid-attempt sessions skip the Ready screen entirely — so the call moved up to the shared mount path, covering both fresh and resumed sessions.
 
 **Layer 2 — service worker precache.** `apps/web/src/sw.ts` added all 16 `/tiles/*.png` to `SHELL_URLS` (cache-first, versioned) and bumped `CACHE_VERSION` from `'v1'` to `'v2'` so existing installs re-precache:
 
@@ -119,11 +105,12 @@ The two layers are complementary, not redundant: the preload covers first visits
 
 ## Prevention
 
-- **Regression test with a completeness check** (`apps/web/test/tiles.test.tsx`): stubs the global `Image` class, calls `preloadTileArt()` twice, and asserts the created `src` list equals `TILE_SPRITE_URLS` exactly once (proving both coverage and idempotence). Critically, it also parses `tiles.css` and `board.css` for every `url('/tiles/...')` reference and asserts each one appears in `TILE_SPRITE_URLS` — so adding a sprite to the CSS without adding it to the preload manifest fails the build. The bug cannot silently reappear via new art.
-- **Single manifest as source of truth**: `TILE_SPRITE_URLS` in `apps/web/src/styles/tiles.ts` is the one list both the preloader and the test consume; the service worker's `SHELL_URLS` mirrors it. New sprites go in one place first, and the test enforces the CSS side.
+- **Regression test with a completeness check** (`apps/web/test/tiles.test.tsx`): stubs the global `Image` class and asserts preload coverage and idempotence. Since PR #6 the check is theme-aware: it eagerly imports every theme module (`import.meta.glob('../src/styles/theme-*.ts', { eager: true })`, asserting the glob matched), then parses `tiles.css`, `board.css`, **and every registered theme's contributed CSS** for `url('/tiles/...')` references and asserts each appears in the registry union (`allThemeSpriteUrls()`). Adding a sprite to any CSS without covering it in a theme's sprite record fails the build. (The eager glob exists because the test was originally blind to theme modules outside its own import graph — see `docs/solutions/best-practices/falsifiable-verification-guards.md` for how that blind spot was found and closed.)
+- **Single manifest as source of truth**: `TILE_SPRITE_URLS` in `apps/web/src/styles/tiles.ts` remains PH's canonical list; the theme registry's sprite-URL union generalizes it across themes, and both the preloader and the test consume the union. The service worker's `SHELL_URLS` mirrors the production sprite set. New sprites go in a theme's sprite record first, and the test enforces the CSS side.
 - **General principle**: any asset referenced only via CSS on an element that is hidden until a timed or latency-sensitive moment will load *at* that moment. Either preload it during idle time or precache it — never assume the browser fetched it just because the stylesheet shipped.
 - **Diagnose by prediction**: the network-trace-before-fix approach (predict "zero /tiles/ requests during Ready, a burst after Start", then observe exactly that) confirmed the mechanism in one pass and is worth repeating for any "X appears late" symptom — trace what the network actually does around the trigger before changing code.
 
 ## Related Issues
 
 - PR #4, `github.com/DJRkod/mowkoban` — the shipped fix (preload + precache + regression test).
+- PR #6, `github.com/DJRkod/mowkoban` — generalized the preload to the theme-registry union, moved the call to AttemptFlow's top-level mount (covers resumed sessions), and hardened the completeness test's module-graph coverage.
