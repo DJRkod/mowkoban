@@ -71,16 +71,31 @@ export async function renderSignInButton(
     logo_alignment: 'left',
     width: 320,
   });
-  // GIS injects an unstyled fallback button next to the iframe and removes it
-  // only once the iframe loads; until then the fallback's size-less logo
-  // flashes at container width (its inline styles are CSP-blocked). Hide
-  // everything until the iframe is ready, but reveal on a timeout so the
-  // fallback stays usable if the iframe never loads.
-  const iframe = container.querySelector('iframe');
-  if (iframe) {
-    container.classList.add('gis-button--pending');
-    const reveal = () => container.classList.remove('gis-button--pending');
-    iframe.addEventListener('load', reveal, { once: true });
-    setTimeout(reveal, 2500);
+  // GIS injects an unstyled fallback button next to the iframe (possibly
+  // asynchronously) and removes the fallback only once the iframe has
+  // loaded; until then the fallback's size-less logo would flash at
+  // container width (its inline styles are CSP-blocked). The container is
+  // hidden from first paint (class set in the JSX — adding it here would
+  // race GIS's injection); reveal when GIS removes the fallback (the swap
+  // signal — the iframe's own load event can fire early for about:blank),
+  // or on a timeout so the fallback stays usable if the iframe never loads.
+  revealWhenReady(container);
+}
+
+/** Removes the pending-hide once the real button is in (or on timeout). */
+export function revealWhenReady(container: HTMLElement, timeoutMs = 2500): void {
+  const observer = new MutationObserver(check);
+  const timer = setTimeout(reveal, timeoutMs);
+  function reveal() {
+    observer.disconnect();
+    clearTimeout(timer);
+    container.classList.remove('gis-button--pending');
   }
+  function check() {
+    if (container.querySelector('iframe') && !container.querySelector('[role="button"]')) {
+      reveal();
+    }
+  }
+  observer.observe(container, { childList: true, subtree: true });
+  check();
 }

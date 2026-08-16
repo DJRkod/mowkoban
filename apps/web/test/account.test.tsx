@@ -100,22 +100,34 @@ describe('AccountView signed out', () => {
     );
   });
 
-  it('hides the GIS fallback markup until the iframe loads (no giant-G flash)', async () => {
-    // Mimic the real renderButton: injects a fallback button + the iframe.
+  it('hides the GIS markup from first paint until the fallback is swapped out (no giant-G flash)', async () => {
+    // Mimic the real renderButton, including its worst case: markup injected
+    // ASYNCHRONOUSLY after renderButton returns (the race that caused the
+    // production flash), then GIS removing the fallback once the iframe loads.
+    let fallback: HTMLElement;
+    let parentEl: HTMLElement;
     renderButton.mockImplementation((parent: HTMLElement) => {
-      const fallback = document.createElement('div');
-      fallback.setAttribute('role', 'button');
-      const iframe = document.createElement('iframe');
-      parent.appendChild(fallback);
-      parent.appendChild(iframe);
+      parentEl = parent;
+      setTimeout(() => {
+        fallback = document.createElement('div');
+        fallback.setAttribute('role', 'button');
+        parent.appendChild(fallback);
+        parent.appendChild(document.createElement('iframe'));
+      }, 0);
     });
     const { findByTestId } = render(() => <AccountView />);
     const container = await findByTestId('gis-button');
-    await vi.waitFor(() => expect(renderButton).toHaveBeenCalled());
-    // Pending until the iframe's load event: fallback must not be visible.
+    // Hidden from first paint — before GIS has injected anything.
     expect(container.classList.contains('gis-button--pending')).toBe(true);
-    container.querySelector('iframe')!.dispatchEvent(new Event('load'));
-    expect(container.classList.contains('gis-button--pending')).toBe(false);
+    await vi.waitFor(() => expect(renderButton).toHaveBeenCalled());
+    // Injected (async) but fallback still present: must remain hidden.
+    await vi.waitFor(() => expect(container.querySelector('iframe')).toBeTruthy());
+    expect(container.classList.contains('gis-button--pending')).toBe(true);
+    // GIS swaps in the real button by removing the fallback: reveal.
+    parentEl!.removeChild(fallback!);
+    await vi.waitFor(() =>
+      expect(container.classList.contains('gis-button--pending')).toBe(false),
+    );
   });
 
   it('renders the full "Sign in with Google" text button, never the bare icon', async () => {

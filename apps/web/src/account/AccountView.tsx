@@ -82,7 +82,10 @@ export const AccountView: Component<{
         await refresh().catch(() => {});
       })();
     }),
-    ).catch(() => setError('Could not load Google sign-in.'));
+    ).catch(() => {
+      container.classList.remove('gis-button--pending');
+      setError('Could not load Google sign-in.');
+    });
   }
 
   async function saveName() {
@@ -135,7 +138,11 @@ export const AccountView: Component<{
             Sign in to keep your streak on every device and play with friends. Playing without an
             account works too.
           </p>
-          <div data-testid="gis-button" ref={(el) => mountGisButton(el)} />
+          {/* Hidden from first paint (gis-button--pending) so GIS's unstyled
+            * fallback markup never flashes; gis.ts reveals when the real
+            * iframe button is in (or on timeout/error, to keep a usable
+            * fallback). */}
+          <div data-testid="gis-button" class="gis-button--pending" ref={(el) => mountGisButton(el)} />
         </Match>
         <Match when={state().status === 'signed-in'}>
           {(() => {
