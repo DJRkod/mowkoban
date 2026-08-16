@@ -638,6 +638,103 @@ describe('client-minted anonId (no duplicate identity on retry)', () => {
   });
 });
 
+describe('Open Beta surfaces (U4)', () => {
+  const BETA_TODAY = '2026-08-16'; // client-local date inside the beta
+  const OFFICIAL_TODAY = '2026-08-17'; // first official date
+
+  it('Ready screen shows the beta sentence only while the client date is in beta', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    const beta = render(() => <AttemptFlow date={DATE} today={BETA_TODAY} />);
+    await beta.findByRole('button', { name: /start/i });
+    expect(beta.container.textContent).toMatch(
+      /Open Beta — results before Monday 17 Aug don't count toward streaks or history\./,
+    );
+    cleanup();
+
+    const official = render(() => <AttemptFlow date={DATE} today={OFFICIAL_TODAY} />);
+    await official.findByRole('button', { name: /start/i });
+    expect(official.container.textContent).not.toMatch(/open beta/i);
+  });
+
+  it('a recorded beta result shows the beta note from the wire field, never a clock', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    submitOutcomes = [{ kind: 'ok', body: { ...okSubmit, beta: true } }];
+    // Client clock says the beta is over — the note must STILL render, because
+    // recorded-outcome messaging comes only from the server's beta field.
+    const r = render(() => <AttemptFlow date={DATE} today={OFFICIAL_TODAY} />);
+    await startAttempt(r);
+    solve();
+    const result = await r.findByTestId('attempt-result');
+    expect(result.textContent).toMatch(
+      /Beta — this result won't count toward streaks or history\./,
+    );
+  });
+
+  it('a result without the beta wire field shows no beta note even during beta', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    const r = render(() => <AttemptFlow date={DATE} today={BETA_TODAY} />);
+    await startAttempt(r);
+    solve();
+    const result = await r.findByTestId('attempt-result');
+    expect(result.textContent).not.toMatch(/won't count toward streaks/i);
+  });
+
+  it('late + beta shows the beta note and suppresses the late note', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    submitOutcomes = [{ kind: 'ok', body: { ...okSubmit, late: true, beta: true } }];
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    const result = await r.findByTestId('attempt-result');
+    expect(result.textContent).toMatch(/won't count toward streaks or history/i);
+    expect(result.textContent).not.toMatch(/recorded late/i);
+  });
+
+  it('the recap renders the beta note from the stored result', async () => {
+    resultResponse = {
+      date: DATE,
+      moves: 3,
+      optimalMoves: 2,
+      wasted: 1,
+      timeMs: 130000,
+      late: false,
+      beta: true,
+    };
+    const r = renderFlow();
+    const recap = await r.findByTestId('attempt-recap');
+    expect(recap.textContent).toMatch(/won't count toward streaks or history/i);
+  });
+
+  it('a beta result (server omits streak) shows no streak and no share-card flame', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    submitOutcomes = [{ kind: 'ok', body: { ...okSubmit, beta: true } }];
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    const result = await r.findByTestId('attempt-result');
+    expect(result.textContent).not.toContain('🔥');
+    expect(result.querySelector('[data-slot="streak"]')!.textContent).toBe('');
+    fireEvent.click(r.getByRole('button', { name: /copy/i }));
+    await vi.waitFor(() => expect(clipboardWrites).toHaveLength(1));
+    expect(clipboardWrites[0]).toBe(`Mowkoban ${DATE}\n+0 (1:05)\nhttps://mowkoban.com/?s=share`);
+  });
+
+  it('a streak-bearing (non-beta) result still fills the streak slot and share flame', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    submitOutcomes = [{ kind: 'ok', body: { ...okSubmit, streak: 4 } }];
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    const result = await r.findByTestId('attempt-result');
+    expect(result.textContent).toContain('🔥 4');
+    fireEvent.click(r.getByRole('button', { name: /copy/i }));
+    await vi.waitFor(() => expect(clipboardWrites).toHaveLength(1));
+    expect(clipboardWrites[0]).toBe(
+      `Mowkoban ${DATE}\n+0 (1:05) 🔥 4\nhttps://mowkoban.com/?s=share`,
+    );
+  });
+});
+
 describe('TodayView date rollover (R1)', () => {
   it('re-checks the date on visibilitychange and offers the new day after midnight', async () => {
     localStorage.setItem(HOWTO_KEY, '1');

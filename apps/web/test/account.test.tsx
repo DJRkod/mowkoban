@@ -185,6 +185,62 @@ describe('AccountView claim-on-sign-in (U12)', () => {
   });
 });
 
+describe('claim copy during Open Beta (U4)', () => {
+  beforeEach(() => {
+    meResponse = { signedIn: false };
+  });
+
+  async function signInWithToday(today: string) {
+    const r = render(() => <AccountView today={today} />);
+    await r.findByTestId('gis-button');
+    await vi.waitFor(() => expect(initialize).toHaveBeenCalled());
+    const callback = initialize.mock.calls[0]![0].callback as (r: { credential: string }) => void;
+    callback({ credential: 'tok-abc' });
+    return r;
+  }
+
+  it('notes that carried-over beta results don\'t count when a claim lands during beta', async () => {
+    localStorage.setItem(ANON_ID_STORAGE_KEY, 'a'.repeat(32));
+    const r = await signInWithToday('2026-08-16');
+    await vi.waitFor(() =>
+      expect(r.container.textContent).toMatch(
+        /Beta results carried over — they don't count toward streaks or history\./,
+      ),
+    );
+  });
+
+  it('shows no beta note from the first official date on', async () => {
+    localStorage.setItem(ANON_ID_STORAGE_KEY, 'a'.repeat(32));
+    const r = await signInWithToday('2026-08-17');
+    await vi.waitFor(() => {
+      expect(fetchCalls.some((c) => c.url.endsWith('/claim'))).toBe(true);
+    });
+    await vi.waitFor(() => {
+      expect(fetchCalls.filter((c) => c.url.endsWith('/me')).length).toBeGreaterThan(1);
+    });
+    expect(r.container.textContent).not.toMatch(/carried over/i);
+  });
+
+  it('shows no beta note when nothing was claimed (no stored anonId)', async () => {
+    const r = await signInWithToday('2026-08-16');
+    await vi.waitFor(() => {
+      expect(fetchCalls.filter((c) => c.url.endsWith('/me')).length).toBeGreaterThan(1);
+    });
+    expect(fetchCalls.some((c) => c.url.endsWith('/claim'))).toBe(false);
+    expect(r.container.textContent).not.toMatch(/carried over/i);
+  });
+
+  it('shows no beta note when the claim failed (it retries next sign-in)', async () => {
+    claimFails = true;
+    localStorage.setItem(ANON_ID_STORAGE_KEY, 'b'.repeat(32));
+    const r = await signInWithToday('2026-08-16');
+    await vi.waitFor(() => {
+      expect(fetchCalls.filter((c) => c.url.endsWith('/me')).length).toBeGreaterThan(1);
+    });
+    expect(r.container.textContent).not.toMatch(/carried over/i);
+  });
+});
+
 describe('AccountView signed in', () => {
   beforeEach(() => {
     meResponse = { signedIn: true, user: { displayName: 'Mo Ward' } };

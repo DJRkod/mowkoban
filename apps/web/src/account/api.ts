@@ -44,14 +44,19 @@ export function deleteAccount(): Promise<unknown> {
  * verified history follows them into the account, then forget the credential.
  * Failures keep the key so the next sign-in retries; sign-in itself never
  * fails because of the claim.
+ *
+ * Returns true when a claim actually landed (an anonId existed and the server
+ * accepted it) — the view uses this for the Open Beta carried-over note (U4).
  */
-export async function claimAnonHistory(): Promise<void> {
+export async function claimAnonHistory(): Promise<boolean> {
   const anonId = storedAnonId();
-  if (!anonId) return;
+  if (!anonId) return false;
   try {
     await post('/claim', { anonId });
     clearAnonId();
+    return true;
   } catch {
     /* claim retried on a later sign-in */
+    return false;
   }
 }

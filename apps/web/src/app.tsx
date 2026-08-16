@@ -11,7 +11,9 @@
  */
 import { Component, Show, For } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
+import { OPEN_BETA_END_DATE } from '@mowkoban/api-contract';
 import { adsEnabled } from './config';
+import { dateForToday } from './attempt/date';
 import { useCurrentView, viewHref, ViewName } from './router';
 import { AccountView } from './account/AccountView';
 import { AboutView } from './about/AboutView';
@@ -42,6 +44,23 @@ const DEFAULT_VIEWS: Record<ViewName, Component> = {
   privacy: PrivacyView,
 };
 
+/** Open Beta topbar badge (U4/KTD4): ambient, CLIENT-derived from the local
+ * date (recorded-outcome messaging instead renders only from the server's
+ * `beta` wire field). Rendered as its own element BESIDE the mode slot —
+ * never inside it, because Replay writes that slot imperatively and clears
+ * it on cleanup (AE5: badge and "Replay — not scored" must coexist). */
+export const BetaBadge: Component<{
+  /** Overrides the client date; defaults to `dateForToday()`. Tests pass this
+   * explicitly so both sides of the boundary are deterministic. */
+  today?: string | undefined;
+}> = (props) => (
+  <Show when={(props.today ?? dateForToday()) < OPEN_BETA_END_DATE}>
+    <a class="topbar__beta" href="#/about">
+      Open Beta
+    </a>
+  </Show>
+);
+
 /** R23: renders nothing at all (zero height) unless ads are enabled. */
 const AdSlot: Component = () => (
   <Show when={adsEnabled}>
@@ -49,7 +68,11 @@ const AdSlot: Component = () => (
   </Show>
 );
 
-export const App: Component<{ views?: Partial<Record<ViewName, Component>> }> = (props) => {
+export const App: Component<{
+  views?: Partial<Record<ViewName, Component>>;
+  /** Client date override for the beta badge (tests); defaults to today. */
+  today?: string;
+}> = (props) => {
   const view = useCurrentView();
   const views = { ...DEFAULT_VIEWS, ...props.views };
   return (
@@ -64,6 +87,7 @@ export const App: Component<{ views?: Partial<Record<ViewName, Component>> }> = 
         {/* Mode badge (e.g. "Replay — not scored"); views fill it like the
             date slot. Empty = hidden, so it costs no space normally. */}
         <span class="topbar__mode" data-slot="mode" />
+        <BetaBadge today={props.today} />
         <ThemeSwitcher />
         <nav class="topbar__nav" aria-label="Main">
           <For each={NAV_ITEMS}>{(item) => <a href={viewHref(item.name)}>{item.label}</a>}</For>

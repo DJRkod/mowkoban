@@ -7,8 +7,9 @@
  */
 import { Component, Match, Switch, Show, createSignal, onMount } from 'solid-js';
 import type { SessionUser } from '@mowkoban/api-contract';
-import { DISPLAY_NAME_MAX_LENGTH } from '@mowkoban/api-contract';
+import { DISPLAY_NAME_MAX_LENGTH, OPEN_BETA_END_DATE } from '@mowkoban/api-contract';
 import { googleClientId } from '../config';
+import { dateForToday } from '../attempt/date';
 import {
   claimAnonHistory,
   deleteAccount,
@@ -24,12 +25,19 @@ type MeState =
   | { status: 'signed-out' }
   | { status: 'signed-in'; user: SessionUser };
 
-export const AccountView: Component = () => {
+export const AccountView: Component<{
+  /** Client-local date override for the Open Beta claim note (U4); defaults
+   * to `dateForToday()`. Tests pass it so both sides are deterministic. */
+  today?: string | undefined;
+}> = (props) => {
   const [state, setState] = createSignal<MeState>({ status: 'loading' });
   const [nameDraft, setNameDraft] = createSignal('');
   const [confirming, setConfirming] = createSignal(false);
   const [confirmText, setConfirmText] = createSignal('');
   const [error, setError] = createSignal<string | undefined>();
+  // U4: a claim landed while the client date was still in the Open Beta, so
+  // the carried-over history includes beta results that never count.
+  const [claimedDuringBeta, setClaimedDuringBeta] = createSignal(false);
 
   async function refresh() {
     try {
@@ -61,7 +69,13 @@ export const AccountView: Component = () => {
         // Post-sign-in housekeeping must not surface as a sign-in failure:
         // a failed claim is silently retried on the next sign-in (by design),
         // and refresh already falls back to signed-out on a transient error.
-        await claimAnonHistory().catch(() => {});
+        const claimed = await claimAnonHistory().catch(() => false);
+        // The claim response only carries a count, so the simplest true rule:
+        // note the beta carry-over when the claim landed while the client
+        // date was still inside the Open Beta.
+        if (claimed && (props.today ?? dateForToday()) < OPEN_BETA_END_DATE) {
+          setClaimedDuringBeta(true);
+        }
         await refresh().catch(() => {});
       })();
     }).catch(() => setError('Could not load Google sign-in.'));
@@ -103,6 +117,11 @@ export const AccountView: Component = () => {
     <section data-testid="view-account" class="account">
       <h2>Account</h2>
       <Show when={error()}>{(msg) => <p role="alert">{msg()}</p>}</Show>
+      <Show when={claimedDuringBeta()}>
+        <p class="account__note" data-testid="claim-beta-note">
+          Beta results carried over — they don't count toward streaks or history.
+        </p>
+      </Show>
       <Switch>
         <Match when={state().status === 'loading'}>
           <p>Loading…</p>

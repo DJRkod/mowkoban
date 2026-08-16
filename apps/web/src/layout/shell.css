@@ -216,6 +216,36 @@ input {
   display: none;
 }
 
+/* Open Beta badge (U4): the mode pill's visuals, but a REAL link to #/about.
+ * Solid border (vs the mode pill's dashed) so the two read as different
+ * things when they coexist during a beta replay. Like .topbar__themes
+ * buttons, the compact pill keeps a 44px minimum hit area. */
+.topbar__beta {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-accent);
+  border: 1px solid var(--color-accent);
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem;
+  white-space: nowrap;
+  text-decoration: none;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    color var(--motion-duration) ease,
+    background-color var(--motion-duration) ease;
+}
+
+/* Hover/focus consistent with .topbar__nav a: an accent wash. */
+.topbar__beta:hover,
+.topbar__beta:focus-visible {
+  color: var(--color-accent-strong);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+
 /* Theme switcher (U3/KTD6): one pixel-art thumbnail button per theme. */
 .topbar__themes {
   display: flex;

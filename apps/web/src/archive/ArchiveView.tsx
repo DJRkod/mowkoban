@@ -14,6 +14,7 @@
  * plain hash navigation to `#/archive`.
  */
 import { Component, For, Match, Show, Switch, createSignal, onMount } from 'solid-js';
+import { isBetaDate } from '@mowkoban/api-contract';
 import type { ResultListEntry } from '@mowkoban/api-contract';
 import { AttemptFlow } from '../attempt/AttemptFlow';
 import { dateForToday } from '../attempt/date';
@@ -86,6 +87,10 @@ const ArchiveList: Component = () => {
                       {(r) => (
                         <span class="archive__result">
                           +{r.moves - r.optimalMoves}
+                          <Show when={r.beta}>
+                            {' '}
+                            <span class="archive__beta">beta</span>
+                          </Show>
                           <Show when={r.late}>
                             {' '}
                             <span class="archive__late">late</span>
@@ -120,9 +125,22 @@ export const ArchiveView: Component = () => {
             <p>
               <a href="#/archive">&larr; Back to archive</a>
             </p>
-            <p class="archive__unofficial">
-              Archive play — results record as late and never count as official.
-            </p>
+            {/* Honest banner from the date alone: pre-launch (Open Beta) dates
+                never count at all — asserting "records as late" there would
+                claim more than the row/date state supports. The records-late
+                claim is reserved for genuinely archived official dates. */}
+            <Show
+              when={isBetaDate(date)}
+              fallback={
+                <p class="archive__unofficial">
+                  Archive play — results record as late and never count as official.
+                </p>
+              }
+            >
+              <p class="archive__unofficial">
+                Open Beta date — results don't count toward streaks or history.
+              </p>
+            </Show>
             <AttemptFlow date={date} />
           </>
         )}
