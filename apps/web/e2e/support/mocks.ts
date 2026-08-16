@@ -28,6 +28,11 @@ export interface MockOptions {
   friendsToday?: FriendTodayEntry[];
   /** Streak returned by a recorded submit. Default: 1. */
   streak?: number;
+  /** Wire-side "today" (ISO date) for the late computation. Specs that pin the
+   * browser clock (page.clock.setFixedTime) MUST pass the matching date here,
+   * otherwise the Node runner's real clock decides `late` and the spec's
+   * meaning drifts as the calendar moves. Default: the runner's localToday(). */
+  today?: string;
 }
 
 export interface MockHandle {
@@ -72,11 +77,15 @@ export async function installMocks(
         optimalMoves: fixture.optimalMoves,
         wasted: Math.max(0, body.directions.length - fixture.optimalMoves),
         timeMs: body.clientElapsedMs,
-        late: body.date < localToday(), // archive submissions record late (R17)
-        // Beta parity with the server: flag beta-date results and OMIT streak
-        // (the request date is authoritative — a pinned browser clock changes
-        // the date the app submits, not this Node-side computation).
-        ...(isBetaDate(body.date) ? { beta: true } : { streak: opts.streak ?? 1 }),
+        // Archive submissions record late (R17); opts.today keeps this in
+        // step with a pinned browser clock.
+        late: body.date < (opts.today ?? localToday()),
+        // Beta parity with the server: beta is ALWAYS an explicit boolean
+        // derived from the request date (the request date is authoritative —
+        // a pinned browser clock changes the date the app submits, not this
+        // Node-side computation); streak is OMITTED on beta results.
+        beta: isBetaDate(body.date),
+        ...(isBetaDate(body.date) ? {} : { streak: opts.streak ?? 1 }),
       };
       submitted.set(body.date, result);
       return route.fulfill({
@@ -84,7 +93,14 @@ export async function installMocks(
       });
     }
     if (endpoint === '/results' && method === 'GET') {
-      return route.fulfill({ json: opts.resultsList ?? [] });
+      // Server parity: every listed row carries an explicit beta boolean
+      // derived from its date (KTD2/KTD3).
+      return route.fulfill({
+        json: (opts.resultsList ?? []).map((row) => ({
+          ...row,
+          beta: isBetaDate(row.date),
+        })),
+      });
     }
     if (endpoint === '/friends/today' && method === 'GET') {
       return route.fulfill({

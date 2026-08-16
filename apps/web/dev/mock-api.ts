@@ -59,9 +59,10 @@ export function mockApi(): Plugin {
     wasted: 3,
     timeMs: 111000,
     late: false,
-    // Beta parity with the real server: beta results carry the flag and OMIT
-    // streak (no streak claim is ever made for a beta game).
-    ...(isBetaDate(yesterday) ? { beta: true } : { streak: 1 }),
+    // Beta parity with the real server: beta is ALWAYS an explicit boolean;
+    // streak is OMITTED on beta results (no streak claim for a beta game).
+    beta: isBetaDate(yesterday),
+    ...(isBetaDate(yesterday) ? {} : { streak: 1 }),
   });
 
   return {
@@ -105,8 +106,10 @@ export function mockApi(): Plugin {
               wasted: Math.max(0, body.directions.length - generated.optimalMoves),
               timeMs: body.clientElapsedMs,
               late: false,
-              // Same beta rule as the server: flag the result, omit streak.
-              ...(isBetaDate(body.date) ? { beta: true } : { streak: 1 }),
+              // Same beta rule as the server: explicit boolean, streak
+              // omitted on beta results.
+              beta: isBetaDate(body.date),
+              ...(isBetaDate(body.date) ? {} : { streak: 1 }),
             };
             submitted.set(body.date, result);
             send(200, { ...result, anonId: 'ab'.repeat(16) });

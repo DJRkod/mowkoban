@@ -15,8 +15,13 @@ import { playMoves } from './support/play';
 const fixture = loadFixture();
 
 // Last beta day / first official day around OPEN_BETA_END_DATE 2026-08-17.
-const BETA_INSTANT = new Date('2026-08-16T15:00:00');
-const LAUNCH_INSTANT = new Date('2026-08-18T15:00:00');
+// Each pinned browser instant has a matching wire-side `today` passed to the
+// mock so both sides of the clock agree (the mock's late computation would
+// otherwise use the Node runner's REAL calendar).
+const BETA_TODAY = '2026-08-16';
+const BETA_INSTANT = new Date(`${BETA_TODAY}T15:00:00`);
+const LAUNCH_TODAY = '2026-08-18';
+const LAUNCH_INSTANT = new Date(`${LAUNCH_TODAY}T15:00:00`);
 
 test.describe('pinned beta date', () => {
   test.beforeEach(async ({ page }) => {
@@ -26,7 +31,7 @@ test.describe('pinned beta date', () => {
   test('topbar badge links to About and the Ready screen carries the beta line', async ({
     page,
   }) => {
-    await installMocks(page, fixture);
+    await installMocks(page, fixture, { today: BETA_TODAY });
     await page.goto('/');
 
     const badge = page.locator('.topbar__beta');
@@ -48,7 +53,7 @@ test.describe('pinned beta date', () => {
     page,
     isMobile,
   }) => {
-    await installMocks(page, fixture);
+    await installMocks(page, fixture, { today: BETA_TODAY });
     await page.goto('/');
     await page.getByRole('button', { name: 'Start' }).click();
     await expect(page.getByRole('grid')).toBeVisible();
@@ -85,7 +90,7 @@ test.describe('pinned post-launch date', () => {
   });
 
   test('no badge and no ready line after launch', async ({ page }) => {
-    await installMocks(page, fixture);
+    await installMocks(page, fixture, { today: LAUNCH_TODAY });
     await page.goto('/');
 
     await expect(page.getByTestId('attempt-ready')).toBeVisible();
