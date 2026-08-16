@@ -15,7 +15,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { ANON_ID_PATTERN } from '@mowkoban/api-contract';
+import { ANON_ID_PATTERN, isBetaDate } from '@mowkoban/api-contract';
 import type {
   AttemptAckResponse,
   AttemptMovesRequest,
@@ -164,22 +164,28 @@ async function isLate(ctx: Ctx, identityId: string, date: string, signedIn: bool
   return !(attempt && attempt.startedAt >= w.startMs && attempt.startedAt <= w.endMs);
 }
 
-function toSubmitResponse(row: ResultItem, streak: number, mintedAnonId?: string): ScoreSubmitResponse {
+function toSubmitResponse(row: ResultItem, streak: number | undefined, mintedAnonId?: string): ScoreSubmitResponse {
   return {
     moves: row.moves,
     optimalMoves: row.optimalMoves,
     wasted: row.wasted,
     timeMs: row.timeMs,
     late: row.late,
-    streak,
+    // KTD1/KTD3: beta is derived from the date, never stored, and always on
+    // the wire as an explicit boolean.
+    beta: isBetaDate(row.date),
+    ...(streak !== undefined ? { streak } : {}),
     ...(mintedAnonId !== undefined ? { anonId: mintedAnonId } : {}),
   };
 }
 
 /** U13 wiring: the current streak, derived AFTER recording, rides on the
  * submit and result responses so the share card and recap screen show it
- * without extra round trips. One derivation everywhere (stats/streak.ts). */
-function currentStreak(ctx: Ctx, identityId: string): Promise<number> {
+ * without extra round trips. One derivation everywhere (stats/streak.ts).
+ * KTD3: beta results make NO streak claim — the field is omitted entirely
+ * (and the derivation skipped). */
+async function currentStreak(ctx: Ctx, identityId: string, date: string): Promise<number | undefined> {
+  if (isBetaDate(date)) return undefined;
   return deriveStreak(ctx.ddb, ctx.config.tables.results, identityId, ctx.now());
 }
 
@@ -381,7 +387,7 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
           // second aggregate increment.
           return {
             status: 200,
-            body: toSubmitResponse(stored, await currentStreak(ctx, identityId), mintedAnonId),
+            body: toSubmitResponse(stored, await currentStreak(ctx, identityId, stored.date), mintedAnonId),
           };
         }
         throw new ApiFailure(409, 'already-played', 'a result is already recorded for that date', false);
@@ -410,7 +416,7 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
     //    solution — plus the streak the share card consumes (U13).
     return {
       status: 200,
-      body: toSubmitResponse(row, await currentStreak(ctx, identityId), mintedAnonId),
+      body: toSubmitResponse(row, await currentStreak(ctx, identityId, row.date), mintedAnonId),
     };
   });
 
@@ -444,6 +450,8 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
             moves: item.moves,
             optimalMoves: item.optimalMoves,
             late: item.late,
+            // Beta rows are listed and tagged, never counted (KTD2/KTD3).
+            beta: isBetaDate(item.date),
           });
         }
         startKey = res.LastEvaluatedKey as Record<string, unknown> | undefined;
@@ -459,6 +467,9 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
     const identityId = await resolveIdentity(ctx);
     const stored = identityId ? await loadResult(ctx, identityId, date) : undefined;
     if (!stored) throw new ApiFailure(404, 'not-found', 'no result for that date', false);
+    // U13: the recap screen reads the streak straight off this response —
+    // except for beta results, which make no streak claim (KTD3).
+    const streak = await currentStreak(ctx, stored.identityId, stored.date);
     const response: ResultResponse = {
       date: stored.date,
       moves: stored.moves,
@@ -466,8 +477,8 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
       wasted: stored.wasted,
       timeMs: stored.timeMs,
       late: stored.late,
-      // U13: the recap screen reads the streak straight off this response.
-      streak: await currentStreak(ctx, stored.identityId),
+      beta: isBetaDate(stored.date),
+      ...(streak !== undefined ? { streak } : {}),
     };
     return { status: 200, body: response };
   });

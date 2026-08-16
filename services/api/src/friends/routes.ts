@@ -23,6 +23,7 @@ import { randomBytes } from 'node:crypto';
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import {
   INVITE_TOKEN_PATTERN,
+  isBetaDate,
   type ConfirmFriendRequest,
   type ConfirmFriendResponse,
   type FriendTodayEntry,
@@ -262,8 +263,11 @@ export function registerFriendRoutes(router: Router<FriendsDeps>): void {
         const friend = user.Item as UserRow | undefined;
         // An edge referencing a mid-deletion account renders as absent.
         if (!friend) return undefined;
+        // Official (late:false) rows display; during Open Beta the day's rows
+        // display too — beta results are visible EVERYWHERE, they are only
+        // excluded from counting (streaks stay beta-aware via deriveStreak).
         const result: FriendTodayEntry['result'] =
-          row && !row.late
+          row && (!row.late || isBetaDate(date))
             ? { moves: row.moves, optimalMoves: row.optimalMoves, timeMs: row.timeMs }
             : null;
         return { friendId, displayName: friend.displayName, streak, result };

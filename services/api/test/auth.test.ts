@@ -19,7 +19,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const config: ApiConfig = {
   googleClientId: 'test-client-id.apps.googleusercontent.com',
-  siteOrigin: SITE_ORIGIN,
+  siteOrigins: [SITE_ORIGIN],
   tables: {
     users: 'users',
     sessions: 'sessions',
@@ -63,7 +63,7 @@ interface Harness {
 
 function makeHarness(overrides?: { config?: Partial<ApiConfig>; verifier?: GoogleVerifier }): Harness {
   const ddb = newFakeDdb();
-  const clock = { now: Date.parse('2026-08-14T12:00:00Z') };
+  const clock = { now: Date.parse('2026-09-14T12:00:00Z') };
   const logs: unknown[] = [];
   const app = createApp({
     config: { ...config, ...overrides?.config },
@@ -330,9 +330,9 @@ describe('POST /account/name', () => {
 /** Seeds rows in every table for the signed-in user plus an innocent bystander. */
 async function seedUserData(h: Harness, userId: string) {
   const put = (table: string, item: Record<string, unknown>) => h.ddb.seed(table, item);
-  put('results', { identityId: userId, date: '2026-08-10', moves: 12 });
-  put('results', { identityId: userId, date: '2026-08-11', moves: 9 });
-  put('attempts', { identityId: userId, date: '2026-08-11', movesSoFar: 3 });
+  put('results', { identityId: userId, date: '2026-09-10', moves: 12 });
+  put('results', { identityId: userId, date: '2026-09-11', moves: 9 });
+  put('attempts', { identityId: userId, date: '2026-09-11', movesSoFar: 3 });
   // Friend edge pair with 'pal-1'.
   put('friends', { userId, friendId: 'pal-1' });
   put('friends', { userId: 'pal-1', friendId: userId });
@@ -340,7 +340,7 @@ async function seedUserData(h: Harness, userId: string) {
   put('friends', { userId, friendId: 'invite#tok123' });
   put('friends', { userId: 'invite#tok123', friendId: userId });
   // Bystander data that must survive deletion.
-  put('results', { identityId: 'other-user', date: '2026-08-11', moves: 20 });
+  put('results', { identityId: 'other-user', date: '2026-09-11', moves: 20 });
   put('friends', { userId: 'pal-1', friendId: 'other-user' });
   put('friends', { userId: 'other-user', friendId: 'pal-1' });
 }
@@ -433,7 +433,7 @@ describe('POST /account/delete', () => {
     h.ddb.onDelete((table) => {
       if (table === 'users' && !injected) {
         injected = true;
-        h.ddb.seed('results', { identityId: 'sub-1', date: '2026-08-14', moves: 11 });
+        h.ddb.seed('results', { identityId: 'sub-1', date: '2026-09-14', moves: 11 });
       }
     });
 

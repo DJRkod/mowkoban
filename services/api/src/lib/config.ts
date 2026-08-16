@@ -3,8 +3,13 @@
 export interface ApiConfig {
   /** OAuth client ID the GIS credential's audience must match (KTD5). */
   googleClientId: string;
-  /** Exact site origin every state-changing request's Origin must equal. */
-  siteOrigin: string;
+  /**
+   * Allowlist of site origins (KTD11): every state-changing request's Origin
+   * must be a member. Parsed from the comma-separated SITE_ORIGIN env var.
+   * Convention: `siteOrigins[0]` is the CANONICAL origin — any code that needs
+   * a single origin (e.g. building absolute URLs) uses the first entry.
+   */
+  siteOrigins: string[];
   /**
    * When set, every request must carry a matching `x-origin-verify` header
    * (CloudFront-to-Lambda shared secret); requests without it are rejected.
@@ -43,9 +48,16 @@ export function loadConfigFromEnv(env: Record<string, string | undefined> = proc
   const secret = env['ORIGIN_VERIFY_SECRET'];
   const ownerSub = env['OWNER_SUB'];
   const flagMsPerMove = Number(env['FLAG_MS_PER_MOVE']);
+  // Comma-separated allowlist; entries are trimmed and empties dropped, so a
+  // single-value SITE_ORIGIN keeps working unchanged.
+  const siteOrigins = required('SITE_ORIGIN')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  if (siteOrigins.length === 0) throw new Error('SITE_ORIGIN contains no origins');
   return {
     googleClientId: required('GOOGLE_CLIENT_ID'),
-    siteOrigin: required('SITE_ORIGIN'),
+    siteOrigins,
     ...(secret ? { originVerifySecret: secret } : {}),
     ...(ownerSub ? { ownerSub } : {}),
     ...(Number.isFinite(flagMsPerMove) && flagMsPerMove > 0 ? { flagMsPerMove } : {}),
