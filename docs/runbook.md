@@ -138,9 +138,27 @@ mowkoban.com resolves with a validated certificate (phase B complete).
   opens with the 09:00 UTC gate.
 - D21 PARTIAL 2026-08-16 — third-origin POST → 403; CloudFront-origin
   sign-in/submission pending owner test.
-- Open owner items: click the SNS confirmation email; first sign-in (then
-  set `/mowkoban/owner-sub` to the real Google sub and refresh MowkobanApi);
-  real beta submission (AE1 live check); remaining D2, D6-D13, D15-D19.
+- D2 PASS 2026-08-16 — owner signed in on the live stage under the CSP
+  (functional evidence: GIS script/frame/credential POST all succeeded).
+- D9 PASS 2026-08-16 — Lighthouse mobile performance 100 (FCP/LCP 1.1s).
+- D11 PASS 2026-08-16 — 60-request invalid-submit burst: 38 shed (503),
+  22 reached validation (400); legitimate GET immediately after → 200.
+- D12 PASS (config) 2026-08-16 — results table TTL ENABLED on `expiresAt`;
+  90-day value is write-time (code-verified).
+- D14 PASS 2026-08-16 — SNS subscription confirmed by the owner; alarm+OK
+  actions verified on all three alarms. Forced-ALARM drill still optional.
+- D15 PASS 2026-08-16 — API log sweep: 0 hits for JWT prefixes, raw Google
+  sub, display name, session-cookie names.
+- AE1 PASS (live) 2026-08-16 — owner's real submission (12x12, +N shown)
+  displayed the beta note with no streak; stats remained zero games.
+- Owner-sub set to the real Google sub (SSM v2) and MowkobanApi refreshed.
+- Post-launch fix shipped same day: archive date range floored at
+  2026-08-17 (ghost pre-launch rows removed; played beta dates kept).
+- Open items: D5 full boundary assertion, D6-D8 (two-session/cross-device/
+  friends, need second device), D10 real-device feel, D13 deletion e2e,
+  D16 offline shell on a phone, D17 walkthrough, D19 first scheduled
+  publish (03:00 UTC), D20 completion (Monday 6x6 after the 09:00 UTC
+  gate), D21 completion (owner sign-in from the CloudFront URL).
 
 | # | Check | How | Status |
 |---|---|---|---|
