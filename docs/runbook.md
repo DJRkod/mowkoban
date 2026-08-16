@@ -110,8 +110,55 @@ Run in order; every step is idempotent.
 
 ## 2. Deployed-stage verification checklist
 
-Every row is **PENDING-DEPLOY**: it could not be executed in the local U18
-environment (no AWS credentials) and must be run against the deployed stage.
+Rows marked **PENDING-DEPLOY** have not yet been executed against the live
+stage; rows with a date were executed as recorded in the go-live log below.
+
+### Go-live execution log — 2026-08-16 (Open Beta, phase A + B)
+
+Deployed by the compound-engineering session with the owner present.
+Credentials: temporary root-session credentials via `aws login` (deviation
+from the scoped-IAM-user policy; accepted by the owner — temporary creds
+self-expire). Stack outputs: CloudFront `d21p2q0ahl9qa9.cloudfront.net`,
+distribution `EIU3D7AF5SJRT`, site bucket
+`mowkobanedge-sitebucket397a1860-hpibbpj16nvs`, puzzles bucket
+`mowkobanedge-puzzlesbuckete86bd436-0yle6mwxipao`, hosted zone
+`Z06940331K94TD5NBS3OO`. Bank: 1200 generated, 1096 dates assigned
+(3 years from 2026-08-15), 0 shortages; 7-day horizon published + verified.
+mowkoban.com resolves with a validated certificate (phase B complete).
+
+- D1 PASS 2026-08-16 — all four headers exact on `/` (curl).
+- D3 PASS 2026-08-16 — both bucket URLs return 403.
+- D4 PASS 2026-08-16 — raw execute-api without `x-origin-verify` → 403;
+  same route through CloudFront → 200.
+- D5 PASS (boundary observed) 2026-08-16 — 2026-08-18 gated 404 while
+  2026-08-16 serves; full boundary-time assertion still open.
+- D14 PARTIAL 2026-08-16 — alarms wired to SNS topic + owner email
+  (subscription confirmation pending); forced-ALARM test still open.
+- D20 PARTIAL 2026-08-16 — live Sunday puzzle is 12x12; Monday 6x6 check
+  opens with the 09:00 UTC gate.
+- D21 PARTIAL 2026-08-16 — third-origin POST → 403; CloudFront-origin
+  sign-in/submission pending owner test.
+- D2 PASS 2026-08-16 — owner signed in on the live stage under the CSP
+  (functional evidence: GIS script/frame/credential POST all succeeded).
+- D9 PASS 2026-08-16 — Lighthouse mobile performance 100 (FCP/LCP 1.1s).
+- D11 PASS 2026-08-16 — 60-request invalid-submit burst: 38 shed (503),
+  22 reached validation (400); legitimate GET immediately after → 200.
+- D12 PASS (config) 2026-08-16 — results table TTL ENABLED on `expiresAt`;
+  90-day value is write-time (code-verified).
+- D14 PASS 2026-08-16 — SNS subscription confirmed by the owner; alarm+OK
+  actions verified on all three alarms. Forced-ALARM drill still optional.
+- D15 PASS 2026-08-16 — API log sweep: 0 hits for JWT prefixes, raw Google
+  sub, display name, session-cookie names.
+- AE1 PASS (live) 2026-08-16 — owner's real submission (12x12, +N shown)
+  displayed the beta note with no streak; stats remained zero games.
+- Owner-sub set to the real Google sub (SSM v2) and MowkobanApi refreshed.
+- Post-launch fix shipped same day: archive date range floored at
+  2026-08-17 (ghost pre-launch rows removed; played beta dates kept).
+- Open items: D5 full boundary assertion, D6-D8 (two-session/cross-device/
+  friends, need second device), D10 real-device feel, D13 deletion e2e,
+  D16 offline shell on a phone, D17 walkthrough, D19 first scheduled
+  publish (03:00 UTC), D20 completion (Monday 6x6 after the 09:00 UTC
+  gate), D21 completion (owner sign-in from the CloudFront URL).
 
 | # | Check | How | Status |
 |---|---|---|---|
