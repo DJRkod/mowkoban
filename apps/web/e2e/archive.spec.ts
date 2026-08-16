@@ -13,68 +13,88 @@ import { installMocks } from './support/mocks';
 
 const fixture = loadFixture();
 
-const cases = [
-  {
-    name: 'beta-era dates show the Open Beta banner',
-    today: '2026-08-16',
-    playedDate: '2026-08-15',
-    unplayedDate: '2026-08-14',
-    banner: "Open Beta date — results don't count toward streaks or history.",
-    betaTag: true,
-  },
-  {
-    name: 'post-launch dates show the records-late banner',
-    today: '2026-08-20',
-    playedDate: '2026-08-19',
-    unplayedDate: '2026-08-18',
-    banner: 'Archive play — results record as late and never count as official.',
-    betaTag: false,
-  },
-] as const;
-
-for (const c of cases) {
-  test(`archive lists played (+N, late) and unplayed (Ready screen) past dates — ${c.name}`, async ({
-    page,
-  }) => {
-    await page.clock.setFixedTime(new Date(`${c.today}T15:00:00`));
-    await installMocks(page, fixture, {
-      today: c.today,
-      resultsList: [
-        {
-          date: c.playedDate,
-          moves: fixture.optimalMoves + 2,
-          optimalMoves: fixture.optimalMoves,
-          late: true,
-        },
-      ],
-    });
-
-    await page.goto('/#/archive');
-    const list = page.getByTestId('archive-list');
-    await expect(list).toBeVisible();
-
-    // Played row: deviation +2 with the late tag; no play affordance. Beta
-    // rows additionally carry the beta tag (the mock derives it per-date,
-    // matching the server's always-explicit boolean).
-    const playedRow = list.locator(`[data-date="${c.playedDate}"]`);
-    await expect(playedRow.locator('.archive__result')).toContainText('+2');
-    await expect(playedRow.locator('.archive__late')).toHaveText('late');
-    if (c.betaTag) {
-      await expect(playedRow.locator('.archive__beta')).toHaveText('beta');
-    } else {
-      await expect(playedRow.locator('.archive__beta')).toHaveCount(0);
-    }
-
-    // Unplayed row: play affordance; opening it mounts the Ready screen behind
-    // the unofficial-archive banner (an existing result would skip to recap).
-    const unplayedRow = list.locator(`[data-date="${c.unplayedDate}"]`);
-    await expect(unplayedRow.locator('.archive__play')).toHaveText('Play');
-    await unplayedRow.getByRole('link').click();
-
-    // Beta dates get the honest Open-Beta banner instead of the records-late
-    // claim (ArchiveView derives this from the date alone).
-    await expect(page.getByText(c.banner)).toBeVisible();
-    await expect(page.getByTestId('attempt-ready')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
+test('beta era: only the played beta date is listed (tagged); no pre-launch rows are offered', async ({
+  page,
+}) => {
+  const today = '2026-08-16';
+  await page.clock.setFixedTime(new Date(`${today}T15:00:00`));
+  await installMocks(page, fixture, {
+    today,
+    resultsList: [
+      {
+        date: '2026-08-15',
+        moves: fixture.optimalMoves + 2,
+        optimalMoves: fixture.optimalMoves,
+        late: true,
+      },
+    ],
   });
-}
+
+  await page.goto('/#/archive');
+  const list = page.getByTestId('archive-list');
+  await expect(list).toBeVisible();
+
+  // The played beta row stays listed (R20/AE7) with +N, late and beta tags.
+  const playedRow = list.locator('[data-date="2026-08-15"]');
+  await expect(playedRow.locator('.archive__result')).toContainText('+2');
+  await expect(playedRow.locator('.archive__late')).toHaveText('late');
+  await expect(playedRow.locator('.archive__beta')).toHaveText('beta');
+
+  // No unplayed pre-launch dates appear — those puzzles don't exist, and the
+  // first official date (2026-08-17) is still in the future here, so the
+  // played row is the only row.
+  await expect(list.locator('[data-date]')).toHaveCount(1);
+
+  // A deep link to an unplayed beta date still shows the honest banner
+  // (unlisted, but reachable by URL; the mock serves any date's puzzle).
+  await page.goto('/#/archive/2026-08-14');
+  await expect(
+    page.getByText("Open Beta date — results don't count toward streaks or history."),
+  ).toBeVisible();
+  await expect(page.getByTestId('attempt-ready')).toBeVisible();
+});
+
+test('post-launch: unplayed official dates list with Play and the records-late banner; the range floors at 2026-08-17', async ({
+  page,
+}) => {
+  const today = '2026-08-20';
+  await page.clock.setFixedTime(new Date(`${today}T15:00:00`));
+  await installMocks(page, fixture, {
+    today,
+    resultsList: [
+      {
+        date: '2026-08-19',
+        moves: fixture.optimalMoves + 2,
+        optimalMoves: fixture.optimalMoves,
+        late: true,
+      },
+    ],
+  });
+
+  await page.goto('/#/archive');
+  const list = page.getByTestId('archive-list');
+  await expect(list).toBeVisible();
+
+  // Played row: deviation +2 with the late tag, no beta tag post-launch.
+  const playedRow = list.locator('[data-date="2026-08-19"]');
+  await expect(playedRow.locator('.archive__result')).toContainText('+2');
+  await expect(playedRow.locator('.archive__late')).toHaveText('late');
+  await expect(playedRow.locator('.archive__beta')).toHaveCount(0);
+
+  // The list floors at the first official date: 2026-08-17 is offered,
+  // nothing earlier (those puzzle files don't exist).
+  await expect(list.locator('[data-date="2026-08-17"]')).toHaveCount(1);
+  await expect(list.locator('[data-date="2026-08-16"]')).toHaveCount(0);
+  await expect(list.locator('[data-date="2026-08-15"]')).toHaveCount(0);
+
+  // Unplayed official row: play affordance; opening it mounts the Ready
+  // screen behind the records-late banner.
+  const unplayedRow = list.locator('[data-date="2026-08-18"]');
+  await expect(unplayedRow.locator('.archive__play')).toHaveText('Play');
+  await unplayedRow.getByRole('link').click();
+  await expect(
+    page.getByText('Archive play — results record as late and never count as official.'),
+  ).toBeVisible();
+  await expect(page.getByTestId('attempt-ready')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
+});

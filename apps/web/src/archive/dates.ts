@@ -4,15 +4,26 @@
  * local date never appears (today lives in the Today view until its window
  * passes, R1/R17). The range start is the EARLIER of:
  *   - the identity's earliest played date (so history never truncates), or
- *   - a default window of the last DEFAULT_WINDOW_DAYS days (so a fresh
+ *   - a default window of the last DEFAULT_WINDOW_DAYS days (so a returning
  *     visitor still sees a browsable month of past boards).
+ * The range is then FLOORED at the site's first official puzzle date
+ * (OPEN_BETA_END_DATE): no puzzle file exists before launch, so earlier dates
+ * would list rows that 404 when opened. The one exception is Open Beta dates
+ * this identity actually played — those stay listed (recap, beta tag) so a
+ * beta player's own games never vanish from the archive (R20/AE7).
  * ISO dates are manipulated through Date.UTC so DST shifts can't skip or
  * duplicate a calendar day. */
 
+import { OPEN_BETA_END_DATE } from '@mowkoban/api-contract';
+
 const DAY_MS = 86_400_000;
 
-/** Fresh-identity fallback: the archive always offers at least this many days. */
+/** Returning-identity fallback: the archive offers at most this many days back. */
 export const DEFAULT_WINDOW_DAYS = 30;
+
+/** The first date the archive lists for everyone (Open Beta dates a player
+ * recorded a result on are additionally listed for that player only). */
+export const FIRST_ARCHIVE_DATE = OPEN_BETA_END_DATE;
 
 export const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -25,14 +36,19 @@ function toIso(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-/** All archive dates for the list, DESCENDING from yesterday to the range start. */
-export function archiveDates(todayIso: string, earliestPlayed?: string): string[] {
+/** All archive dates for the list, DESCENDING from yesterday to the range
+ * start, floored at FIRST_ARCHIVE_DATE except for dates in `playedDates`. */
+export function archiveDates(todayIso: string, playedDates: readonly string[] = []): string[] {
   const today = toUtcMs(todayIso);
+  const played = playedDates.filter((d) => ISO_DATE.test(d));
   let start = today - DEFAULT_WINDOW_DAYS * DAY_MS;
-  if (earliestPlayed && ISO_DATE.test(earliestPlayed)) {
-    start = Math.min(start, toUtcMs(earliestPlayed));
-  }
+  for (const d of played) start = Math.min(start, toUtcMs(d));
+  const floor = toUtcMs(FIRST_ARCHIVE_DATE);
+  const playedSet = new Set(played);
   const out: string[] = [];
-  for (let ms = today - DAY_MS; ms >= start; ms -= DAY_MS) out.push(toIso(ms));
+  for (let ms = today - DAY_MS; ms >= start; ms -= DAY_MS) {
+    const iso = toIso(ms);
+    if (ms >= floor || playedSet.has(iso)) out.push(iso);
+  }
   return out;
 }
