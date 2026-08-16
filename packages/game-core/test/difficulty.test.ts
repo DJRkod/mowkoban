@@ -6,8 +6,9 @@ import {
   computeMetrics,
   DEFAULT_WEIGHTS_V1,
   difficultyScore,
+  weekdayForSize,
   weekdayOfDate,
-  type ScoredLevel,
+  type SizedScoredLevel,
 } from '../src/difficulty/index.js';
 import { generateLevel, Prng } from '../src/generate/index.js';
 
@@ -106,24 +107,40 @@ describe('proxy metrics on hand-built fixtures', () => {
   });
 });
 
-/** Deterministic 1,000-level population on small boards (fast to generate). */
-function makePopulation(count: number): ScoredLevel[] {
+/**
+ * Deterministic population across the seven square weekday sizes
+ * (6x6 Monday ... 12x12 Sunday), with density/tall-grass variety.
+ */
+function makePopulation(count: number): SizedScoredLevel[] {
   const rng = new Prng(0xbadd1ce);
-  const out: ScoredLevel[] = [];
+  const out: SizedScoredLevel[] = [];
   for (let i = 0; i < count; i++) {
-    const rows = rng.int(5, 7);
-    const cols = rng.int(5, 7);
-    const d = 0.5 + 0.5 * rng.real();
-    const t = rng.int(0, 5);
-    const gl = generateLevel(rows, cols, d, t, { seed: rng.uint32() });
+    const size = 6 + (i % 7);
+    const d = 0.6 + 0.35 * rng.real();
+    const t = rng.int(0, size);
+    const gl = generateLevel(size, size, d, t, { seed: rng.uint32() });
     const score = difficultyScore(computeMetrics(gl.level, gl.solution.cells), DEFAULT_WEIGHTS_V1);
-    out.push({ signature: gl.signature, score });
+    out.push({ signature: gl.signature, score, rows: size, cols: size });
   }
   return out;
 }
 
-describe('weekday bucketing of a generated population', () => {
-  const population = makePopulation(1000);
+describe('weekdayForSize', () => {
+  it('maps square sizes 6..12 to Monday..Sunday (weekday = size - 6)', () => {
+    for (let size = 6; size <= 12; size++) {
+      expect(weekdayForSize(size, size)).toBe(size - 6);
+    }
+  });
+
+  it('rejects non-square boards and sizes outside 6..12', () => {
+    expect(() => weekdayForSize(6, 7)).toThrow();
+    expect(() => weekdayForSize(5, 5)).toThrow();
+    expect(() => weekdayForSize(13, 13)).toThrow();
+  });
+});
+
+describe('weekday bucketing of a generated population (KTD5 size ramp)', () => {
+  const population = makePopulation(420);
 
   it('scores are finite and within [0, 1]', () => {
     for (const { score } of population) {
@@ -133,33 +150,32 @@ describe('weekday bucketing of a generated population', () => {
     }
   });
 
-  it('splits 1,000 levels into 7 non-empty pools ramping Monday -> Sunday', () => {
+  it("assigns every level its size's weekday: 6x6 Monday ... 12x12 Sunday, all pools non-empty", () => {
     const assignments = bucketPopulation(population);
     expect(assignments).toHaveLength(population.length);
 
-    const sums = new Array<number>(7).fill(0);
     const counts = new Array<number>(7).fill(0);
     for (const { item, weekday } of assignments) {
-      expect(weekday).toBeGreaterThanOrEqual(0);
-      expect(weekday).toBeLessThanOrEqual(6);
-      sums[weekday]! += item.score;
+      expect(weekday).toBe(item.rows - 6);
+      expect(weekday).toBe(weekdayForSize(item.rows, item.cols));
       counts[weekday]! += 1;
     }
-    // Seven equal-count (within 1) non-empty pools.
-    for (const n of counts) {
-      expect(n).toBeGreaterThan(0);
-      expect(Math.abs(n - 1000 / 7)).toBeLessThanOrEqual(1);
-    }
-    // Mean proxy score is monotonically non-decreasing Monday -> Sunday...
-    const means = sums.map((s, i) => s / counts[i]!);
-    for (let day = 1; day < 7; day++) {
-      expect(means[day]!).toBeGreaterThanOrEqual(means[day - 1]!);
-    }
-    // ...and strictly increasing between Monday and Sunday overall.
-    expect(means[6]!).toBeGreaterThan(means[0]!);
+    for (const n of counts) expect(n).toBeGreaterThan(0);
   });
 
-  it('shuffled input order produces identical per-signature assignments', () => {
+  it('orders assignments by weekday, then ascending score within each pool (easiest first)', () => {
+    const assignments = bucketPopulation(population);
+    for (let i = 1; i < assignments.length; i++) {
+      const prev = assignments[i - 1]!;
+      const curr = assignments[i]!;
+      expect(curr.weekday).toBeGreaterThanOrEqual(prev.weekday);
+      if (curr.weekday === prev.weekday) {
+        expect(curr.item.score).toBeGreaterThanOrEqual(prev.item.score);
+      }
+    }
+  });
+
+  it('shuffled input order produces the identical assignment sequence', () => {
     const straight = bucketPopulation(population);
     const shuffled = [...population];
     const rng = new Prng(7);
@@ -169,23 +185,18 @@ describe('weekday bucketing of a generated population', () => {
     }
     const reshuffled = bucketPopulation(shuffled);
 
-    const bySignature = new Map<string, number>();
-    for (const { item, weekday } of straight) bySignature.set(item.signature, weekday);
-    for (const { item, weekday } of reshuffled) {
-      expect(weekday, `signature ${item.signature}`).toBe(bySignature.get(item.signature));
-    }
+    expect(reshuffled.map((a) => a.item.signature)).toEqual(straight.map((a) => a.item.signature));
+    expect(reshuffled.map((a) => a.weekday)).toEqual(straight.map((a) => a.weekday));
   });
 
-  it('a degenerate population (100 identical levels) still fills 7 buckets deterministically', () => {
-    const clone: ScoredLevel = { signature: 'a'.repeat(64), score: 0.5 };
+  it('a degenerate population (100 identical 9x9 levels) lands wholly on Thursday, deterministically', () => {
+    const clone: SizedScoredLevel = { signature: 'a'.repeat(64), score: 0.5, rows: 9, cols: 9 };
     const degenerate = Array.from({ length: 100 }, () => ({ ...clone }));
     const first = bucketPopulation(degenerate);
     const second = bucketPopulation(degenerate);
 
-    const counts = new Array<number>(7).fill(0);
-    for (const { weekday } of first) counts[weekday]! += 1;
-    for (const n of counts) expect(n).toBeGreaterThan(0);
-    expect(counts.reduce((a, b) => a + b, 0)).toBe(100);
+    expect(first).toHaveLength(100);
+    for (const { weekday } of first) expect(weekday).toBe(3);
     // Deterministic: the same population always buckets identically.
     expect(second.map((a) => a.weekday)).toEqual(first.map((a) => a.weekday));
   });
@@ -196,7 +207,8 @@ describe('weekdayOfDate', () => {
     expect(weekdayOfDate('2026-08-17')).toBe(0); // Monday
     expect(weekdayOfDate('2026-08-18')).toBe(1); // Tuesday
     expect(weekdayOfDate('2026-08-14')).toBe(4); // Friday
-    expect(weekdayOfDate('2026-08-16')).toBe(6); // Sunday
+    expect(weekdayOfDate('2026-08-15')).toBe(5); // beta Saturday -> 11x11 pool
+    expect(weekdayOfDate('2026-08-16')).toBe(6); // beta Sunday -> 12x12 pool
     expect(weekdayOfDate('2024-02-29')).toBe(3); // leap-day Thursday
   });
 });

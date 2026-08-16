@@ -66,16 +66,20 @@ function playedDates(): string[] {
 }
 
 /**
- * Seed aggregates where observed difficulty tracks tall-grass count: mean
- * deviation = tallGrassCount (deviationSum = resultCount * tallGrass),
- * ratio anon/(anon+signed) = 0.3 everywhere.
+ * Seed aggregates where observed difficulty tracks fence count: mean
+ * deviation = fenceCount (deviationSum = resultCount * fenceCount),
+ * ratio anon/(anon+signed) = 0.3 everywhere. Fence count is the signal
+ * because under the KTD5 size ramp the initial pool order is already
+ * sorted by the v1 score (tall-grass dominated), so a tall-grass skew is
+ * a signal the "before" ordering has largely priced in; a fence skew is
+ * genuinely new information for the fit to move toward.
  */
-function seedTallGrassAggregates(bank: FakeBankTable, counters: FakeCountersTable): void {
+function seedFenceAggregates(bank: FakeBankTable, counters: FakeCountersTable): void {
   for (const date of playedDates()) {
     const day = dayItem(bank, date);
     counters.setAggregate(date, {
       resultCount: 300,
-      deviationSum: 300 * day.metrics.tallGrassCount,
+      deviationSum: 300 * day.metrics.fenceCount,
       anonCount: 90,
       signedInCount: 210,
       flaggedCount: 0,
@@ -116,11 +120,11 @@ function auditRecords(bank: FakeBankTable): Record<string, unknown>[] {
     .map(([, item]) => item);
 }
 
-/** Mean Pearson correlation of (position in date order, tallGrassCount) per bucket. */
-function orderTallGrassCorrelation(bank: FakeBankTable): number {
+/** Mean Pearson correlation of (position in date order, fenceCount) per bucket. */
+function orderFenceCorrelation(bank: FakeBankTable): number {
   const correlations: number[] = [];
   for (const dates of futureUnpublishedByBucket(bank).values()) {
-    const grass = dates.map((d) => dayItem(bank, d).metrics.tallGrassCount);
+    const grass = dates.map((d) => dayItem(bank, d).metrics.fenceCount);
     const n = grass.length;
     if (n < 2) continue;
     const xs = grass.map((_, i) => i);
@@ -143,11 +147,11 @@ function orderTallGrassCorrelation(bank: FakeBankTable): number {
 }
 
 describe('recalibrate', () => {
-  it('happy: a tall-grass-heavy skew shifts future same-bucket ordering toward tall grass', async () => {
+  it('happy: a fence-heavy skew shifts future same-bucket ordering toward fence count', async () => {
     const { deps, bank, counters } = await setup();
-    seedTallGrassAggregates(bank, counters);
+    seedFenceAggregates(bank, counters);
 
-    const before = orderTallGrassCorrelation(bank);
+    const before = orderFenceCorrelation(bank);
     const report: RecalibrateReport = await runRecalibrate(deps, { today: TODAY });
 
     expect(report.audit.datesEligible).toBe(42);
@@ -158,8 +162,8 @@ describe('recalibrate', () => {
     expect(report.audit.swapsApplied).toBeGreaterThan(0);
     expect(report.swaps.length).toBe(report.audit.swapsApplied);
 
-    // Orderings correlate with tall-grass count more afterward.
-    const after = orderTallGrassCorrelation(bank);
+    // Orderings correlate with fence count more afterward.
+    const after = orderFenceCorrelation(bank);
     expect(after).toBeGreaterThan(before);
 
     // New weights are stored and every bucket's future unpublished dates
@@ -209,7 +213,7 @@ describe('recalibrate', () => {
 
   it('edge: a future date with publishedAt is bit-identical even when its bucket re-sorts', async () => {
     const { deps, bank, counters } = await setup();
-    seedTallGrassAggregates(bank, counters);
+    seedFenceAggregates(bank, counters);
     // Stamp publishedAt onto one far-future date, simulating an already
     // published file beyond the rolling horizon.
     const fenced = addDaysISO(TODAY, 14);
@@ -228,7 +232,7 @@ describe('recalibrate', () => {
   it('edge: an anomalous outlier cohort does not shift the ordering', async () => {
     // Baseline: the outlier date simply has too few results (ineligible).
     const base = await setup();
-    seedTallGrassAggregates(base.bank, base.counters);
+    seedFenceAggregates(base.bank, base.counters);
     const outlierDate = addDaysISO(START, 20);
     base.counters.setAggregate(outlierDate, {
       resultCount: 10,
@@ -242,7 +246,7 @@ describe('recalibrate', () => {
     // Same world, but the outlier date carries a bot cohort: massive
     // sample, wildly anomalous anon ratio, extreme deviations.
     const poisoned = await setup();
-    seedTallGrassAggregates(poisoned.bank, poisoned.counters);
+    seedFenceAggregates(poisoned.bank, poisoned.counters);
     poisoned.counters.setAggregate(outlierDate, {
       resultCount: 50_000,
       deviationSum: 50_000 * 500,
@@ -265,7 +269,7 @@ describe('recalibrate', () => {
 
   it('edge: swaps only ever exchange dates sharing a weekday bucket', async () => {
     const { deps, bank, counters } = await setup();
-    seedTallGrassAggregates(bank, counters);
+    seedFenceAggregates(bank, counters);
     const beforeByBucket = new Map<number, string[]>();
     for (const [bucket, dates] of futureUnpublishedByBucket(bank)) {
       beforeByBucket.set(bucket, dates.map((d) => dayItem(bank, d).signature).sort());
@@ -286,7 +290,7 @@ describe('recalibrate', () => {
 
   it('edge: running twice on identical inputs is idempotent', async () => {
     const { deps, bank, counters } = await setup();
-    seedTallGrassAggregates(bank, counters);
+    seedFenceAggregates(bank, counters);
     const first = await runRecalibrate(deps, { today: TODAY });
     expect(first.audit.swapsApplied).toBeGreaterThan(0);
     const afterFirst = calendarSnapshot(bank);
@@ -323,7 +327,7 @@ describe('recalibrate', () => {
 
   it('edge: a fence inside one cycle cancels that whole cycle; other cycles still apply', async () => {
     const { deps, bank, counters, logs } = await setup();
-    seedTallGrassAggregates(bank, counters);
+    seedFenceAggregates(bank, counters);
 
     // Predict the permutation with a dry run (writes only the audit).
     const preview = await runRecalibrate(deps, { today: TODAY, dryRun: true });
@@ -397,7 +401,7 @@ describe('recalibrate', () => {
 
   it('edge: a crash between cycle transactions preserves the puzzle<->date bijection', async () => {
     const { deps, bank, counters } = await setup();
-    seedTallGrassAggregates(bank, counters);
+    seedFenceAggregates(bank, counters);
 
     const before = futureUnpublishedByBucket(bank);
     const sigsBefore = new Map(
@@ -438,7 +442,7 @@ describe('recalibrate', () => {
 
   it('dry-run reports the would-be swaps without writing anything but the audit', async () => {
     const { deps, bank, counters, logs } = await setup();
-    seedTallGrassAggregates(bank, counters);
+    seedFenceAggregates(bank, counters);
     const before = calendarSnapshot(bank);
     const report = await runRecalibrate(deps, { today: TODAY, dryRun: true });
     expect(report.audit.dryRun).toBe(true);
