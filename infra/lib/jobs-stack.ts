@@ -1,9 +1,12 @@
 import { Duration, Stack, type StackProps } from "aws-cdk-lib";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
+import * as cloudwatchActions from "aws-cdk-lib/aws-cloudwatch-actions";
 import type * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as events from "aws-cdk-lib/aws-events";
 import * as eventTargets from "aws-cdk-lib/aws-events-targets";
 import type * as s3 from "aws-cdk-lib/aws-s3";
+import * as sns from "aws-cdk-lib/aws-sns";
+import * as snsSubscriptions from "aws-cdk-lib/aws-sns-subscriptions";
 import type { Construct } from "constructs";
 import path from "node:path";
 import { makeNodejsFunction, makeStubFunction, packageDir } from "./stub-fn";
@@ -76,10 +79,32 @@ export class JobsStack extends Stack {
       description: "Weekly difficulty recalibration",
     });
 
+    // Alarm notifications: an SNS topic with the owner's email, supplied via
+    // `-c ownerEmail=...` at deploy. Without the context value no subscription
+    // is created (offline synth stays clean) — but every alarm still gets the
+    // topic action, so wiring the email later is a config-only redeploy. The
+    // subscriber must click SNS's confirmation email once.
+    const alarmTopic = new sns.Topic(this, "AlarmTopic", {
+      displayName: "Mowkoban operational alarms",
+    });
+    const ownerEmail = this.node.tryGetContext("ownerEmail") as
+      | string
+      | undefined;
+    if (ownerEmail) {
+      alarmTopic.addSubscription(
+        new snsSubscriptions.EmailSubscription(ownerEmail),
+      );
+    }
+    const notify = (alarm: cloudwatch.Alarm) => {
+      alarm.addAlarmAction(new cloudwatchActions.SnsAction(alarmTopic));
+      alarm.addOkAction(new cloudwatchActions.SnsAction(alarmTopic));
+      return alarm;
+    };
+
     // KTD13: alarm when fewer than 180 validated future days remain. The
     // pipeline publishes this custom metric daily; a missed publish means
     // missing data, which must also alarm.
-    new cloudwatch.Alarm(this, "BankDepthAlarm", {
+    notify(new cloudwatch.Alarm(this, "BankDepthAlarm", {
       metric: new cloudwatch.Metric({
         namespace: "Mowkoban",
         metricName: "BankFutureDays",
@@ -91,10 +116,10 @@ export class JobsStack extends Stack {
       evaluationPeriods: 1,
       treatMissingData: cloudwatch.TreatMissingData.BREACHING,
       alarmDescription: "Fewer than 180 future puzzle days remain (KTD13)",
-    });
+    }));
 
     // Publish-failure alarm on the publish Lambda's errors metric.
-    new cloudwatch.Alarm(this, "PublishFailureAlarm", {
+    notify(new cloudwatch.Alarm(this, "PublishFailureAlarm", {
       metric: publishFn.metricErrors({ period: Duration.hours(24) }),
       threshold: 1,
       comparisonOperator:
@@ -102,12 +127,12 @@ export class JobsStack extends Stack {
       evaluationPeriods: 1,
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
       alarmDescription: "Daily puzzle publish job failed",
-    });
+    }));
 
     // Billing anomaly alarm on estimated charges (free-identity-abuse /
     // cost-DoS risk entry). AWS/Billing metrics live in us-east-1 and require
     // "Receive Billing Alerts" enabled on the account.
-    new cloudwatch.Alarm(this, "BillingAlarm", {
+    notify(new cloudwatch.Alarm(this, "BillingAlarm", {
       metric: new cloudwatch.Metric({
         namespace: "AWS/Billing",
         metricName: "EstimatedCharges",
@@ -121,6 +146,6 @@ export class JobsStack extends Stack {
       evaluationPeriods: 1,
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
       alarmDescription: "Estimated AWS charges exceeded the expected ceiling",
-    });
+    }));
   }
 }
