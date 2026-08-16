@@ -100,6 +100,22 @@ describe('AccountView signed out', () => {
     );
   });
 
+  it('renders the full "Sign in with Google" text button, never the bare icon', async () => {
+    const { findByTestId } = render(() => <AccountView />);
+    await findByTestId('gis-button');
+    await vi.waitFor(() => expect(renderButton).toHaveBeenCalled());
+    // An explicit width + signin_with text keep GIS from collapsing to the
+    // icon-only button when the container is measured before layout.
+    expect(renderButton).toHaveBeenCalledWith(
+      expect.any(HTMLElement),
+      expect.objectContaining({
+        type: 'standard',
+        text: 'signin_with',
+        width: expect.any(Number),
+      }),
+    );
+  });
+
   it('posts the credential to /auth/google when GIS calls back', async () => {
     const { findByTestId } = render(() => <AccountView />);
     await findByTestId('gis-button');
