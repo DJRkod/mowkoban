@@ -7,9 +7,9 @@
  */
 import { Component, Match, Switch, Show, createSignal, onMount } from 'solid-js';
 import type { SessionUser } from '@mowkoban/api-contract';
-import { DISPLAY_NAME_MAX_LENGTH, OPEN_BETA_END_DATE } from '@mowkoban/api-contract';
+import { DISPLAY_NAME_MAX_LENGTH } from '@mowkoban/api-contract';
 import { googleClientId } from '../config';
-import { dateForToday } from '../attempt/date';
+import { isBetaNow } from '../attempt/date';
 import {
   claimAnonHistory,
   deleteAccount,
@@ -73,7 +73,7 @@ export const AccountView: Component<{
         // The claim response only carries a count, so the simplest true rule:
         // note the beta carry-over when the claim landed while the client
         // date was still inside the Open Beta.
-        if (claimed && (props.today ?? dateForToday()) < OPEN_BETA_END_DATE) {
+        if (claimed && isBetaNow(props.today)) {
           setClaimedDuringBeta(true);
         }
         await refresh().catch(() => {});

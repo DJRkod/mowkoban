@@ -41,7 +41,6 @@ import {
   type IllegalReason,
   type Level,
 } from '@mowkoban/game-core/engine';
-import { OPEN_BETA_END_DATE } from '@mowkoban/api-contract';
 import type { ScoreSubmitRequest, ScoreSubmitResponse } from '@mowkoban/api-contract';
 import { Board } from '../board/Board';
 import {
@@ -52,7 +51,7 @@ import {
   postAttemptStart,
   submitScore,
 } from './api';
-import { dateForToday } from './date';
+import { dateForToday, isBetaNow } from './date';
 import { OptimalPath } from '../board/OptimalPath';
 import {
   clearAttempt,
@@ -262,7 +261,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
   }
 
   /** The ambient (non-recorded) beta line: client-local date only. */
-  const betaNow = () => (props.today ?? dateForToday()) < OPEN_BETA_END_DATE;
+  const betaNow = () => isBetaNow(props.today);
 
   // ---- start / resume -----------------------------------------------------
   function start() {

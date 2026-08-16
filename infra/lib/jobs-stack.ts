@@ -1,15 +1,12 @@
-import { Duration, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
+import { Duration, Stack, type StackProps } from "aws-cdk-lib";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import type * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as events from "aws-cdk-lib/aws-events";
 import * as eventTargets from "aws-cdk-lib/aws-events-targets";
-import * as lambda from "aws-cdk-lib/aws-lambda";
-import { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
-import * as logs from "aws-cdk-lib/aws-logs";
 import type * as s3 from "aws-cdk-lib/aws-s3";
 import type { Construct } from "constructs";
 import path from "node:path";
-import { makeStubFunction, packageDir } from "./stub-fn";
+import { makeNodejsFunction, makeStubFunction, packageDir } from "./stub-fn";
 
 export interface JobsStackProps extends StackProps {
   /** Bank table the publish job reads and stamps `publishedAt` on. */
@@ -40,11 +37,7 @@ export class JobsStack extends Stack {
     // 7-day horizon of puzzles/YYYY-MM-DD.json files topped up. Bundled from
     // the pipeline's Lambda handler entry (stack code never imports workspace
     // TS — esbuild bundles it at synth).
-    const publishLogs = new logs.LogGroup(this, "PublishLogs", {
-      retention: logs.RetentionDays.ONE_MONTH,
-      removalPolicy: RemovalPolicy.DESTROY,
-    });
-    const publishFn = new NodejsFunction(this, "PublishFn", {
+    const publishFn = makeNodejsFunction(this, "PublishFn", {
       entry: path.join(
         packageDir(import.meta.url),
         "..",
@@ -54,17 +47,8 @@ export class JobsStack extends Stack {
         "src",
         "handler.ts",
       ),
-      handler: "handler",
-      runtime: lambda.Runtime.NODEJS_22_X,
-      architecture: lambda.Architecture.ARM_64,
       memorySize: 512,
       timeout: Duration.minutes(5),
-      logGroup: publishLogs,
-      bundling: {
-        forceDockerBundling: false,
-        minify: true,
-        sourceMap: true,
-      },
       environment: {
         BANK_TABLE: props.bankTable.tableName,
         PUZZLES_BUCKET: props.puzzlesBucket.bucketName,

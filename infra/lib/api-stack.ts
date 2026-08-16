@@ -1,14 +1,11 @@
-import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
+import { CfnOutput, Duration, Stack, type StackProps } from "aws-cdk-lib";
 import * as apigwv2 from "aws-cdk-lib/aws-apigatewayv2";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import type * as dynamodb from "aws-cdk-lib/aws-dynamodb";
-import * as lambda from "aws-cdk-lib/aws-lambda";
-import { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
-import * as logs from "aws-cdk-lib/aws-logs";
 import * as ssm from "aws-cdk-lib/aws-ssm";
 import type { Construct } from "constructs";
 import path from "node:path";
-import { packageDir } from "./stub-fn";
+import { makeNodejsFunction, packageDir } from "./stub-fn";
 
 export interface ApiTables {
   readonly users: dynamodb.ITable;
@@ -67,12 +64,7 @@ export class ApiStack extends Stack {
       (this.node.tryGetContext("siteOrigin") as string | undefined) ??
       "https://mowkoban.com";
 
-    const logGroup = new logs.LogGroup(this, "ApiFnLogs", {
-      retention: logs.RetentionDays.ONE_MONTH,
-      removalPolicy: RemovalPolicy.DESTROY,
-    });
-
-    const apiFn = new NodejsFunction(this, "ApiFn", {
+    const apiFn = makeNodejsFunction(this, "ApiFn", {
       entry: path.join(
         packageDir(import.meta.url),
         "..",
@@ -82,20 +74,8 @@ export class ApiStack extends Stack {
         "src",
         "index.ts",
       ),
-      handler: "handler",
-      runtime: lambda.Runtime.NODEJS_22_X,
-      architecture: lambda.Architecture.ARM_64,
       memorySize: 256,
       timeout: Duration.seconds(10),
-      logGroup,
-      bundling: {
-        // esbuild runs locally at synth (no Docker); it resolves the
-        // source-only workspace packages (@mowkoban/game-core etc.) straight
-        // from their TS entry files.
-        forceDockerBundling: false,
-        minify: true,
-        sourceMap: true,
-      },
       environment: {
         GOOGLE_CLIENT_ID: googleClientId,
         SITE_ORIGIN: siteOrigin,

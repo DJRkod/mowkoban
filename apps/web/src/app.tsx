@@ -11,9 +11,8 @@
  */
 import { Component, Show, For } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
-import { OPEN_BETA_END_DATE } from '@mowkoban/api-contract';
 import { adsEnabled } from './config';
-import { dateForToday } from './attempt/date';
+import { isBetaNow } from './attempt/date';
 import { useCurrentView, viewHref, ViewName } from './router';
 import { AccountView } from './account/AccountView';
 import { AboutView } from './about/AboutView';
@@ -54,7 +53,7 @@ export const BetaBadge: Component<{
    * explicitly so both sides of the boundary are deterministic. */
   today?: string | undefined;
 }> = (props) => (
-  <Show when={(props.today ?? dateForToday()) < OPEN_BETA_END_DATE}>
+  <Show when={isBetaNow(props.today)}>
     <a class="topbar__beta" href="#/about">
       Open Beta
     </a>
