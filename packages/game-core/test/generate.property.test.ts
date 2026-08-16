@@ -82,6 +82,11 @@ function reachableCount(gl: GeneratedLevel): number {
   return seen.size;
 }
 
+/* 500 levels now include 11x11/12x12 boards (weekday size ramp), which puts
+ * the suite near vitest's 5s default on slow CI runners — it flaked once on
+ * a merge-commit run. 30s bounds runaway hangs without borderline flakes. */
+const PROPERTY_TIMEOUT_MS = 30_000;
+
 describe('generator property suite (500 seeded random levels)', () => {
   const cases = paramStream(500);
 
@@ -96,7 +101,7 @@ describe('generator property suite (500 seeded random levels)', () => {
       expect(gl.optimalMoves).toBe(grass + 2 * tall);
       expect(gl.solution.directions.length).toBe(gl.moves);
     }
-  });
+  }, PROPERTY_TIMEOUT_MS);
 
   it('the playable region of every level is fully connected (fences honored)', () => {
     for (const p of cases) {
@@ -104,7 +109,7 @@ describe('generator property suite (500 seeded random levels)', () => {
       const { playable } = countTiles(gl);
       expect(reachableCount(gl), `connectivity for ${JSON.stringify(p)}`).toBe(playable);
     }
-  });
+  }, PROPERTY_TIMEOUT_MS);
 });
 
 describe('determinism', () => {
