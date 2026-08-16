@@ -20,6 +20,9 @@ const CONTENT_SECURITY_POLICY = [
   "script-src 'self' https://accounts.google.com/gsi/client",
   "frame-src https://accounts.google.com/gsi/",
   "connect-src 'self' https://accounts.google.com/gsi/",
+  // Without style-src, default-src 'self' blocks the GIS button stylesheet
+  // and the button renders as unstyled fallback markup (giant G, raw text).
+  "style-src 'self' https://accounts.google.com/gsi/style",
   "frame-ancestors 'none'",
 ].join("; ");
 
