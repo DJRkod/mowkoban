@@ -1,0 +1,256 @@
+/* U3 GET /solution tests (red-first, per the go-live plan).
+ *
+ * The optimal route is revealed ONLY when BOTH gates pass:
+ *   (a) GLOBAL: the date is archived — no identity anywhere can still record
+ *       an official (late:false) result. Conservative predicate: now must be
+ *       past the KTD7 window end PLUS the 24h in-window-start extension
+ *       (score/routes.ts isLate — the last path to late:false for anyone).
+ *   (b) PER-IDENTITY: the requesting identity (session cookie wins, else
+ *       x-anon-id — same resolution as GET /result) holds a recorded result
+ *       for the date. Beta rows satisfy this.
+ * Everything else is a 404 in the shared error envelope, and no 404 body ever
+ * carries the solution (hidden-optimal rule).
+ */
+import { describe, expect, it } from 'vitest';
+import { API_PREFIX } from '@mowkoban/api-contract';
+import { generateLevel } from '@mowkoban/game-core/generate';
+import type { Direction } from '@mowkoban/game-core';
+import { FakeDdb } from './fakes/ddb';
+import { createApp, type App } from '../src/app';
+import type { ApiConfig } from '../src/lib/config';
+import type { ApiEventV2 } from '../src/lib/http';
+import type { GoogleVerifier } from '../src/auth/google';
+import { InvalidCredentialError } from '../src/auth/google';
+import { createLogger } from '../src/lib/log';
+import { dateWindow, IN_WINDOW_START_EXTENSION_MS } from '../src/score/window';
+
+const SITE_ORIGIN = 'https://mowkoban.test';
+
+/** Official-era "today": 12:00Z means 2026-09-14 is valid in every timezone. */
+const NOW = Date.parse('2026-09-14T12:00:00Z');
+const TODAY = '2026-09-14';
+/** Archived official date: its window + 24h extension closed before NOW. */
+const ARCHIVED = '2026-09-10';
+/** Beta-era dates (before OPEN_BETA_END_DATE 2026-08-17). */
+const BETA_LIVE_NOW = Date.parse('2026-08-15T12:00:00Z');
+const BETA_DATE = '2026-08-15';
+const FUTURE = '2026-09-20';
+
+const config: ApiConfig = {
+  googleClientId: 'test-client-id.apps.googleusercontent.com',
+  siteOrigins: [SITE_ORIGIN],
+  tables: {
+    users: 'users',
+    sessions: 'sessions',
+    results: 'results',
+    attempts: 'attempts',
+    friends: 'friends',
+    bank: 'bank',
+    counters: 'counters',
+  },
+};
+
+const gen = generateLevel(5, 5, 0.85, 0, { seed: 1234 });
+const SOLUTION: Direction[] = gen.solution.directions;
+
+const stubVerifier: GoogleVerifier = {
+  async verify(credential: string) {
+    const parts = credential.split(':');
+    if (parts[0] !== 'ok' || !parts[1]) throw new InvalidCredentialError('bad credential');
+    return { sub: parts[1], name: parts[2] || undefined };
+  },
+};
+
+interface Harness {
+  ddb: FakeDdb;
+  app: App;
+  clock: { now: number };
+}
+
+function makeHarness(): Harness {
+  const ddb = new FakeDdb();
+  ddb.addTable('users', { pk: 'userId' });
+  ddb.addTable('sessions', { pk: 'sessionId', indexes: [{ name: 'byUserId', pk: 'userId' }] });
+  ddb.addTable('results', { pk: 'identityId', sk: 'date' });
+  ddb.addTable('attempts', { pk: 'identityId', sk: 'date' });
+  ddb.addTable('friends', { pk: 'userId', sk: 'friendId' });
+  ddb.addTable('bank', { pk: 'date' });
+  ddb.addTable('counters', { pk: 'counterId' });
+  // Day items persist the solution (services/pipeline/src/layout.ts).
+  for (const date of [BETA_DATE, '2026-08-16', ARCHIVED, '2026-09-13', TODAY, FUTURE]) {
+    ddb.seed('bank', {
+      date,
+      kind: 'day',
+      level: gen.level,
+      solution: { cells: gen.solution.cells, directions: SOLUTION },
+      moves: gen.optimalMoves,
+      optimalMoves: gen.optimalMoves,
+    });
+  }
+  const clock = { now: NOW };
+  const app = createApp({
+    config,
+    ddb,
+    verifier: stubVerifier,
+    log: createLogger({ write: () => {} }),
+    now: () => clock.now,
+  });
+  return { ddb, app, clock };
+}
+
+const ANON = 'a'.repeat(32);
+
+/** Seed one result row shaped like score/routes.ts writes it. */
+function seedResult(
+  ddb: FakeDdb,
+  identityId: string,
+  date: string,
+  overrides: Record<string, unknown> = {},
+): void {
+  ddb.seed('results', {
+    identityId,
+    date,
+    moves: 12,
+    optimalMoves: 10,
+    wasted: 2,
+    timeMs: 60_000,
+    late: false,
+    flagged: false,
+    attemptId: `attempt-${date}`,
+    createdAt: Math.floor(NOW / 1000),
+    ...overrides,
+  });
+}
+
+interface CallOpts {
+  body?: unknown;
+  origin?: string | null;
+  cookie?: string | undefined;
+  headers?: Record<string, string>;
+  query?: Record<string, string>;
+}
+
+function event(method: string, path: string, opts: CallOpts = {}): ApiEventV2 {
+  const headers: Record<string, string> = { ...opts.headers };
+  if (opts.origin !== null) headers['origin'] = opts.origin ?? SITE_ORIGIN;
+  return {
+    requestContext: { http: { method, path: `${API_PREFIX}${path}` } },
+    headers,
+    cookies: opts.cookie ? [opts.cookie] : [],
+    ...(opts.query ? { queryStringParameters: opts.query } : {}),
+    ...(opts.body === undefined ? {} : { body: JSON.stringify(opts.body) }),
+  };
+}
+
+async function call(app: App, method: string, path: string, opts: CallOpts = {}) {
+  const res = await app(event(method, path, opts));
+  return {
+    status: res.statusCode,
+    cookies: res.cookies ?? [],
+    raw: res.body,
+    body: res.body ? JSON.parse(res.body) : undefined,
+  };
+}
+
+async function signIn(h: Harness, credential = 'ok:sub-1:Mo Ward') {
+  const res = await call(h.app, 'POST', '/auth/google', { body: { credential } });
+  return res.cookies.find((c: string) => c.startsWith('__Host-session='))?.split(';')[0];
+}
+
+function getSolution(h: Harness, date: string, opts: CallOpts = {}) {
+  return call(h.app, 'GET', '/solution', { ...opts, query: { date } });
+}
+
+/** A 404 must use the shared envelope and never leak the route (scenario 7). */
+function expectHiddenNotFound(res: { status: number; raw: string; body: any }) {
+  expect(res.status).toBe(404);
+  expect(res.body).toMatchObject({ code: 'not-found', retryable: false });
+  expect(res.body).not.toHaveProperty('directions');
+  expect(res.raw).not.toContain(JSON.stringify(SOLUTION));
+}
+
+describe('GET /solution global archival gate (scenario 1, 5)', () => {
+  it('404s for the LIVE date even when the identity already holds a result (post-launch)', async () => {
+    const h = makeHarness();
+    seedResult(h.ddb, ANON, TODAY);
+    const res = await getSolution(h, TODAY, { headers: { 'x-anon-id': ANON } });
+    expectHiddenNotFound(res);
+  });
+
+  it('404s for the LIVE date on a beta date too', async () => {
+    const h = makeHarness();
+    h.clock.now = BETA_LIVE_NOW;
+    seedResult(h.ddb, ANON, BETA_DATE);
+    const res = await getSolution(h, BETA_DATE, { headers: { 'x-anon-id': ANON } });
+    expectHiddenNotFound(res);
+  });
+
+  it('404s while the 24h in-window-start extension can still produce late:false for someone', async () => {
+    const h = makeHarness();
+    seedResult(h.ddb, ANON, '2026-09-13');
+    // Window for 09-13 closes 09-14T13:00Z; a signed-in in-window starter can
+    // still record late:false until +24h. One ms before that boundary: hidden.
+    h.clock.now = dateWindow('2026-09-13').endMs + IN_WINDOW_START_EXTENSION_MS;
+    const res = await getSolution(h, '2026-09-13', { headers: { 'x-anon-id': ANON } });
+    expectHiddenNotFound(res);
+    // One ms past the boundary the date is archived: revealed.
+    h.clock.now += 1;
+    const ok = await getSolution(h, '2026-09-13', { headers: { 'x-anon-id': ANON } });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({ date: '2026-09-13', directions: SOLUTION });
+  });
+
+  it('404s for a pre-archival future date', async () => {
+    const h = makeHarness();
+    seedResult(h.ddb, ANON, FUTURE);
+    const res = await getSolution(h, FUTURE, { headers: { 'x-anon-id': ANON } });
+    expectHiddenNotFound(res);
+  });
+});
+
+describe('GET /solution per-identity gate (scenarios 2, 3, 4, 6)', () => {
+  it('reveals an archived beta date the anonymous identity completed', async () => {
+    const h = makeHarness();
+    seedResult(h.ddb, ANON, BETA_DATE);
+    const res = await getSolution(h, BETA_DATE, { headers: { 'x-anon-id': ANON } });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ date: BETA_DATE, directions: SOLUTION });
+  });
+
+  it('reveals an archived official date the signed-in identity completed (session wins)', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    seedResult(h.ddb, 'sub-1', ARCHIVED);
+    const res = await getSolution(h, ARCHIVED, { cookie });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ date: ARCHIVED, directions: SOLUTION });
+  });
+
+  it('404s for an archived date the identity has NOT played', async () => {
+    const h = makeHarness();
+    seedResult(h.ddb, ANON, BETA_DATE); // a different date only
+    const res = await getSolution(h, ARCHIVED, { headers: { 'x-anon-id': ANON } });
+    expectHiddenNotFound(res);
+  });
+
+  it("404s for an archived date another identity played (results don't leak across identities)", async () => {
+    const h = makeHarness();
+    seedResult(h.ddb, 'b'.repeat(32), ARCHIVED);
+    const res = await getSolution(h, ARCHIVED, { headers: { 'x-anon-id': ANON } });
+    expectHiddenNotFound(res);
+  });
+
+  it('404s with no identity at all', async () => {
+    const h = makeHarness();
+    seedResult(h.ddb, ANON, ARCHIVED);
+    const res = await getSolution(h, ARCHIVED);
+    expectHiddenNotFound(res);
+  });
+
+  it('400s on a malformed date', async () => {
+    const h = makeHarness();
+    const res = await getSolution(h, 'not-a-date', { headers: { 'x-anon-id': ANON } });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('BAD_REQUEST');
+  });
+});
