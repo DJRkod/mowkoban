@@ -11,6 +11,7 @@ type FetchCall = { url: string; init?: RequestInit };
 let fetchCalls: FetchCall[];
 let meResponse: MeResponse;
 let claimFails = false;
+let claimedCount = 1;
 let meFails = false;
 
 function jsonResponse(body: unknown): Response {
@@ -46,7 +47,7 @@ function stubFetch() {
       }
       if (url.endsWith('/claim')) {
         if (claimFails) return { ok: false, status: 500, json: async () => ({}) } as Response;
-        return jsonResponse({ claimed: 1 });
+        return jsonResponse({ claimed: claimedCount });
       }
       if (url.endsWith('/account/delete')) {
         meResponse = { signedIn: false };
@@ -63,6 +64,7 @@ const initialize = vi.fn();
 beforeEach(() => {
   stubFetch();
   claimFails = false;
+  claimedCount = 1;
   meFails = false;
   localStorage.removeItem(ANON_ID_STORAGE_KEY);
   renderButton.mockClear();
@@ -234,6 +236,19 @@ describe('claim copy during Open Beta (U4)', () => {
     claimFails = true;
     localStorage.setItem(ANON_ID_STORAGE_KEY, 'b'.repeat(32));
     const r = await signInWithToday('2026-08-16');
+    await vi.waitFor(() => {
+      expect(fetchCalls.filter((c) => c.url.endsWith('/me')).length).toBeGreaterThan(1);
+    });
+    expect(r.container.textContent).not.toMatch(/carried over/i);
+  });
+
+  it('shows no beta note when the claim succeeds but transfers nothing (claimed: 0)', async () => {
+    claimedCount = 0;
+    localStorage.setItem(ANON_ID_STORAGE_KEY, 'c'.repeat(32));
+    const r = await signInWithToday('2026-08-16');
+    await vi.waitFor(() => {
+      expect(fetchCalls.some((c) => c.url.endsWith('/claim'))).toBe(true);
+    });
     await vi.waitFor(() => {
       expect(fetchCalls.filter((c) => c.url.endsWith('/me')).length).toBeGreaterThan(1);
     });

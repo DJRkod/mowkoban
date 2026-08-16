@@ -1,7 +1,7 @@
 /* Network layer for the account view (U11/U12), mirroring the
  * archive/stats/attempt api.ts convention. All calls go under the
  * api-contract prefix with same-origin credentials. */
-import type { MeResponse, UpdateNameResponse } from '@mowkoban/api-contract';
+import type { ClaimResponse, MeResponse, UpdateNameResponse } from '@mowkoban/api-contract';
 import { apiPrefix } from '../config';
 import { storedAnonId, clearAnonId } from '../attempt/storage';
 
@@ -52,9 +52,9 @@ export async function claimAnonHistory(): Promise<boolean> {
   const anonId = storedAnonId();
   if (!anonId) return false;
   try {
-    await post('/claim', { anonId });
+    const res = await post<ClaimResponse>('/claim', { anonId });
     clearAnonId();
-    return true;
+    return res.claimed > 0;
   } catch {
     /* claim retried on a later sign-in */
     return false;
