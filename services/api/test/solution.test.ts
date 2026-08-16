@@ -254,3 +254,29 @@ describe('GET /solution per-identity gate (scenarios 2, 3, 4, 6)', () => {
     expect(res.body.code).toBe('BAD_REQUEST');
   });
 });
+
+describe('GET /solution bank item guards (final gate)', () => {
+  it('404s when both earlier gates pass but the bank day item has no stored solution', async () => {
+    const h = makeHarness();
+    seedResult(h.ddb, ANON, ARCHIVED);
+    // Re-seed the bank row for ARCHIVED without a `solution` field.
+    h.ddb.seed('bank', { date: ARCHIVED, kind: 'day', level: gen.level, optimalMoves: gen.optimalMoves });
+    const res = await getSolution(h, ARCHIVED, { headers: { 'x-anon-id': ANON } });
+    expectHiddenNotFound(res);
+  });
+
+  it("404s when both earlier gates pass but the bank item's kind is not 'day'", async () => {
+    const h = makeHarness();
+    seedResult(h.ddb, ANON, ARCHIVED);
+    // Re-seed the bank row for ARCHIVED as a non-day kind, solution present.
+    h.ddb.seed('bank', {
+      date: ARCHIVED,
+      kind: 'notice',
+      level: gen.level,
+      solution: { cells: gen.solution.cells, directions: SOLUTION },
+      optimalMoves: gen.optimalMoves,
+    });
+    const res = await getSolution(h, ARCHIVED, { headers: { 'x-anon-id': ANON } });
+    expectHiddenNotFound(res);
+  });
+});

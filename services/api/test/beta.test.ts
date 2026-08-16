@@ -283,6 +283,31 @@ describe('friends during beta (scenario 5)', () => {
       },
     ]);
   });
+
+  it('a friend\'s LATE result on a beta date still shows on /friends/today (beta visibility overrides late-hiding)', async () => {
+    const h = makeHarness();
+    const alice = await signIn(h, 'ok:sub-a:Alice');
+    const bob = await signIn(h, 'ok:sub-b:Bob');
+    const invite = await call(h.app, 'POST', '/friends/invite', { cookie: alice });
+    const token = invite.body.token as string;
+    const confirm = await call(h.app, 'POST', '/friends/confirm', { cookie: bob, body: { token } });
+    expect(confirm.status).toBe(200);
+
+    // late:true would normally hide a result (see friends.test.ts), but during
+    // Open Beta results display everywhere (KTD2) — beta only excludes from
+    // counting, never from display.
+    seedResult(h.ddb, 'sub-b', TODAY, { late: true, moves: 15, optimalMoves: 10 });
+    const res = await call(h.app, 'GET', '/friends/today', { cookie: alice, query: { date: TODAY } });
+    expect(res.status).toBe(200);
+    expect(res.body.friends).toEqual([
+      {
+        friendId: 'sub-b',
+        displayName: 'Bob',
+        streak: 0,
+        result: { moves: 15, optimalMoves: 10, timeMs: 60_000 },
+      },
+    ]);
+  });
 });
 
 describe('beta on the wire (scenario 6 + boundary)', () => {
