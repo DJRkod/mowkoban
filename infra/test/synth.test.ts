@@ -213,6 +213,9 @@ describe("edge stack", () => {
     );
     expect(csp).toContain("frame-src https://accounts.google.com/gsi/");
     expect(csp).toContain("connect-src 'self' https://accounts.google.com/gsi/");
+    expect(csp).toContain(
+      "style-src 'self' https://accounts.google.com/gsi/style",
+    );
   });
 
   it("exports the identifiers the deploy steps need", () => {
