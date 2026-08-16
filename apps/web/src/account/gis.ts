@@ -64,11 +64,11 @@ export async function renderSignInButton(
   // zero-width) container makes it fall back to the bare icon ("big G").
   id.renderButton(container, {
     type: 'standard',
-    theme: 'outline',
+    theme: 'filled_blue',
     size: 'large',
     text: 'signin_with',
-    shape: 'rectangular',
+    shape: 'pill',
     logo_alignment: 'left',
-    width: 220,
+    width: 320,
   });
 }
