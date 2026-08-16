@@ -14,7 +14,12 @@ void (async () => {
   if (import.meta.env.DEV) {
     // REMOVE-BEFORE-RELEASE (R11): dev-only inverted test theme. Awaited so a
     // stored 'inverted' choice is registered before applyStoredTheme reads it.
-    await import('./styles/theme-inverted.dev');
+    // A broken dev theme module must never block boot: log and continue on PH.
+    try {
+      await import('./styles/theme-inverted.dev');
+    } catch (error) {
+      console.error('Dev theme module failed to load:', error);
+    }
   }
   applyStoredTheme();
 

@@ -16,6 +16,26 @@ const fixture = loadFixture();
 
 const THEME_KEY = 'mowkoban:theme';
 
+/** All 16 sprite files every theme's preload union must warm (tiles.ts). */
+const SPRITE_PATHS = [
+  'mowed1.png',
+  'mowed2.png',
+  'mowed3.png',
+  'mowed4.png',
+  'grass1.png',
+  'tallgrass1.png',
+  'rock1.png',
+  'rock2.png',
+  'mowrio-u.png',
+  'mowrio-d.png',
+  'mowrio-l.png',
+  'mowrio-r.png',
+  'fence-left.png',
+  'fence-right.png',
+  'fence-top.png',
+  'fence-bottom.png',
+].map((name) => `/tiles/${name}`);
+
 test('dev switcher is visible with the PH and Inverted (test) themes', async ({ page }) => {
   await installMocks(page, fixture);
   await page.goto('/');
@@ -40,7 +60,25 @@ test('switching mid-attempt re-themes instantly without touching game state or t
   isMobile,
 }) => {
   await installMocks(page, fixture);
+  // Capture every request from first load: the Ready-screen preload proof
+  // below needs the full history, not just post-switch traffic.
+  const allRequests: string[] = [];
+  page.on('request', (request: Request) => allRequests.push(request.url()));
   await page.goto('/');
+
+  // Preload falsifiability (R9): the inverted theme reuses PH's sprite URLs,
+  // so "zero /tiles/ fetches after the switch" would pass even if
+  // preloadAllThemeArt were deleted. Prove the preload actually ran: on the
+  // Ready screen, BEFORE Start, all 16 sprites must have been requested. The
+  // preload is fire-and-forget on Ready mount, so poll rather than assert once.
+  await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
+  await expect
+    .poll(
+      () => SPRITE_PATHS.filter((path) => allRequests.some((url) => url.includes(path))).length,
+      { timeout: 10_000, message: 'Ready-screen preload must fetch all 16 sprites before Start' },
+    )
+    .toBe(SPRITE_PATHS.length);
+
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(page.getByRole('grid')).toBeVisible();
 

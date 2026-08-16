@@ -6,6 +6,15 @@ import { resolve } from 'node:path';
 import { vi } from 'vitest';
 import { preloadTileArt, TILE_SPRITE_URLS, TILE_STATES, tileClass } from '../src/styles/tiles';
 import { allThemeSpriteUrls, themeCssBlocks } from '../src/styles/themes';
+import { registerInvertedTheme } from '../src/styles/theme-inverted.dev';
+
+// Eager-glob EVERY theme module into this suite's import graph. Theme
+// registration is an import side effect, so the union completeness guard
+// below can only vouch for themes it has actually loaded — without this, a
+// theme file nobody here imports (theme-inverted.dev.ts today, any future
+// theme-<name>.ts) would be invisible and its CSS could reference sprites
+// missing from the preload union without failing any test.
+const themeModules = import.meta.glob('../src/styles/theme-*.ts', { eager: true });
 
 // vitest runs with the package root (apps/web) as cwd
 const css = readFileSync(resolve(process.cwd(), 'src/styles/tiles.css'), 'utf8');
@@ -98,6 +107,16 @@ describe('placeholder tile classes', () => {
   it('covers every CSS-referenced sprite with the registry union manifest', () => {
     // Union completeness: every url('/tiles/…') in tiles.css + board.css AND
     // in any registered theme's contributed css must be in the preload union.
+    // Guard-of-the-guard: the glob must have matched at least one theme module
+    // (a silent zero-match would quietly restore the old blind spot), and
+    // re-registering keeps this test order-independent should another test
+    // ever resetThemesForTest() (which re-registers only PH).
+    expect(Object.keys(themeModules).length).toBeGreaterThanOrEqual(1);
+    registerInvertedTheme();
+    // Inverted reuses PH's sprite URLs (the union stays at 16), so prove the
+    // inverted theme entered the scrape via its contributed css block instead.
+    expect(themeCssBlocks().length).toBeGreaterThanOrEqual(1);
+
     const boardCss = readFileSync(resolve(process.cwd(), 'src/board/board.css'), 'utf8');
     const allCss = css + boardCss + themeCssBlocks().join('\n');
     const referenced = new Set(
