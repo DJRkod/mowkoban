@@ -326,8 +326,19 @@ describe("jobs stack", () => {
     expect(expressions.every((e) => e.startsWith("cron("))).toBe(true);
   });
 
-  it("has bank-depth, publish-failure, and billing alarms", () => {
-    templates.jobs.resourceCountIs("AWS::CloudWatch::Alarm", 3);
+  it("has bank-depth, publish-failure, billing, and 7 pool-spare alarms", () => {
+    templates.jobs.resourceCountIs("AWS::CloudWatch::Alarm", 10);
+    // One spare-pool alarm per weekday, <=10 threshold, missing data breaches.
+    for (let weekday = 0; weekday < 7; weekday++) {
+      templates.jobs.hasResourceProperties("AWS::CloudWatch::Alarm", {
+        Namespace: "Mowkoban",
+        MetricName: "PoolSpareLevels",
+        Dimensions: [{ Name: "Weekday", Value: String(weekday) }],
+        Threshold: 10,
+        ComparisonOperator: "LessThanOrEqualToThreshold",
+        TreatMissingData: "breaching",
+      });
+    }
     templates.jobs.hasResourceProperties("AWS::CloudWatch::Alarm", {
       Namespace: "Mowkoban",
       MetricName: "BankFutureDays",
@@ -370,6 +381,14 @@ describe("jobs stack", () => {
     expect(actions).toContain("dynamodb:GetItem");
     expect(actions).not.toContain("dynamodb:*");
     expect(actions).not.toContain("s3:*");
+    // Depth metrics: PutMetricData, condition-scoped to the Mowkoban namespace.
+    const metricStatement = statements.find(
+      (s) => [s.Action].flat().includes("cloudwatch:PutMetricData"),
+    );
+    expect(metricStatement).toBeDefined();
+    expect(metricStatement.Condition).toEqual({
+      StringEquals: { "cloudwatch:namespace": "Mowkoban" },
+    });
   });
 
   it("the publish-failure alarm watches the real publish function", () => {
