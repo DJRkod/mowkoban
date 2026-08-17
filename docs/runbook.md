@@ -160,6 +160,21 @@ mowkoban.com resolves with a validated certificate (phase B complete).
   publish (03:00 UTC), D20 completion (Monday 6x6 after the 09:00 UTC
   gate), D21 completion (owner sign-in from the CloudFront URL).
 
+### Launch closure — 2026-08-17 (U10 complete)
+
+- D19 PASS — first scheduled nightly publish ran clean: publish Lambda
+  0 errors in the surrounding 24h, `Mowkoban/BankFutureDays` emitted
+  (1094), all 10 CloudWatch alarms OK.
+- D20 PASS — launch Monday's 6x6 puzzle serving at the edge (200 for
+  `/puzzles/2026-08-17.json`); first official plays and day-2 returns
+  recorded in the counters table.
+- Auto-flip to full launch confirmed: no deploy or toggle occurred on
+  launch day; beta boundary is the puzzle date (KTD1).
+- Sign-in button saga (six root causes) fixed and documented:
+  `docs/solutions/integration-issues/google-gis-signin-button-strict-csp-embed.md`.
+- Remaining user-side spot checks (second device, phone feel/offline,
+  deletion e2e, walkthrough) are optional hardening, not launch gates.
+
 | # | Check | How | Status |
 |---|---|---|---|
 | D1 | Response headers on every route (site + API): CSP exactly as in `infra/lib/edge-stack.ts` (`default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/; frame-ancestors 'none'`), HSTS with preload + includeSubdomains, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`; no inline script anywhere in the served HTML | `curl -sI` against `/`, an asset, and an `/api/v1/*` route; assert each header value | PENDING-DEPLOY |
