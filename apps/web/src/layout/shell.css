@@ -375,10 +375,19 @@ input {
   min-height: 44px;
 }
 
-/* Until the GIS iframe has loaded, its unstyled fallback sibling would flash
- * as a giant logo; gis.ts holds this class until the iframe's load event. */
+/* While GIS fallback markup is present, gis.ts holds this class so the
+ * unstyled fallback never paints (it re-applies on every GIS re-render). */
 .gis-button--pending > * {
   visibility: hidden;
+}
+
+/* Defense in depth: the fallback's logo has no intrinsic size (its inline
+ * sizing styles are CSP-blocked), so if it is ever revealed — e.g. the
+ * give-up timer firing because the iframe is slow or dead — cap it to button
+ * scale instead of container width. */
+[data-testid='gis-button'] [role='button'] svg {
+  max-width: 24px;
+  max-height: 24px;
 }
 
 .account label {

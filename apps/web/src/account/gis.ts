@@ -89,7 +89,10 @@ export async function renderSignInButton(
  * episode outlives the timeout, the iframe likely failed: give up and reveal
  * so the fallback stays a usable sign-in path.
  */
-export function suppressFallbackFlash(container: HTMLElement, timeoutMs = 2500): void {
+// Give-up generous headroom: in headed Chrome the iframe can take ~3s to swap
+// in (FedCM checks, cold cache) — a 2.5s backstop fired just before the swap
+// and itself caused a brief fallback flash.
+export function suppressFallbackFlash(container: HTMLElement, timeoutMs = 8000): void {
   let gaveUp = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const sync = () => {
