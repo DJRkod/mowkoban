@@ -7,8 +7,7 @@ import { runGenerate, type GenerateDeps } from '../src/generate.js';
 import { runAssignCalendar } from '../src/assign.js';
 import { runPublish, runVerify } from '../src/publish.js';
 import { runDepthReport } from '../src/depth.js';
-import { addDaysISO, isDayItem, isPoolItem, type DayItem, type PoolItem } from '../src/layout.js';
-import { FakeBankTable } from './fakes/dynamo.js';
+import { addDaysISO, isPoolItem, type PoolItem } from '../src/layout.js';
 import { dayItems, makeDeps } from './helpers.js';
 
 const TODAY = '2026-09-07';

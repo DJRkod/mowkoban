@@ -10,12 +10,11 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { bucketForSize, sizeForDate, weekdayOfDate } from '@mowkoban/game-core/difficulty';
 
-import { runGenerate, type GenerateDeps } from '../src/generate.js';
+import { runGenerate } from '../src/generate.js';
 import { runAssignCalendar } from '../src/assign.js';
 import { runReassignCalendar } from '../src/reassign.js';
 import {
   addDaysISO,
-  isDayItem,
   isPoolItem,
   pickBankRecordFields,
   poolKey,
