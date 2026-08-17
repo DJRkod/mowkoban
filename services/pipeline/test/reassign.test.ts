@@ -7,6 +7,7 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { bucketForSize, sizeForDate, weekdayOfDate } from '@mowkoban/game-core/difficulty';
 
 import { runGenerate, type GenerateDeps } from '../src/generate.js';
@@ -25,14 +26,18 @@ import {
 import { FakeBankTable } from './fakes/dynamo.js';
 import { dayItems, makeDeps } from './helpers.js';
 
-/** Monday; the walk starts tomorrow (2026-09-08). */
-const TODAY = '2026-09-07';
 /**
- * 2026-09-08 .. 2026-11-30: Sundays at ordinals 1..4 in September/October
+ * Tuesday; the walk starts tomorrow (2026-09-02). Chosen so the first
+ * ramped Sunday (2026-09-13) sits beyond the publish horizon
+ * (today..today+6), which the command skips regardless of publishedAt.
+ */
+const TODAY = '2026-09-01';
+/**
+ * 2026-09-01 .. 2026-11-30: Sundays at ordinals 1..4 in September/October
  * and 1..5 in November (Nov 29 is a fifth Sunday, 16x16), so the demoted
  * fixture spans every ramp step 13..16 and two month boundaries.
  */
-const CALENDAR_DAYS = 85;
+const CALENDAR_DAYS = 91;
 
 function poolItems(bank: FakeBankTable): PoolItem[] {
   return [...bank.items.values()].filter(isPoolItem) as unknown as PoolItem[];
@@ -116,6 +121,7 @@ describe('reassign-calendar', () => {
     const report = await runReassignCalendar(deps, { today: TODAY });
 
     expect(report.skippedPublished).toHaveLength(0);
+    expect(report.skippedHorizon).toHaveLength(0);
     expect(report.shortages).toHaveLength(0);
     const totalReassigned = Object.values(report.reassignedBySize).reduce((a, b) => a + b, 0);
     expect(totalReassigned).toBe(demoted.length);
@@ -229,7 +235,143 @@ describe('reassign-calendar', () => {
     expect(dry.reassignedBySize).toEqual(real.reassignedBySize);
     expect(dry.alreadyCorrect).toBe(real.alreadyCorrect);
     expect(dry.skippedPublished).toEqual(real.skippedPublished);
+    expect(dry.skippedHorizon).toEqual(real.skippedHorizon);
     expect(dry.shortages).toEqual(real.shortages);
+  });
+
+  it('never rewrites a wrong-size date inside the publish horizon, even unpublished', async () => {
+    // Simulates the crashed-publish window: the S3 file may exist with no
+    // publishedAt stamp, so horizon dates are off-limits regardless.
+    const { deps, bank } = fx;
+    const horizonDate = '2026-09-06'; // first Sunday, inside today+7
+    const day = raw(bank, horizonDate) as unknown as DayItem;
+    expect(day.level.size.rows).toBe(12);
+    const elevens = (raw(bank, 'pool-index') as unknown as PoolIndexItem).buckets['5'] ?? [];
+    const spare = elevens.find(
+      (s) => (raw(bank, poolKey(5, s)) as unknown as PoolItem).scheduled === undefined,
+    )!;
+    // Wrong-size the horizon date (11x11 where 12x12 belongs), unpublished.
+    delete raw(bank, poolKey(day.bucket, day.signature))['scheduled'];
+    const pool = raw(bank, poolKey(5, spare)) as unknown as PoolItem;
+    pool.scheduled = horizonDate;
+    bank.items.set(horizonDate, {
+      date: horizonDate,
+      kind: 'day',
+      ...pickBankRecordFields(pool),
+      assignedAt: day.assignedAt,
+    } as unknown as Record<string, unknown>);
+    const before = JSON.stringify(bank.items.get(horizonDate));
+
+    const report = await runReassignCalendar(deps, { today: TODAY });
+    expect(report.skippedHorizon).toEqual([horizonDate]);
+    expect(JSON.stringify(bank.items.get(horizonDate))).toBe(before);
+  });
+
+  it('race: a date published mid-run is abandoned and reported, not rewritten', async () => {
+    const { deps, bank, demoted } = fx;
+    const target = demoted[0]!;
+    let stamped = false;
+    const racingBank = {
+      send: async (command: unknown): Promise<unknown> => {
+        if (!stamped && command instanceof TransactWriteCommand) {
+          const touches = (command.input.TransactItems ?? []).some(
+            (a) => (a.Put?.Item as Record<string, unknown> | undefined)?.['date'] === target,
+          );
+          if (touches) {
+            stamped = true;
+            raw(bank, target)['publishedAt'] = '2026-09-10T03:00:00.000Z';
+          }
+        }
+        return bank.send(command);
+      },
+    };
+    const before = JSON.stringify(bank.items.get(target));
+    const report = await runReassignCalendar({ ...deps, bank: racingBank }, { today: TODAY });
+    expect(stamped).toBe(true);
+    expect(report.skippedPublished).toEqual([target]);
+    // The published stamp is the only change; the board was never rewritten.
+    expect(JSON.stringify({ ...bank.items.get(target), publishedAt: undefined })).toBe(
+      JSON.stringify({ ...JSON.parse(before), publishedAt: undefined }),
+    );
+    for (const date of demoted) {
+      if (date === target) continue;
+      expect((raw(bank, date) as unknown as DayItem).level.size.rows).toBe(sizeForDate(date));
+    }
+  });
+
+  it('race: a board taken mid-run falls through to the next candidate', async () => {
+    const { deps, bank, demoted } = fx;
+    const target = demoted[0]!;
+    let racedSignature: string | undefined;
+    const racingBank = {
+      send: async (command: unknown): Promise<unknown> => {
+        if (racedSignature === undefined && command instanceof TransactWriteCommand) {
+          const actions = command.input.TransactItems ?? [];
+          const put = actions[0]?.Put?.Item as Record<string, unknown> | undefined;
+          if (put?.['date'] === target) {
+            // Steal the chosen replacement board just before the transact.
+            const poolKeyRaced = actions[1]!.Update!.Key!['date'] as string;
+            racedSignature = (raw(bank, poolKeyRaced) as unknown as PoolItem).signature;
+            raw(bank, poolKeyRaced)['scheduled'] = '2099-01-01';
+          }
+        }
+        return bank.send(command);
+      },
+    };
+    const report = await runReassignCalendar({ ...deps, bank: racingBank }, { today: TODAY });
+    expect(racedSignature).toBeDefined();
+    expect(report.shortages).toHaveLength(0);
+    const day = raw(bank, target) as unknown as DayItem;
+    expect(day.level.size.rows).toBe(sizeForDate(target));
+    expect(day.signature).not.toBe(racedSignature);
+  });
+
+  it('race: a date corrected by a concurrent run counts as already correct', async () => {
+    const { deps, bank, demoted } = fx;
+    const target = demoted[0]!;
+    const size = sizeForDate(target);
+    const bucket = bucketForSize(size, size);
+    let corrected: string | undefined;
+    const racingBank = {
+      send: async (command: unknown): Promise<unknown> => {
+        if (corrected === undefined && command instanceof TransactWriteCommand) {
+          const put = (command.input.TransactItems ?? [])[0]?.Put?.Item as
+            | Record<string, unknown>
+            | undefined;
+          if (put?.['date'] === target) {
+            // A "concurrent run" installs a different correct-size board.
+            const index = raw(bank, 'pool-index') as unknown as PoolIndexItem;
+            const chosen = put['signature'] as string;
+            const other = (index.buckets[String(bucket)] ?? []).find(
+              (s) =>
+                s !== chosen &&
+                (raw(bank, poolKey(bucket, s)) as unknown as PoolItem).scheduled === undefined,
+            )!;
+            const old = raw(bank, target) as unknown as DayItem;
+            delete raw(bank, poolKey(old.bucket, old.signature))['scheduled'];
+            const pool = raw(bank, poolKey(bucket, other)) as unknown as PoolItem;
+            pool.scheduled = target;
+            bank.items.set(target, {
+              date: target,
+              kind: 'day',
+              ...pickBankRecordFields(pool),
+              assignedAt: old.assignedAt,
+            } as unknown as Record<string, unknown>);
+            corrected = other;
+          }
+        }
+        return bank.send(command);
+      },
+    };
+    const report = await runReassignCalendar({ ...deps, bank: racingBank }, { today: TODAY });
+    expect(corrected).toBeDefined();
+    // The concurrent writer's board survives; this run counted the date as
+    // already correct rather than clobbering it.
+    const day = raw(bank, target) as unknown as DayItem;
+    expect(day.signature).toBe(corrected);
+    expect(report.reassignedBySize[String(size)] ?? 0).toBe(
+      fx.demoted.filter((d) => sizeForDate(d) === size).length - 1,
+    );
   });
 
   it('crash mid-run leaves every date all-or-nothing; a re-run completes', async () => {

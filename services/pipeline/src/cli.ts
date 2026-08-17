@@ -47,8 +47,13 @@ interface Flags {
   size: number | undefined;
 }
 
-function parseArgs(argv: string[]): { command: string | undefined; flags: Flags } {
+function parseArgs(argv: string[]): {
+  command: string | undefined;
+  flags: Flags;
+  seen: Set<string>;
+} {
   let command: string | undefined;
+  const seen = new Set<string>();
   const flags: Flags = {
     dryRun: false,
     count: 1200,
@@ -71,6 +76,7 @@ function parseArgs(argv: string[]): { command: string | undefined; flags: Flags 
       return value;
     };
     if (arg === '--') continue; // pnpm forwards the separator itself
+    if (arg.startsWith('--')) seen.add(arg);
     if (arg === '--dry-run') flags.dryRun = true;
     else if (arg === '--count') flags.count = Number(next());
     else if (arg === '--seed') flags.seed = Number(next());
@@ -85,7 +91,7 @@ function parseArgs(argv: string[]): { command: string | undefined; flags: Flags 
     else if (!arg.startsWith('-') && command === undefined) command = arg;
     else throw new Error(`Unknown argument: ${arg}`);
   }
-  return { command, flags };
+  return { command, flags, seen };
 }
 
 async function makeDeps(flags: Flags): Promise<PipelineDeps> {
@@ -136,12 +142,22 @@ const USAGE =
   '(zero writes), not the in-memory-fake swap the other commands use';
 
 async function main(): Promise<number> {
-  const { command: parsed, flags } = parseArgs(process.argv.slice(2));
+  const { command: parsed, flags, seen } = parseArgs(process.argv.slice(2));
   // Flags-only invocation: --dry-run implies the full pipeline.
   const command = parsed ?? (flags.dryRun ? 'all' : undefined);
   if (command === undefined) {
     console.error(USAGE);
     return 1;
+  }
+  if (command === 'reassign-calendar') {
+    // The neighboring bank commands all take --start etc.; warn instead of
+    // silently ignoring a flag this command does not consume.
+    const consumed = new Set(['--dry-run', '--today', '--table', '--bucket']);
+    for (const flag of seen) {
+      if (!consumed.has(flag)) {
+        console.error(`warning: reassign-calendar ignores ${flag} (it takes --today, --dry-run, --table)`);
+      }
+    }
   }
   // reassign-calendar's --dry-run is the command's own read-only mode over
   // the real clients (KTD4 pre-flight gate) — never the fake swap.

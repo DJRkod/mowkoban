@@ -51,6 +51,23 @@ describe('generate', () => {
     expect(new Set(signatures).size).toBe(signatures.length);
   });
 
+  it('--size restricts a batch to one square size and rejects out-of-range sizes', async () => {
+    const { deps, bank } = makeDeps();
+    const report = await runGenerate(deps, { count: 12, baseSeed: 555, onlySize: 14 });
+    expect(report.banked).toBeGreaterThan(0);
+    const pools = [...bank.items.values()].filter(isPoolItem) as unknown as PoolItem[];
+    for (const item of pools) {
+      expect(item.level.size).toEqual({ rows: 14, cols: 14 });
+      expect(item.bucket).toBe(8);
+    }
+    await expect(runGenerate(deps, { count: 1, baseSeed: 1, onlySize: 5 })).rejects.toThrow(
+      'no profiles',
+    );
+    await expect(runGenerate(deps, { count: 1, baseSeed: 1, onlySize: 17 })).rejects.toThrow(
+      'no profiles',
+    );
+  });
+
   it('rejects and reports a corrupted level, never banking it', async () => {
     const { deps, bank } = makeDeps();
     let corruptedSignature = '';

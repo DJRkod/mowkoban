@@ -2,8 +2,8 @@
  * In-memory fake of the narrow DynamoDB DocumentClient surface the
  * pipeline uses: PutCommand, GetCommand, and TransactWriteCommand (Put +
  * Update actions), with real condition semantics for the expressions the
- * pipeline issues (`attribute_not_exists(<attr>)`, `SET #x = :y`,
- * `REMOVE #x`).
+ * pipeline issues (AND-conjunctions of `attribute_not_exists(<attr>)` and
+ * `<attr> = :value`; updates `SET #x = :y`, `REMOVE #x`).
  *
  * The store is keyed by the bank table's partition key `date` (PK-only
  * table, per infra/lib/data-stack.ts). Items are deep-copied on the way in
@@ -26,17 +26,34 @@ function resolveName(name: string, names: Record<string, string> | undefined): s
   return name;
 }
 
-/** Evaluate the only condition form the pipeline uses. */
+/**
+ * Evaluate the condition forms the pipeline uses: a conjunction (AND) of
+ * `attribute_not_exists(<attr>)` and `<attr> = :value` clauses.
+ */
 function conditionHolds(
   expression: string | undefined,
   names: Record<string, string> | undefined,
+  values: Record<string, unknown> | undefined,
   item: Item | undefined,
 ): boolean {
   if (expression === undefined) return true;
-  const match = /^attribute_not_exists\(([^)]+)\)$/.exec(expression.trim());
-  if (!match) throw new Error(`Fake does not understand ConditionExpression: ${expression}`);
-  const attr = resolveName(match[1]!.trim(), names);
-  return item === undefined || !(attr in item);
+  return expression.split(/\sAND\s/i).every((clause) => {
+    const trimmed = clause.trim();
+    const absent = /^attribute_not_exists\(([^)]+)\)$/.exec(trimmed);
+    if (absent) {
+      const attr = resolveName(absent[1]!.trim(), names);
+      return item === undefined || !(attr in item);
+    }
+    const equals = /^(\S+)\s*=\s*(:\S+)$/.exec(trimmed);
+    if (equals) {
+      const attr = resolveName(equals[1]!, names);
+      if (values === undefined || !(equals[2]! in values)) {
+        throw new Error(`Unresolved expression attribute value ${equals[2]}`);
+      }
+      return item !== undefined && JSON.stringify(item[attr]) === JSON.stringify(values[equals[2]!]);
+    }
+    throw new Error(`Fake does not understand ConditionExpression: ${expression}`);
+  });
 }
 
 function conditionalCheckFailed(): Error {
@@ -50,6 +67,7 @@ interface PutInput {
   Item?: Item;
   ConditionExpression?: string;
   ExpressionAttributeNames?: Record<string, string>;
+  ExpressionAttributeValues?: Record<string, unknown>;
 }
 
 interface UpdateInput {
@@ -82,7 +100,14 @@ export class FakeBankTable {
     const item = input.Item;
     if (!item || typeof item['date'] !== 'string') throw new Error('Put without a string `date`');
     const pk = item['date'];
-    if (!conditionHolds(input.ConditionExpression, input.ExpressionAttributeNames, this.items.get(pk))) {
+    if (
+      !conditionHolds(
+        input.ConditionExpression,
+        input.ExpressionAttributeNames,
+        input.ExpressionAttributeValues,
+        this.items.get(pk),
+      )
+    ) {
       throw conditionalCheckFailed();
     }
     this.items.set(pk, clone(item));
@@ -94,6 +119,7 @@ export class FakeBankTable {
     return conditionHolds(
       input.ConditionExpression,
       input.ExpressionAttributeNames,
+      input.ExpressionAttributeValues,
       this.items.get(item['date']),
     );
   }
@@ -101,7 +127,12 @@ export class FakeBankTable {
   private checkUpdate(input: UpdateInput): boolean {
     const pk = input.Key?.['date'];
     if (typeof pk !== 'string') throw new Error('Update without a string `date` key');
-    return conditionHolds(input.ConditionExpression, input.ExpressionAttributeNames, this.items.get(pk));
+    return conditionHolds(
+      input.ConditionExpression,
+      input.ExpressionAttributeNames,
+      input.ExpressionAttributeValues,
+      this.items.get(pk),
+    );
   }
 
   private applyUpdate(input: UpdateInput): void {
