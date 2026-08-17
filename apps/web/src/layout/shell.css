@@ -381,13 +381,45 @@ input {
   visibility: hidden;
 }
 
-/* Defense in depth: the fallback's logo has no intrinsic size (its inline
- * sizing styles are CSP-blocked), so if it is ever revealed — e.g. the
- * give-up timer firing because the iframe is slow or dead — cap it to button
- * scale instead of container width. */
+/* The GIS fallback markup is a real, clickable sign-in button (popup flow),
+ * but its own sizing/layout comes from CSP-blocked inline styles, so we style
+ * it ourselves into a Google-blue pill matching the real button's footprint.
+ * It shows ~0.4s after mount and is replaced in place whenever GIS's iframe
+ * button (possibly personalized, possibly seconds later) finally swaps in. */
+[data-testid='gis-button'] [role='button'] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 320px;
+  max-width: 100%;
+  height: 40px;
+  background: #1a73e8;
+  color: #fff;
+  border-radius: 20px;
+  font-family: 'Roboto', system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
 [data-testid='gis-button'] [role='button'] svg {
-  max-width: 24px;
-  max-height: 24px;
+  max-width: 20px;
+  max-height: 20px;
+  background: #fff;
+  border-radius: 50%;
+  padding: 2px;
+}
+
+/* The fallback duplicates its label in an a11y span (#button-label,
+ * aria-labelledby target). Keep it for screen readers, hide it visually. */
+[data-testid='gis-button'] [role='button'] #button-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .account label {
