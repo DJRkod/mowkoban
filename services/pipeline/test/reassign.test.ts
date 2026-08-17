@@ -23,10 +23,8 @@ import {
   type PoolItem,
 } from '../src/layout.js';
 import { FakeBankTable } from './fakes/dynamo.js';
-import { FakePuzzleBucket } from './fakes/s3.js';
+import { dayItems, makeDeps } from './helpers.js';
 
-const TABLE = 'mowkoban-bank';
-const BUCKET = 'mowkoban-puzzles';
 /** Monday; the walk starts tomorrow (2026-09-08). */
 const TODAY = '2026-09-07';
 /**
@@ -35,25 +33,6 @@ const TODAY = '2026-09-07';
  * fixture spans every ramp step 13..16 and two month boundaries.
  */
 const CALENDAR_DAYS = 85;
-
-function makeDeps(overrides: Partial<GenerateDeps> = {}) {
-  const bank = new FakeBankTable();
-  const s3 = new FakePuzzleBucket();
-  const logs: string[] = [];
-  const deps = {
-    bank,
-    tableName: TABLE,
-    s3,
-    bucketName: BUCKET,
-    log: (line: string) => logs.push(line),
-    ...overrides,
-  };
-  return { deps, bank, s3, logs };
-}
-
-function dayItems(bank: FakeBankTable): DayItem[] {
-  return [...bank.items.values()].filter(isDayItem) as unknown as DayItem[];
-}
 
 function poolItems(bank: FakeBankTable): PoolItem[] {
   return [...bank.items.values()].filter(isPoolItem) as unknown as PoolItem[];

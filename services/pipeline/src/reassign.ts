@@ -88,7 +88,10 @@ export async function runReassignCalendar(
     // (the pool index's insertion order, same as assign-calendar).
     const bucket = bucketForSize(size, size);
     const candidates = index.buckets[String(bucket)] ?? [];
-    let filled = false;
+    let reassigned = false;
+    // Set when a mid-run race put the date off-limits (published): not a
+    // reassignment, but not a shortage either.
+    let abandoned = false;
     for (const signature of candidates) {
       if (consumed.has(signature)) continue;
       const key = poolKey(bucket, signature);
@@ -98,7 +101,7 @@ export async function runReassignCalendar(
       if (dryRun) {
         consumed.add(signature);
         report.reassignedBySize[String(size)] = (report.reassignedBySize[String(size)] ?? 0) + 1;
-        filled = true;
+        reassigned = true;
         break;
       }
 
@@ -148,19 +151,19 @@ export async function runReassignCalendar(
           const now = await getDayItem(deps, date);
           if (now?.publishedAt !== undefined) {
             report.skippedPublished.push(date);
-            filled = true;
+            abandoned = true;
+            break;
           }
-          if (filled) break;
           continue;
         }
         throw err;
       }
       consumed.add(signature);
       report.reassignedBySize[String(size)] = (report.reassignedBySize[String(size)] ?? 0) + 1;
-      filled = true;
+      reassigned = true;
       break;
     }
-    if (!filled) {
+    if (!reassigned && !abandoned) {
       report.shortages.push(date);
       deps.log(
         `${tag}SHORTAGE: no unscheduled ${size}x${size} puzzle left (bucket ${bucket}) for ${date}`,

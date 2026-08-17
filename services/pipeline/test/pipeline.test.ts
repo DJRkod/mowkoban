@@ -9,33 +9,12 @@ import { runPublish, runVerify } from '../src/publish.js';
 import { runDepthReport } from '../src/depth.js';
 import { addDaysISO, isDayItem, isPoolItem, type DayItem, type PoolItem } from '../src/layout.js';
 import { FakeBankTable } from './fakes/dynamo.js';
-import { FakePuzzleBucket } from './fakes/s3.js';
+import { dayItems, makeDeps } from './helpers.js';
 
-const TABLE = 'mowkoban-bank';
-const BUCKET = 'mowkoban-puzzles';
 const TODAY = '2026-09-07';
-
-function makeDeps(overrides: Partial<GenerateDeps> = {}) {
-  const bank = new FakeBankTable();
-  const s3 = new FakePuzzleBucket();
-  const logs: string[] = [];
-  const deps = {
-    bank,
-    tableName: TABLE,
-    s3,
-    bucketName: BUCKET,
-    log: (line: string) => logs.push(line),
-    ...overrides,
-  };
-  return { deps, bank, s3, logs };
-}
 
 async function seedBank(deps: GenerateDeps, count = 140) {
   return runGenerate(deps, { count, baseSeed: 12345 });
-}
-
-function dayItems(bank: FakeBankTable): DayItem[] {
-  return [...bank.items.values()].filter(isDayItem) as unknown as DayItem[];
 }
 
 describe('generate', () => {
