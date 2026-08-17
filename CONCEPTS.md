@@ -33,8 +33,11 @@ A complete, named visual identity for the game: all 16 board sprite slots (tiles
 The durable store of generated, solver-validated levels and their calendar assignments. Levels enter the Bank in batches from the generator and never leave; assignment marks them scheduled rather than removing them. The Bank is the source of truth for both what can be served (Pools) and what will be served (the assigned calendar).
 
 ### Pool
-A weekday's reservoir of banked levels not yet assigned to a date. Each weekday serves exactly one square board size (Monday smallest, growing one size per day through Sunday), so a Pool is a per-size inventory: a drained Pool means no fresh levels of that size remain. Levels leave a Pool only by being assigned to a calendar date of the matching weekday.
+A board size's reservoir of banked levels not yet assigned to a date — one Pool per square size, 6x6 through 16x16. Monday through Saturday each draw from one fixed size's Pool (6x6 smallest, growing one size per day to 11x11); Sundays draw from the 12x12–16x16 Pools by which Sunday of the month the date is (the Sunday ramp). A drained Pool means no fresh levels of that size remain. Levels leave a Pool only by being assigned to a calendar date whose size rule matches.
 *Avoid:* reservoir, bucket (as user-facing terms)
+
+### Sunday ramp
+The monthly difficulty arc for Sundays: the nth Sunday of a calendar month serves an (11+n)x(11+n) board — 12x12 on first Sundays up to 16x16 on fifth Sundays — while weekdays keep the fixed weekly sizes. August 2026 transitioned mid-month (the 23rd served 12x12 and the 30th 13x13, below their formal ordinals); the formal pattern applies from September 2026. Deliberately unannounced anywhere player-facing.
 
 ### Horizon
 The rolling window of upcoming dates whose puzzle files are published to the CDN ahead of time. The nightly publish job tops the Horizon up and verifies it; a gap in the Horizon is a failure, not a backlog. Publishing ahead is safe because the edge date-gate keeps a date's file unfetchable until just before the earliest timezone can need it.
