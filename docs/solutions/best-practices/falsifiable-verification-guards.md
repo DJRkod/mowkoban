@@ -84,6 +84,7 @@ Apply this whenever writing or reviewing anything whose job is to fail when an i
 - CI gates and coverage gates (does the gate actually run on the changed code path, or can changed code silently sit outside its scope?)
 - test harnesses and mocks that could mask a production code path failing (does the mock's behavior track a real invariant, or could it return success unconditionally?)
 - deployed operational monitors — alarms, health checks, watchdogs — that can exist without ever being able to fire: an alarm with no wired action chain, or one watching a metric nothing emits, is the runtime form of a vacuous guard (see `docs/solutions/integration-issues/cloudwatch-alarms-no-actions-and-unemitted-metric.md` for the CloudWatch instance and its three-leg existence proof)
+- verification runs whose *environment* cannot reproduce the failure — a guard executed only where the bug physically cannot occur is vacuous even with sound assertion logic. Timing thresholds are the sharp case: a 2.5s give-up timer raced a ~3s iframe swap that only headed real Chrome exhibits, so every headless verification passed while every real-browser load failed (see `docs/solutions/integration-issues/google-gis-signin-button-strict-csp-embed.md`, root cause 5 — caught only by per-animation-frame sampling in headed Chrome)
 
 ## Examples
 
@@ -103,3 +104,4 @@ Apply this whenever writing or reviewing anything whose job is to fail when an i
 - `docs/solutions/developer-experience/playwright-e2e-prod-build-cannot-exercise-dev-only-features.md` — same PR, orthogonal lesson about which harness can run Guard 1 at all.
 - PR #6, `github.com/DJRkod/mowkoban` — both guard fixes and the mutation verification.
 - `docs/solutions/integration-issues/cloudwatch-alarms-no-actions-and-unemitted-metric.md` — same principle applied to operational monitoring: CloudWatch alarms deployed with no actions and an unemitted metric, fixed via a wired action chain, a real emitter, and deliberate missing-data semantics (each with its own existence proof).
+- `docs/solutions/integration-issues/google-gis-signin-button-strict-csp-embed.md` — the environment-fidelity instance: headless verification of a headed-Chrome-only timing bug passed for three fix rounds while users kept seeing the failure; the falsifiable version was per-frame rAF sampling in the reproducing environment.

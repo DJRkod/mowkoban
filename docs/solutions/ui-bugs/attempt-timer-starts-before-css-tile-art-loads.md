@@ -114,3 +114,4 @@ The two layers are complementary, not redundant: the preload covers first visits
 
 - PR #4, `github.com/DJRkod/mowkoban` — the shipped fix (preload + precache + regression test).
 - PR #6, `github.com/DJRkod/mowkoban` — generalized the preload to the theme-registry union, moved the call to AttemptFlow's top-level mount (covers resumed sessions), and hardened the completeness test's module-graph coverage.
+- `docs/solutions/integration-issues/google-gis-signin-button-strict-csp-embed.md` — this app's second instance of async browser loading racing a user-visible moment (the GIS sign-in button's fallback flash), diagnosed with the same trace-what-the-browser-actually-does method: per-animation-frame rAF sampling there, the network trace here.
