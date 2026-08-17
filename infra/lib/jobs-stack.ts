@@ -163,18 +163,28 @@ export class JobsStack extends Stack {
       alarmDescription: "Estimated AWS charges exceeded the expected ceiling",
     }));
 
-    // Per-weekday spare-pool alarms: each weekday serves one fixed board size
-    // (Monday 6x6 ... Sunday 12x12), so a drained weekday pool is a drained
-    // SIZE. The daily job publishes PoolSpareLevels per weekday after
-    // publish-then-verify; <= 10 spares (or a missed job = missing data)
+    // Per-bucket spare-pool alarms: Monday–Saturday each serve one fixed
+    // board size (6x6..11x11), and Sundays draw from five size pools by
+    // month ordinal (first Sunday 12x12 ... fifth Sunday 16x16), so a
+    // drained bucket is a drained SIZE — aggregating the Sunday sizes would
+    // let a drained 16x16 pool hide behind healthy 13x13 spares (KTD5). The
+    // daily job publishes PoolSpareLevels per bucket after
+    // publish-then-verify; the dimension key stays `Weekday` for
+    // metric-history continuity, with '7'..'10' meaning the Sunday size
+    // buckets 13x13..16x16. <= 10 spares (or a missed job = missing data,
+    // which must BREACH: a dead job would otherwise look healthy forever)
     // emails the operators. Refill: `pipeline generate` tops up every pool.
-    const WEEKDAY_SIZES = ["Mon 6x6", "Tue 7x7", "Wed 8x8", "Thu 9x9", "Fri 10x10", "Sat 11x11", "Sun 12x12"];
-    for (let weekday = 0; weekday < 7; weekday++) {
-      notify(new cloudwatch.Alarm(this, `PoolSpareAlarm${weekday}`, {
+    const BUCKET_SIZES = [
+      "Mon 6x6", "Tue 7x7", "Wed 8x8", "Thu 9x9", "Fri 10x10", "Sat 11x11",
+      "Sun 12x12 (1st)", "Sun 13x13 (2nd)", "Sun 14x14 (3rd)",
+      "Sun 15x15 (4th)", "Sun 16x16 (5th)",
+    ];
+    for (let bucket = 0; bucket < BUCKET_SIZES.length; bucket++) {
+      notify(new cloudwatch.Alarm(this, `PoolSpareAlarm${bucket}`, {
         metric: new cloudwatch.Metric({
           namespace: "Mowkoban",
           metricName: "PoolSpareLevels",
-          dimensionsMap: { Weekday: String(weekday) },
+          dimensionsMap: { Weekday: String(bucket) },
           statistic: "Minimum",
           period: Duration.hours(24),
         }),
@@ -183,7 +193,7 @@ export class JobsStack extends Stack {
           cloudwatch.ComparisonOperator.LESS_THAN_OR_EQUAL_TO_THRESHOLD,
         evaluationPeriods: 1,
         treatMissingData: cloudwatch.TreatMissingData.BREACHING,
-        alarmDescription: `10 or fewer spare ${WEEKDAY_SIZES[weekday]} levels remain in the pool`,
+        alarmDescription: `10 or fewer spare ${BUCKET_SIZES[bucket]} levels remain in the pool`,
       }));
     }
 
