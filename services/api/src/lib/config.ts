@@ -22,8 +22,8 @@ export interface ApiConfig {
    */
   flagMsPerMove?: number;
   /**
-   * U17 owner gate: the one allowlisted Google `sub` permitted to read
-   * GET /owner/stats. Infra supplies it via the OWNER_SUB env var sourced from
+   * U17 owner gate: the Google `sub` values permitted to read
+   * GET /owner/stats. Infra supplies them via the OWNER_SUB env var sourced from
    * SSM Parameter Store — no bespoke admin secret exists in the codebase.
    * Comma-separated allowlist of Google subs; a single value keeps working
    * unchanged. Empty means nobody is the owner (the endpoint always 403s).
