@@ -97,7 +97,9 @@ Run in order; every step is idempotent.
 
    Targeted top-ups for one size use `generate --size N --count M` (N in
    6..16; `--size` filters the generation profiles — not to be confused with
-   `--bucket`, the S3 bucket-name override). To bring an already assigned
+   `--bucket`, the S3 bucket-name override). Never run two `generate`
+   commands concurrently: the pool index is written whole (last writer
+   wins), so overlapping runs silently orphan the loser's boards. To bring an already assigned
    calendar in line after a size-rule change:
    `reassign-calendar --dry-run` (read-only against the real table; review
    per-size counts) then `reassign-calendar` — never in a window overlapping
