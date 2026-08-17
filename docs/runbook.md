@@ -83,15 +83,29 @@ Run in order; every step is idempotent.
    ```
 
 5. **Fill the puzzle bank and publish** (`services/pipeline`). The bank must
-   be regenerated under the weekday size profiles (6x6 Monday … 12x12 Sunday)
-   before first publish; `--start 2026-08-15` covers the Open Beta days:
+   be regenerated under the size profiles (6x6 Monday … 11x11 Saturday, and
+   Sunday sizes 12x12–16x16 by which Sunday of the month the date is — the
+   monthly Sunday ramp) before first publish; `--start 2026-08-15` covers the
+   Open Beta days:
 
    ```sh
-   pnpm --filter @mowkoban/pipeline run generate                # bank generation (weekday size profiles)
+   pnpm --filter @mowkoban/pipeline run generate                # bank generation (size profiles)
    pnpm --filter @mowkoban/pipeline exec tsx src/cli.ts assign-calendar --years 3 --start 2026-08-15
    pnpm --filter @mowkoban/pipeline exec tsx src/cli.ts publish
    pnpm --filter @mowkoban/pipeline exec tsx src/cli.ts verify  # next-7-days live at the edge
    ```
+
+   Targeted top-ups for one size use `generate --size N --count M` (N in
+   6..16; `--size` filters the generation profiles — not to be confused with
+   `--bucket`, the S3 bucket-name override). Never run two `generate`
+   commands concurrently: the pool index is written whole (last writer
+   wins), so overlapping runs silently orphan the loser's boards. To bring an already assigned
+   calendar in line after a size-rule change:
+   `reassign-calendar --dry-run` (read-only against the real table; review
+   per-size counts) then `reassign-calendar` — never in a window overlapping
+   the 03:00 UTC DailyPublish run, which could silently overwrite a
+   concurrent reassignment (or disable the DailyPublish EventBridge rule for
+   the duration and re-enable after `verify`).
 
 6. **Verify alarms are armed** (`infra/lib/jobs-stack.ts`): `BankDepthAlarm`
    (fewer than 180 validated future days, KTD13 — treats missing data as
@@ -262,8 +276,9 @@ real art exists (R3). To add one:
 when the depth metric goes missing — missing data breaches by design).
 
 1. Check the depth report: `pnpm --filter @mowkoban/pipeline exec tsx src/cli.ts depth-report`.
-2. Refill: `generate` (new candidates) → `assign-calendar` (idempotent; only
-   fills unassigned future dates) → `publish` → `verify`.
+2. Refill: `generate` (new candidates; add `--size N` to top up one drained
+   size) → `assign-calendar` (idempotent; only fills unassigned future
+   dates) → `publish` → `verify`.
 3. If generation output is being rejected by validation, inspect the
    generator/validator versions before forcing anything — never assign an
    unvalidated level.

@@ -31,7 +31,7 @@ import type {
   DifficultyMetrics,
   DifficultyWeights,
   MetricName,
-  Weekday,
+  SizeBucket,
 } from '@mowkoban/game-core/difficulty';
 
 /**
@@ -67,7 +67,7 @@ const METRIC_NAMES: readonly MetricName[] = [
 /** One surviving played date: what was observed and what was played. */
 export interface DateObservation {
   date: string;
-  bucket: Weekday;
+  bucket: SizeBucket;
   /** deviationSum / resultCount — the aggregate-only difficulty signal. */
   meanDeviation: number;
   metrics: DifficultyMetrics;
@@ -87,7 +87,7 @@ export function median(values: readonly number[]): number {
  * Output order is deterministic (bucket, then mean deviation, then date).
  */
 export function trimObservations(observations: readonly DateObservation[]): DateObservation[] {
-  const byBucket = new Map<Weekday, DateObservation[]>();
+  const byBucket = new Map<SizeBucket, DateObservation[]>();
   for (const obs of observations) {
     const list = byBucket.get(obs.bucket) ?? [];
     list.push(obs);

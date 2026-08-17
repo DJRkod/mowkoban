@@ -15,11 +15,12 @@
  * 3. No survivors → write the audit record and exit, calendar untouched.
  * 4. Refit DifficultyWeights (weights + bounds) from the survivors via
  *    the trimmed, correlation-based method in fit.ts.
- * 5. Re-sort FUTURE UNPUBLISHED days only: for each weekday bucket,
+ * 5. Re-sort FUTURE UNPUBLISHED days only: for each size bucket,
  *    collect its future dates without `publishedAt` plus their puzzles,
  *    re-sort the puzzles by new score ascending, and reassign them to the
- *    same dates in date order — swaps stay same-bucket by construction and
- *    ascending week-position (Mon lowest … Sun highest) is preserved.
+ *    same dates in date order — swaps stay same-bucket (same board size)
+ *    by construction, so a Sunday's puzzle can never move to a date of a
+ *    different size.
  *    Unswapped candidates get their stored score/weightsVersion refreshed
  *    so every future unpublished day ranks under one fit. Every day write
  *    is conditional on attribute_not_exists(publishedAt) — the
@@ -42,7 +43,7 @@ import {
   DEFAULT_WEIGHTS_V1,
   difficultyScore,
   type DifficultyWeights,
-  type Weekday,
+  type SizeBucket,
 } from '@mowkoban/game-core/difficulty';
 
 import { getDayItem, getItem, getPoolIndex, getPoolItem, isConditionFailure, putItem } from '../bankIo.js';
@@ -101,7 +102,7 @@ export interface RecalAuditRecord {
 
 export interface SwapRecord {
   date: string;
-  bucket: Weekday;
+  bucket: SizeBucket;
   oldSignature: string;
   newSignature: string;
 }
@@ -213,7 +214,7 @@ export async function runRecalibrate(
   const weightsChanged = newWeights.version !== currentWeights.version;
 
   // 5. Future unpublished days, grouped by weekday bucket in date order.
-  const byBucket = new Map<Weekday, { date: string; day: DayItem }[]>();
+  const byBucket = new Map<SizeBucket, { date: string; day: DayItem }[]>();
   for (let i = 1; i <= MAX_LOOKAHEAD_DAYS; i++) {
     const date = addDaysISO(opts.today, i);
     const day = await getDayItem(deps, date);
@@ -388,8 +389,8 @@ export async function runRecalibrate(
   let poolRescored = 0;
   if (!dryRun && weightsChanged) {
     const index = await getPoolIndex(deps);
-    for (let b = 0; b < 7; b++) {
-      const bucket = b as Weekday;
+    for (let b = 0; b < 11; b++) {
+      const bucket = b as SizeBucket;
       for (const signature of index.buckets[String(bucket)] ?? []) {
         const pool = await getPoolItem(deps, poolKey(bucket, signature));
         if (pool === undefined || pool.scheduled !== undefined) continue;

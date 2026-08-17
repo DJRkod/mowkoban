@@ -7,7 +7,8 @@
  * keyspace, distinguished by its PK shape:
  *
  * - Pool item — an unassigned banked puzzle:
- *     PK `date` = `pool#<bucket>#<signature>` (bucket 0–6, Monday = 0;
+ *     PK `date` = `pool#<bucket>#<signature>` (bucket 0–10, size - 6:
+ *     6x6 -> 0 ... 16x16 -> 10;
  *     signature = 64-char SHA-256 hex from `levelSignature`).
  *     Attributes: kind `'pool'`, `signature`, `bucket`, `seed`, `level`
  *     (full Level: size, grid, start, fences), `solution`
@@ -20,7 +21,7 @@
  *
  * - Pool index — the directory of pool signatures per bucket (the table
  *   is never scanned): PK `date` = `pool-index`; attributes kind
- *   `'pool-index'`, `buckets`: { '0'..'6': signature[] }. Maintained by
+ *   `'pool-index'`, `buckets`: { '0'..'10': signature[] }. Maintained by
  *   `generate`; entries are never removed (assignment is tracked by the
  *   pool item's `scheduled` flag, not by index membership).
  *
@@ -36,11 +37,11 @@
  */
 import type { Direction } from '@mowkoban/game-core/engine';
 import type { Cell, Level } from '@mowkoban/game-core/engine';
-import type { DifficultyMetrics, Weekday } from '@mowkoban/game-core/difficulty';
+import type { DifficultyMetrics, SizeBucket } from '@mowkoban/game-core/difficulty';
 
 export interface BankRecordFields {
   signature: string;
-  bucket: Weekday;
+  bucket: SizeBucket;
   seed: number;
   level: Level;
   solution: { cells: Cell[]; directions: Direction[] };
@@ -94,7 +95,7 @@ export function pickBankRecordFields(item: BankRecordFields): BankRecordFields {
 
 export const POOL_INDEX_KEY = 'pool-index';
 
-export function poolKey(bucket: Weekday, signature: string): string {
+export function poolKey(bucket: SizeBucket, signature: string): string {
   return `pool#${bucket}#${signature}`;
 }
 

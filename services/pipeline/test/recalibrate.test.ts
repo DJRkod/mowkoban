@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
-import { weekdayOfDate } from '@mowkoban/game-core/difficulty';
+import { bucketForSize, sizeForDate } from '@mowkoban/game-core/difficulty';
 
 import { runGenerate } from '../src/generate.js';
 import { runAssignCalendar } from '../src/assign.js';
@@ -48,7 +48,7 @@ async function setup(): Promise<Setup> {
     log: (line) => logs.push(line),
     now: () => RUN_AT,
   };
-  await runGenerate(deps, { count: 120, baseSeed: 12345 });
+  await runGenerate(deps, { count: 220, baseSeed: 12345 });
   const report = await runAssignCalendar(deps, { startDate: START, days: 84 });
   expect(report.shortages).toHaveLength(0);
   await runPublish(deps, { today: TODAY });
@@ -87,7 +87,12 @@ function seedFenceAggregates(bank: FakeBankTable, counters: FakeCountersTable): 
   }
 }
 
-/** Future dates carrying no publishedAt, grouped by weekday bucket. */
+/** Future dates carrying no publishedAt, grouped by size bucket. */
+function bucketOfDate(date: string): number {
+  const size = sizeForDate(date);
+  return bucketForSize(size, size);
+}
+
 function futureUnpublishedByBucket(bank: FakeBankTable): Map<number, string[]> {
   const byBucket = new Map<number, string[]>();
   const dates = [...bank.items.values()]
@@ -97,7 +102,7 @@ function futureUnpublishedByBucket(bank: FakeBankTable): Map<number, string[]> {
     .sort();
   for (const date of dates) {
     if ((bank.get(date) as Record<string, unknown>)['publishedAt'] !== undefined) continue;
-    const bucket = weekdayOfDate(date);
+    const bucket = bucketOfDate(date);
     if (!byBucket.has(bucket)) byBucket.set(bucket, []);
     byBucket.get(bucket)!.push(date);
   }
@@ -214,19 +219,28 @@ describe('recalibrate', () => {
   it('edge: a future date with publishedAt is bit-identical even when its bucket re-sorts', async () => {
     const { deps, bank, counters } = await setup();
     seedFenceAggregates(bank, counters);
-    // Stamp publishedAt onto one far-future date, simulating an already
-    // published file beyond the rolling horizon.
-    const fenced = addDaysISO(TODAY, 14);
+    // Pick the fence target from a dry-run preview: a future date that is
+    // NOT itself swapped but whose size bucket does swap — so fencing it
+    // cancels nothing, and the bucket demonstrably re-sorts around it.
+    const preview = await runRecalibrate(deps, { today: TODAY, dryRun: true });
+    expect(preview.swaps.length).toBeGreaterThan(0);
+    const swapDates = new Set(preview.swaps.map((s) => s.date));
+    const swappingBuckets = new Set(preview.swaps.map((s) => bucketOfDate(s.date)));
+    const fenced = [...futureUnpublishedByBucket(bank).entries()]
+      .filter(([bucket]) => swappingBuckets.has(bucket))
+      .flatMap(([, dates]) => dates)
+      .find((d) => !swapDates.has(d))!;
+    expect(fenced).toBeDefined();
     const fencedItem = bank.items.get(fenced)!;
     fencedItem['publishedAt'] = '2026-10-18T00:00:00.000Z';
     const fencedBefore = JSON.stringify(bank.get(fenced));
-    const fencedBucket = weekdayOfDate(fenced);
+    const fencedBucket = bucketOfDate(fenced);
 
     const report = await runRecalibrate(deps, { today: TODAY });
     expect(JSON.stringify(bank.get(fenced))).toBe(fencedBefore);
     expect(report.swaps.some((s) => s.date === fenced)).toBe(false);
     // The fenced date's bucket still re-sorted around it.
-    expect(report.swaps.some((s) => weekdayOfDate(s.date) === fencedBucket)).toBe(true);
+    expect(report.swaps.some((s) => bucketOfDate(s.date) === fencedBucket)).toBe(true);
   });
 
   it('edge: an anomalous outlier cohort does not shift the ordering', async () => {
@@ -267,7 +281,7 @@ describe('recalibrate', () => {
     expect(mapping(poisoned.bank)).toEqual(mapping(base.bank));
   });
 
-  it('edge: swaps only ever exchange dates sharing a weekday bucket', async () => {
+  it('edge: swaps only ever exchange dates sharing a size bucket', async () => {
     const { deps, bank, counters } = await setup();
     seedFenceAggregates(bank, counters);
     const beforeByBucket = new Map<number, string[]>();
@@ -276,15 +290,32 @@ describe('recalibrate', () => {
     }
     const report = await runRecalibrate(deps, { today: TODAY });
     expect(report.audit.swapsApplied).toBeGreaterThan(0);
-    // Every date's puzzle still matches the date's weekday...
+    // Every date's puzzle still matches the date's size rule — a swap can
+    // never move a board across Sunday sizes...
     for (const item of bank.items.values()) {
       if (!isDayItem(item)) continue;
-      expect(item['bucket']).toBe(weekdayOfDate(item['date'] as string));
+      expect(item['bucket']).toBe(bucketOfDate(item['date'] as string));
     }
     // ...and each bucket holds exactly the same multiset of puzzles.
     for (const [bucket, dates] of futureUnpublishedByBucket(bank)) {
       const signatures = dates.map((d) => dayItem(bank, d).signature).sort();
       expect(signatures).toEqual(beforeByBucket.get(bucket));
+    }
+  });
+
+  it('a refit refreshes unscheduled pool scores in the new Sunday buckets (7..10)', async () => {
+    const { deps, bank, counters } = await setup();
+    seedFenceAggregates(bank, counters);
+    const report = await runRecalibrate(deps, { today: TODAY });
+    expect(report.audit.newWeightsVersion).toBe('v2');
+    // Every unscheduled bucket-8 (14x14) pool item ranks under the new fit —
+    // the widened pool re-scoring loop covers buckets 7..10, not just 0..6.
+    const bucket8 = [...bank.items.entries()].filter(
+      ([key, item]) => key.startsWith('pool#8#') && item['scheduled'] === undefined,
+    );
+    expect(bucket8.length).toBeGreaterThan(0);
+    for (const [, item] of bucket8) {
+      expect(item['weightsVersion']).toBe('v2');
     }
   });
 

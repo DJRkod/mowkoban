@@ -1,17 +1,17 @@
 /**
- * `generate`: bulk-generate levels across the seven weekday board sizes
+ * `generate`: bulk-generate levels across the eleven pool board sizes
  * (deterministic from a base seed), validate every one, dedup by
  * signature, difficulty-score with DEFAULT_WEIGHTS_V1, bucket each level
- * into its size's weekday pool (KTD5: 6x6 Monday ... 12x12 Sunday,
- * scores order candidates within a pool), and write full bank records to
- * the pool keyspace (see layout.ts).
+ * into its size's pool (KTD5 size ramp: 6x6 Monday ... 11x11 Saturday,
+ * 12x12..16x16 Sundays by month ordinal; scores order candidates within a
+ * pool), and write full bank records to the pool keyspace (see layout.ts).
  */
 import {
   bucketPopulation,
   computeMetrics,
   DEFAULT_WEIGHTS_V1,
   difficultyScore,
-  type Weekday,
+  type SizeBucket,
 } from '@mowkoban/game-core/difficulty';
 import { generateLevel, validateLevel, type GeneratedLevel } from '@mowkoban/game-core/generate';
 
@@ -26,8 +26,8 @@ export interface GenerateProfile {
   cols: number;
   density: number;
   tallGrass: number;
-  /** The weekday pool this size serves: 0 = Monday (6x6) ... 6 = Sunday (12x12). */
-  weekday: Weekday;
+  /** The pool bucket this size serves: 0 (6x6) ... 10 (16x16), bucket = size - 6. */
+  bucket: SizeBucket;
 }
 
 /**
@@ -45,22 +45,22 @@ const PROFILE_VARIANTS: readonly { density: number; tallGrass: number }[] = [
 ];
 
 /**
- * The banked spread (KTD5 weekday size ramp): seven square sizes, 6x6
- * Monday through 12x12 Sunday (size = weekday + 6), times four
- * density/tall-grass variants = 28 profiles. Sizes cycle fastest, so any
- * prefix of a batch covers all seven pools as evenly as possible. Level i
- * uses PROFILES[i % 28] with seed baseSeed + i, so a batch is
- * reproducible end to end from its base seed.
+ * The banked spread (KTD5 size ramp): eleven square sizes, 6x6 (bucket 0)
+ * through 16x16 (bucket 10), times four density/tall-grass variants = 44
+ * profiles. Sizes cycle fastest, so any prefix of a batch covers all
+ * eleven pools as evenly as possible. Level i uses PROFILES[i % 44] with
+ * seed baseSeed + i, so a batch is reproducible end to end from its base
+ * seed.
  */
 export const PROFILES: readonly GenerateProfile[] = PROFILE_VARIANTS.flatMap((variant) =>
-  Array.from({ length: 7 }, (_, weekday): GenerateProfile => {
-    const size = weekday + 6;
+  Array.from({ length: 11 }, (_, bucket): GenerateProfile => {
+    const size = bucket + 6;
     return {
       rows: size,
       cols: size,
       density: variant.density,
       tallGrass: variant.tallGrass,
-      weekday: weekday as Weekday,
+      bucket: bucket as SizeBucket,
     };
   }),
 );
@@ -73,13 +73,18 @@ export interface GenerateReport {
   duplicates: number;
   /** New pool items written. */
   banked: number;
-  /** Pool sizes for this batch, Monday..Sunday. */
+  /** Pool sizes for this batch, buckets 0..10 (6x6..16x16). */
   bucketCounts: number[];
 }
 
 export interface GenerateOpts {
   count: number;
   baseSeed: number;
+  /**
+   * When set, restrict generation to this square size's profiles (targeted
+   * pool top-ups via the CLI's --size flag). Must be 6..16.
+   */
+  onlySize?: number;
 }
 
 export async function runGenerate(deps: PipelineDeps, opts: GenerateOpts): Promise<GenerateReport> {
@@ -87,17 +92,23 @@ export async function runGenerate(deps: PipelineDeps, opts: GenerateOpts): Promi
   const index = await getPoolIndex(deps);
   const known = new Set<string>(Object.values(index.buckets).flat());
 
+  const profiles =
+    opts.onlySize === undefined ? PROFILES : PROFILES.filter((p) => p.rows === opts.onlySize);
+  if (profiles.length === 0) {
+    throw new Error(`--size ${opts.onlySize} has no profiles (sizes run 6..16)`);
+  }
+
   const report: GenerateReport = {
     requested: opts.count,
     rejected: [],
     duplicates: 0,
     banked: 0,
-    bucketCounts: [0, 0, 0, 0, 0, 0, 0],
+    bucketCounts: Array.from({ length: 11 }, () => 0),
   };
 
   const accepted: GeneratedLevel[] = [];
   for (let i = 0; i < opts.count; i++) {
-    const profile = PROFILES[i % PROFILES.length]!;
+    const profile = profiles[i % profiles.length]!;
     const seed = (opts.baseSeed + i) >>> 0;
     const generated = generator(profile.rows, profile.cols, profile.density, profile.tallGrass, {
       seed,
@@ -123,8 +134,8 @@ export async function runGenerate(deps: PipelineDeps, opts: GenerateOpts): Promi
     accepted.push(generated);
   }
 
-  // Bucket by board size (KTD5 Mon->Sun size ramp): each level's pool is
-  // its size's weekday. The assignments come back ordered by weekday then
+  // Bucket by board size (KTD5 size ramp): each level's pool is its
+  // size's bucket. The assignments come back ordered by bucket then
   // ascending score, so the pool index's insertion order below doubles as
   // each pool's easiest-first candidate order for assign-calendar.
   const scored = accepted.map((generated) => {
@@ -148,12 +159,12 @@ export async function runGenerate(deps: PipelineDeps, opts: GenerateOpts): Promi
   for (let start = 0; start < assignments.length; start += WRITE_CHUNK) {
     const chunk = assignments.slice(start, start + WRITE_CHUNK);
     await Promise.all(
-      chunk.map(({ item, weekday }) => {
+      chunk.map(({ item, bucket }) => {
         const poolItem: PoolItem = {
-          date: poolKey(weekday, item.signature),
+          date: poolKey(bucket, item.signature),
           kind: 'pool',
           signature: item.signature,
-          bucket: weekday,
+          bucket,
           seed: item.generated.seed,
           level: item.generated.level,
           solution: item.generated.solution,
@@ -167,9 +178,9 @@ export async function runGenerate(deps: PipelineDeps, opts: GenerateOpts): Promi
         return putItem(deps, poolItem as unknown as Record<string, unknown>);
       }),
     );
-    for (const { item, weekday } of chunk) {
-      (index.buckets[String(weekday)] ??= []).push(item.signature);
-      report.bucketCounts[weekday] = (report.bucketCounts[weekday] ?? 0) + 1;
+    for (const { item, bucket } of chunk) {
+      (index.buckets[String(bucket)] ??= []).push(item.signature);
+      report.bucketCounts[bucket] = (report.bucketCounts[bucket] ?? 0) + 1;
       report.banked++;
     }
   }
@@ -178,7 +189,7 @@ export async function runGenerate(deps: PipelineDeps, opts: GenerateOpts): Promi
   deps.log(
     `generate: requested=${report.requested} banked=${report.banked} ` +
       `duplicates=${report.duplicates} rejected=${report.rejected.length} ` +
-      `buckets(Mon..Sun)=[${report.bucketCounts.join(', ')}]`,
+      `buckets(6x6..16x16)=[${report.bucketCounts.join(', ')}]`,
   );
   return report;
 }

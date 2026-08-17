@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import type { Cell, Level } from '../src/level.js';
 import {
+  bucketForSize,
   bucketPopulation,
   computeMetrics,
   DEFAULT_WEIGHTS_V1,
   difficultyScore,
-  weekdayForSize,
+  sizeForDate,
   weekdayOfDate,
   type SizedScoredLevel,
 } from '../src/difficulty/index.js';
@@ -108,14 +109,15 @@ describe('proxy metrics on hand-built fixtures', () => {
 });
 
 /**
- * Deterministic population across the seven square weekday sizes
- * (6x6 Monday ... 12x12 Sunday), with density/tall-grass variety.
+ * Deterministic population across the eleven square pool sizes
+ * (6x6 Monday ... 11x11 Saturday, 12x12..16x16 Sundays by month ordinal),
+ * with density/tall-grass variety.
  */
 function makePopulation(count: number): SizedScoredLevel[] {
   const rng = new Prng(0xbadd1ce);
   const out: SizedScoredLevel[] = [];
   for (let i = 0; i < count; i++) {
-    const size = 6 + (i % 7);
+    const size = 6 + (i % 11);
     const d = 0.6 + 0.35 * rng.real();
     const t = rng.int(0, size);
     const gl = generateLevel(size, size, d, t, { seed: rng.uint32() });
@@ -125,22 +127,72 @@ function makePopulation(count: number): SizedScoredLevel[] {
   return out;
 }
 
-describe('weekdayForSize', () => {
-  it('maps square sizes 6..12 to Monday..Sunday (weekday = size - 6)', () => {
-    for (let size = 6; size <= 12; size++) {
-      expect(weekdayForSize(size, size)).toBe(size - 6);
+describe('bucketForSize', () => {
+  it('maps square sizes 6..16 to buckets 0..10 (bucket = size - 6)', () => {
+    for (let size = 6; size <= 16; size++) {
+      expect(bucketForSize(size, size)).toBe(size - 6);
     }
   });
 
-  it('rejects non-square boards and sizes outside 6..12', () => {
-    expect(() => weekdayForSize(6, 7)).toThrow();
-    expect(() => weekdayForSize(5, 5)).toThrow();
-    expect(() => weekdayForSize(13, 13)).toThrow();
+  it('rejects non-square boards and sizes outside 6..16', () => {
+    expect(() => bucketForSize(6, 7)).toThrow();
+    expect(() => bucketForSize(5, 5)).toThrow();
+    expect(() => bucketForSize(17, 17)).toThrow();
+    expect(() => bucketForSize(6.5, 6.5)).toThrow();
   });
 });
 
-describe('weekday bucketing of a generated population (KTD5 size ramp)', () => {
-  const population = makePopulation(420);
+describe('sizeForDate (monthly Sunday ramp)', () => {
+  it('serves weekdays their fixed sizes: Monday 6x6 ... Saturday 11x11', () => {
+    // 2026-08-31 is a Monday in a five-Sunday month — the Sunday arc resets
+    // nothing about weekdays (AE4).
+    expect(sizeForDate('2026-08-31')).toBe(6);
+    expect(sizeForDate('2026-09-01')).toBe(7); // Tuesday
+    expect(sizeForDate('2026-09-02')).toBe(8); // Wednesday
+    expect(sizeForDate('2026-09-03')).toBe(9); // Thursday
+    expect(sizeForDate('2026-09-04')).toBe(10); // Friday
+    expect(sizeForDate('2026-09-05')).toBe(11); // Saturday
+  });
+
+  it('AE1: September 2026 (four Sundays) serves 12, 13, 14, 15 — no 16x16', () => {
+    expect(sizeForDate('2026-09-06')).toBe(12);
+    expect(sizeForDate('2026-09-13')).toBe(13);
+    expect(sizeForDate('2026-09-20')).toBe(14);
+    expect(sizeForDate('2026-09-27')).toBe(15);
+  });
+
+  it('AE2: November 2026 (five Sundays) serves 12..16, with 16x16 on the 29th', () => {
+    expect(sizeForDate('2026-11-01')).toBe(12);
+    expect(sizeForDate('2026-11-08')).toBe(13);
+    expect(sizeForDate('2026-11-15')).toBe(14);
+    expect(sizeForDate('2026-11-22')).toBe(15);
+    expect(sizeForDate('2026-11-29')).toBe(16);
+  });
+
+  it('AE3: the August 2026 transition overrides formal ordinals', () => {
+    // 4th and 5th Sundays of August 2026, deliberately below their formal
+    // ordinal sizes (15/16) because the ramp starts mid-month.
+    expect(sizeForDate('2026-08-23')).toBe(12);
+    expect(sizeForDate('2026-08-30')).toBe(13);
+  });
+
+  it('month boundary: last Sunday of one month, first Sunday of the next', () => {
+    expect(sizeForDate('2026-09-27')).toBe(15); // 4th Sunday of September
+    expect(sizeForDate('2026-10-04')).toBe(12); // 1st Sunday of October
+  });
+
+  it('pre-ramp Sundays before the transition keep 12x12', () => {
+    expect(sizeForDate('2026-08-16')).toBe(12); // beta Sunday
+  });
+
+  it('rejects invalid dates like weekdayOfDate does', () => {
+    expect(() => sizeForDate('2026-13-01')).toThrow();
+    expect(() => sizeForDate('not-a-date')).toThrow();
+  });
+});
+
+describe('size bucketing of a generated population (KTD5 size ramp)', () => {
+  const population = makePopulation(220);
 
   it('scores are finite and within [0, 1]', () => {
     for (const { score } of population) {
@@ -150,26 +202,26 @@ describe('weekday bucketing of a generated population (KTD5 size ramp)', () => {
     }
   });
 
-  it("assigns every level its size's weekday: 6x6 Monday ... 12x12 Sunday, all pools non-empty", () => {
+  it("assigns every level its size's bucket: 6x6 -> 0 ... 16x16 -> 10, all pools non-empty", () => {
     const assignments = bucketPopulation(population);
     expect(assignments).toHaveLength(population.length);
 
-    const counts = new Array<number>(7).fill(0);
-    for (const { item, weekday } of assignments) {
-      expect(weekday).toBe(item.rows - 6);
-      expect(weekday).toBe(weekdayForSize(item.rows, item.cols));
-      counts[weekday]! += 1;
+    const counts = new Array<number>(11).fill(0);
+    for (const { item, bucket } of assignments) {
+      expect(bucket).toBe(item.rows - 6);
+      expect(bucket).toBe(bucketForSize(item.rows, item.cols));
+      counts[bucket]! += 1;
     }
     for (const n of counts) expect(n).toBeGreaterThan(0);
   });
 
-  it('orders assignments by weekday, then ascending score within each pool (easiest first)', () => {
+  it('orders assignments by bucket, then ascending score within each pool (easiest first)', () => {
     const assignments = bucketPopulation(population);
     for (let i = 1; i < assignments.length; i++) {
       const prev = assignments[i - 1]!;
       const curr = assignments[i]!;
-      expect(curr.weekday).toBeGreaterThanOrEqual(prev.weekday);
-      if (curr.weekday === prev.weekday) {
+      expect(curr.bucket).toBeGreaterThanOrEqual(prev.bucket);
+      if (curr.bucket === prev.bucket) {
         expect(curr.item.score).toBeGreaterThanOrEqual(prev.item.score);
       }
     }
@@ -186,19 +238,19 @@ describe('weekday bucketing of a generated population (KTD5 size ramp)', () => {
     const reshuffled = bucketPopulation(shuffled);
 
     expect(reshuffled.map((a) => a.item.signature)).toEqual(straight.map((a) => a.item.signature));
-    expect(reshuffled.map((a) => a.weekday)).toEqual(straight.map((a) => a.weekday));
+    expect(reshuffled.map((a) => a.bucket)).toEqual(straight.map((a) => a.bucket));
   });
 
-  it('a degenerate population (100 identical 9x9 levels) lands wholly on Thursday, deterministically', () => {
+  it('a degenerate population (100 identical 9x9 levels) lands wholly in bucket 3, deterministically', () => {
     const clone: SizedScoredLevel = { signature: 'a'.repeat(64), score: 0.5, rows: 9, cols: 9 };
     const degenerate = Array.from({ length: 100 }, () => ({ ...clone }));
     const first = bucketPopulation(degenerate);
     const second = bucketPopulation(degenerate);
 
     expect(first).toHaveLength(100);
-    for (const { weekday } of first) expect(weekday).toBe(3);
+    for (const { bucket } of first) expect(bucket).toBe(3);
     // Deterministic: the same population always buckets identically.
-    expect(second.map((a) => a.weekday)).toEqual(first.map((a) => a.weekday));
+    expect(second.map((a) => a.bucket)).toEqual(first.map((a) => a.bucket));
   });
 });
 

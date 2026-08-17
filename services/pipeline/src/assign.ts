@@ -1,7 +1,8 @@
 /**
- * `assign-calendar`: give every future date a puzzle from its weekday's
- * pool. Each assignment is ONE TransactWriteItems carrying two
- * condition-checked writes:
+ * `assign-calendar`: give every future date a puzzle from its size's
+ * pool (size from `sizeForDate`: weekday + 6 Monday..Saturday, 12x12..16x16
+ * Sundays by month ordinal). Each assignment is ONE TransactWriteItems
+ * carrying two condition-checked writes:
  *
  *   1. Put the day item        — condition `attribute_not_exists(date)`
  *   2. Update the pool item    — SET scheduled = :date,
@@ -12,7 +13,7 @@
  * (the plan's single DynamoDB transaction — see the U5 risk entry).
  */
 import { TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
-import { weekdayOfDate } from '@mowkoban/game-core/difficulty';
+import { bucketForSize, sizeForDate } from '@mowkoban/game-core/difficulty';
 
 import { getDayItem, getPoolIndex, getPoolItem, isConditionFailure } from './bankIo.js';
 import { send, type PipelineDeps } from './deps.js';
@@ -28,7 +29,7 @@ export interface AssignOpts {
 export interface AssignReport {
   assigned: number;
   skippedExisting: number;
-  /** Dates that could not be filled (their weekday pool is exhausted). */
+  /** Dates that could not be filled (their size's pool is exhausted). */
   shortages: string[];
 }
 
@@ -44,7 +45,8 @@ export async function runAssignCalendar(
 
   for (let i = 0; i < opts.days; i++) {
     const date = addDaysISO(opts.startDate, i);
-    const weekday = weekdayOfDate(date);
+    const size = sizeForDate(date);
+    const bucket = bucketForSize(size, size);
 
     if ((await getDayItem(deps, date)) !== undefined) {
       report.skippedExisting++;
@@ -52,11 +54,11 @@ export async function runAssignCalendar(
     }
 
     // Deterministic candidate order: the pool index's insertion order.
-    const candidates = index.buckets[String(weekday)] ?? [];
+    const candidates = index.buckets[String(bucket)] ?? [];
     let filled = false;
     for (const signature of candidates) {
       if (consumed.has(signature)) continue;
-      const key = poolKey(weekday, signature);
+      const key = poolKey(bucket, signature);
       const pool = await getPoolItem(deps, key);
       if (pool === undefined || pool.scheduled !== undefined) continue;
 
@@ -112,7 +114,7 @@ export async function runAssignCalendar(
     }
     if (!filled) {
       report.shortages.push(date);
-      deps.log(`SHORTAGE: no unscheduled puzzle left in bucket ${weekday} for ${date}`);
+      deps.log(`SHORTAGE: no unscheduled ${size}x${size} puzzle left (bucket ${bucket}) for ${date}`);
     }
   }
 

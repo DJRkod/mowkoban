@@ -329,14 +329,15 @@ describe("jobs stack", () => {
     expect(expressions.every((e) => e.startsWith("cron("))).toBe(true);
   });
 
-  it("has bank-depth, publish-failure, billing, and 7 pool-spare alarms", () => {
-    templates.jobs.resourceCountIs("AWS::CloudWatch::Alarm", 10);
-    // One spare-pool alarm per weekday, <=10 threshold, missing data breaches.
-    for (let weekday = 0; weekday < 7; weekday++) {
+  it("has bank-depth, publish-failure, billing, and 11 pool-spare alarms", () => {
+    templates.jobs.resourceCountIs("AWS::CloudWatch::Alarm", 14);
+    // One spare-pool alarm per size bucket (0..6 weekdays, 7..10 the extra
+    // Sunday sizes 13x13..16x16), <=10 threshold, missing data breaches.
+    for (let bucket = 0; bucket < 11; bucket++) {
       templates.jobs.hasResourceProperties("AWS::CloudWatch::Alarm", {
         Namespace: "Mowkoban",
         MetricName: "PoolSpareLevels",
-        Dimensions: [{ Name: "Weekday", Value: String(weekday) }],
+        Dimensions: [{ Name: "Weekday", Value: String(bucket) }],
         Threshold: 10,
         ComparisonOperator: "LessThanOrEqualToThreshold",
         TreatMissingData: "breaching",

@@ -1,12 +1,13 @@
 /**
  * Bank pipeline CLI (U5). Plain process.argv subcommands:
  *
- *   tsx src/cli.ts generate       [--count N] [--seed N] [--dry-run]
+ *   tsx src/cli.ts generate       [--count N] [--seed N] [--size N] [--dry-run]
  *   tsx src/cli.ts assign-calendar [--years X] [--start YYYY-MM-DD] [--dry-run]
  *   tsx src/cli.ts publish        [--start YYYY-MM-DD] [--dry-run]
  *   tsx src/cli.ts verify         [--start YYYY-MM-DD] [--dry-run]
  *   tsx src/cli.ts depth-report   [--min-days N] [--dry-run]
  *   tsx src/cli.ts recalibrate    [--dry-run --min-results N --today YYYY-MM-DD]
+ *   tsx src/cli.ts reassign-calendar [--today YYYY-MM-DD] [--dry-run]
  *   tsx src/cli.ts all            (generate -> assign -> publish -> verify -> depth)
  *
  * With flags but no subcommand (the Verification Contract gate:
@@ -15,7 +16,10 @@
  * shared in-memory fakes, printing what would happen. `--dry-run` swaps
  * the injected AWS clients for the in-memory fakes; command logic is
  * identical either way (clients are always injected, never constructed
- * inside logic). Flags: --table and --bucket override the real targets.
+ * inside logic). EXCEPTION: for `reassign-calendar`, --dry-run is the
+ * command's own read-only mode over the REAL clients (the KTD4 pre-flight
+ * gate must inspect the production table, not a fake). Flags: --table and
+ * --bucket override the real targets.
  */
 import { runAssignCalendar } from './assign.js';
 import { runDepthReport } from './depth.js';
@@ -24,6 +28,7 @@ import { runGenerate } from './generate.js';
 import { realDeps } from './handler.js';
 import { isoDateUTC } from './layout.js';
 import { runPublish, runVerify } from './publish.js';
+import { runReassignCalendar } from './reassign.js';
 import { MIN_RESULTS_DEFAULT, runRecalibrate, type RecalibrateDeps } from './recalibrate/index.js';
 
 interface Flags {
@@ -37,10 +42,18 @@ interface Flags {
   today: string;
   table: string | undefined;
   bucket: string | undefined;
+  /** generate only: restrict to one square size's profiles (6..16). Not the
+   * S3 --bucket override. */
+  size: number | undefined;
 }
 
-function parseArgs(argv: string[]): { command: string | undefined; flags: Flags } {
+function parseArgs(argv: string[]): {
+  command: string | undefined;
+  flags: Flags;
+  seen: Set<string>;
+} {
   let command: string | undefined;
+  const seen = new Set<string>();
   const flags: Flags = {
     dryRun: false,
     count: 1200,
@@ -52,6 +65,7 @@ function parseArgs(argv: string[]): { command: string | undefined; flags: Flags 
     today: isoDateUTC(new Date()),
     table: undefined,
     bucket: undefined,
+    size: undefined,
   };
   const args = [...argv];
   while (args.length > 0) {
@@ -62,6 +76,7 @@ function parseArgs(argv: string[]): { command: string | undefined; flags: Flags 
       return value;
     };
     if (arg === '--') continue; // pnpm forwards the separator itself
+    if (arg.startsWith('--')) seen.add(arg);
     if (arg === '--dry-run') flags.dryRun = true;
     else if (arg === '--count') flags.count = Number(next());
     else if (arg === '--seed') flags.seed = Number(next());
@@ -72,10 +87,11 @@ function parseArgs(argv: string[]): { command: string | undefined; flags: Flags 
     else if (arg === '--today') flags.today = next();
     else if (arg === '--table') flags.table = next();
     else if (arg === '--bucket') flags.bucket = next();
+    else if (arg === '--size') flags.size = Number(next());
     else if (!arg.startsWith('-') && command === undefined) command = arg;
     else throw new Error(`Unknown argument: ${arg}`);
   }
-  return { command, flags };
+  return { command, flags, seen };
 }
 
 async function makeDeps(flags: Flags): Promise<PipelineDeps> {
@@ -118,19 +134,37 @@ async function makeRecalibrateDeps(flags: Flags, deps: PipelineDeps): Promise<Re
 }
 
 const USAGE =
-  'usage: cli.ts <generate|assign-calendar|publish|verify|depth-report|recalibrate|all> [flags]\n' +
-  'flags: --dry-run --count N --seed N --years X --start YYYY-MM-DD --min-days N ' +
-  '--min-results N --today YYYY-MM-DD --table T --bucket B';
+  'usage: cli.ts <generate|assign-calendar|publish|verify|depth-report|recalibrate|' +
+  'reassign-calendar|all> [flags]\n' +
+  'flags: --dry-run --count N --seed N --size N --years X --start YYYY-MM-DD --min-days N ' +
+  '--min-results N --today YYYY-MM-DD --table T --bucket B\n' +
+  'note: for reassign-calendar, --dry-run is a read-only pass over the REAL table ' +
+  '(zero writes), not the in-memory-fake swap the other commands use';
 
 async function main(): Promise<number> {
-  const { command: parsed, flags } = parseArgs(process.argv.slice(2));
+  const { command: parsed, flags, seen } = parseArgs(process.argv.slice(2));
   // Flags-only invocation: --dry-run implies the full pipeline.
   const command = parsed ?? (flags.dryRun ? 'all' : undefined);
   if (command === undefined) {
     console.error(USAGE);
     return 1;
   }
-  const deps = await makeDeps(flags);
+  if (command === 'reassign-calendar') {
+    // The neighboring bank commands all take --start etc.; warn instead of
+    // silently ignoring a flag this command does not consume.
+    const consumed = new Set(['--dry-run', '--today', '--table', '--bucket']);
+    for (const flag of seen) {
+      if (!consumed.has(flag)) {
+        console.error(`warning: reassign-calendar ignores ${flag} (it takes --today, --dry-run, --table)`);
+      }
+    }
+  }
+  // reassign-calendar's --dry-run is the command's own read-only mode over
+  // the real clients (KTD4 pre-flight gate) — never the fake swap.
+  const deps =
+    command === 'reassign-calendar'
+      ? await makeDeps({ ...flags, dryRun: false })
+      : await makeDeps(flags);
   const days = Math.max(1, Math.round(flags.years * 365.25));
   if (flags.dryRun) {
     console.log(
@@ -141,7 +175,11 @@ async function main(): Promise<number> {
 
   let failed = false;
   const doGenerate = async () => {
-    const report = await runGenerate(deps, { count: flags.count, baseSeed: flags.seed });
+    const report = await runGenerate(deps, {
+      count: flags.count,
+      baseSeed: flags.seed,
+      ...(flags.size !== undefined ? { onlySize: flags.size } : {}),
+    });
     for (const rejection of report.rejected) {
       console.log(`  rejected seed=${rejection.seed}: ${rejection.issues.join('; ')}`);
     }
@@ -186,6 +224,14 @@ async function main(): Promise<number> {
         dryRun: flags.dryRun,
         minResults: flags.minResults,
       });
+      break;
+    }
+    case 'reassign-calendar': {
+      const report = await runReassignCalendar(deps, {
+        today: flags.today,
+        dryRun: flags.dryRun,
+      });
+      if (report.shortages.length > 0) failed = true;
       break;
     }
     case 'all': {
