@@ -30,7 +30,7 @@ const OWNER_SUB = 'owner-sub-google';
 const config: ApiConfig = {
   googleClientId: 'test-client-id.apps.googleusercontent.com',
   siteOrigins: [SITE_ORIGIN],
-  ownerSub: OWNER_SUB,
+  ownerSubs: [OWNER_SUB, 'second-owner-sub'],
   tables: {
     users: 'users',
     sessions: 'sessions',
@@ -123,10 +123,14 @@ function event(method: string, path: string, opts: CallOpts = {}): ApiEventV2 {
 
 async function call(app: App, method: string, path: string, opts: CallOpts = {}) {
   const res = await app(event(method, path, opts));
+  const contentType = res.headers?.['content-type'] ?? '';
+  const isJson = contentType.includes('application/json');
   return {
     status: res.statusCode,
     cookies: res.cookies ?? [],
-    body: res.body ? JSON.parse(res.body) : undefined,
+    contentType,
+    rawBody: res.body,
+    body: res.body && isJson ? JSON.parse(res.body) : undefined,
   };
 }
 
@@ -279,11 +283,49 @@ describe('GET /owner/stats', () => {
     expect(res.status).toBe(401);
   });
 
-  it('returns 403 for an authenticated non-owner', async () => {
+  it('returns 403 for an authenticated non-owner, telling them their own sub', async () => {
     const h = makeHarness();
     const cookie = await signIn(h, 'ok:sub-1:Mo Ward');
     const res = await call(h.app, 'GET', '/owner/stats', { cookie });
     expect(res.status).toBe(403);
+    // Self-service grant path: the message names the caller's own sub only.
+    expect(JSON.stringify(res.body)).toContain('sub-1');
+  });
+
+  it('allows any sub on the comma-derived allowlist (second owner)', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h, 'ok:second-owner-sub:Roger');
+    const res = await call(h.app, 'GET', '/owner/stats', { cookie });
+    expect(res.status).toBe(200);
+  });
+
+  it('serves a human-readable HTML page when the client accepts text/html', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h, `ok:${OWNER_SUB}:Owner`);
+    h.ddb.seed('counters', {
+      counterId: `agg#${TODAY}`,
+      resultCount: 10,
+      deviationSum: 4,
+      anonCount: 6,
+      signedInCount: 4,
+      flaggedCount: 2,
+    });
+    const res = await call(h.app, 'GET', '/owner/stats', {
+      cookie,
+      headers: { accept: 'text/html,application/xhtml+xml' },
+    });
+    expect(res.status).toBe(200);
+    expect(res.contentType).toContain('text/html');
+    const html = String(res.rawBody);
+    expect(html).toContain('<table>');
+    expect(html).toContain(TODAY);
+    // Today's row: 10 plays, 4 signed-in, avg +0.4 over optimal.
+    expect(html).toContain('<td>10</td>');
+    expect(html).toContain('+0.4');
+    // CSP-compliant: stylesheet link, no inline style blocks or attributes.
+    expect(html).toContain('href="/owner-stats.css"');
+    expect(html).not.toContain('<style');
+    expect(html).not.toContain('style=');
   });
 
   it('returns the 30-day series with flagged totals for the owner', async () => {
@@ -319,15 +361,29 @@ describe('GET /owner/stats', () => {
     // Ascending, oldest first, ending today (window = today-29 .. today UTC).
     expect(days[0]!.date).toBe('2026-08-16');
     expect(days[29]!.date).toBe(TODAY);
-    expect(days[29]).toEqual({ date: TODAY, shareTaps: 5, day2Returns: 3 });
-    expect(days[28]).toEqual({ date: YESTERDAY, shareTaps: 2, day2Returns: 0 });
-    expect(days[0]).toEqual({ date: '2026-08-16', shareTaps: 0, day2Returns: 0 });
+    expect(days[29]).toEqual({
+      date: TODAY,
+      shareTaps: 5,
+      day2Returns: 3,
+      plays: 10,
+      signedInPlays: 4,
+      avgOverOptimal: 0.4,
+    });
+    expect(days[28]).toEqual({
+      date: YESTERDAY,
+      shareTaps: 2,
+      day2Returns: 0,
+      plays: 8,
+      signedInPlays: 0,
+      avgOverOptimal: 0.13,
+    });
+    // Zero-play day: avgOverOptimal is omitted, not 0 or NaN.
+    expect(days[0]).toEqual({ date: '2026-08-16', shareTaps: 0, day2Returns: 0, plays: 0, signedInPlays: 0 });
     expect(res.body.flaggedResults).toBe(3);
   });
 
   it('403s even the owner sub when config has no ownerSub allowlisted', async () => {
-    const noOwnerConfig: ApiConfig = { ...config };
-    delete (noOwnerConfig as Partial<ApiConfig>).ownerSub;
+    const noOwnerConfig: ApiConfig = { ...config, ownerSubs: [] };
     const ddb = new FakeDdb();
     ddb.addTable('users', { pk: 'userId' });
     ddb.addTable('sessions', { pk: 'sessionId', indexes: [{ name: 'byUserId', pk: 'userId' }] });

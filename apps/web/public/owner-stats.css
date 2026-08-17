@@ -1,0 +1,39 @@
+/* Styling for the owner-only /api/v1/owner/stats HTML view. Served from the
+ * site origin because the CloudFront CSP (style-src 'self') applies to API
+ * responses too, so the page cannot carry inline styles. */
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+}
+body {
+  margin: 2rem auto;
+  max-width: 44rem;
+  padding: 0 1rem;
+  line-height: 1.5;
+}
+h1 {
+  font-size: 1.4rem;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+th,
+td {
+  text-align: right;
+  padding: 0.35rem 0.6rem;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  font-variant-numeric: tabular-nums;
+}
+th:first-child,
+td:first-child {
+  text-align: left;
+  white-space: nowrap;
+}
+thead th {
+  border-bottom-width: 2px;
+}
+.foot {
+  opacity: 0.7;
+  font-size: 0.85rem;
+}
