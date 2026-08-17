@@ -6,7 +6,7 @@
 import { getDayItem, getPoolIndex, getPoolItem } from './bankIo.js';
 import type { PipelineDeps } from './deps.js';
 import { addDaysISO, poolKey } from './layout.js';
-import type { Weekday } from '@mowkoban/game-core/difficulty';
+import type { SizeBucket } from '@mowkoban/game-core/difficulty';
 
 export interface DepthOpts {
   today: string;
@@ -16,7 +16,7 @@ export interface DepthOpts {
 export interface DepthReport {
   /** Assigned days from today forward, stopping at the first gap. */
   futureDays: number;
-  /** Unscheduled pool puzzles per bucket, Monday..Sunday. */
+  /** Unscheduled pool puzzles per bucket, 0..10 (6x6..16x16). */
   poolCounts: number[];
   /** futureDays >= thresholdDays. */
   ok: boolean;
@@ -33,9 +33,9 @@ export async function runDepthReport(deps: PipelineDeps, opts: DepthOpts): Promi
   }
 
   const index = await getPoolIndex(deps);
-  const poolCounts = [0, 0, 0, 0, 0, 0, 0];
-  for (let b = 0; b < 7; b++) {
-    const bucket = b as Weekday;
+  const poolCounts = Array.from({ length: 11 }, () => 0);
+  for (let b = 0; b < 11; b++) {
+    const bucket = b as SizeBucket;
     for (const signature of index.buckets[String(bucket)] ?? []) {
       const item = await getPoolItem(deps, poolKey(bucket, signature));
       if (item !== undefined && item.scheduled === undefined) {
@@ -47,7 +47,7 @@ export async function runDepthReport(deps: PipelineDeps, opts: DepthOpts): Promi
   const ok = futureDays >= opts.thresholdDays;
   deps.log(
     `depth-report: futureDays=${futureDays} threshold=${opts.thresholdDays} ` +
-      `${ok ? 'OK' : 'BELOW THRESHOLD'} poolCounts(Mon..Sun)=[${poolCounts.join(', ')}]`,
+      `${ok ? 'OK' : 'BELOW THRESHOLD'} poolCounts(6x6..16x16)=[${poolCounts.join(', ')}]`,
   );
   return { futureDays, poolCounts, ok };
 }

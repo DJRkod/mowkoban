@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { generateLevel } from '@mowkoban/game-core/generate';
-import { weekdayOfDate } from '@mowkoban/game-core/difficulty';
+import { bucketForSize, sizeForDate } from '@mowkoban/game-core/difficulty';
 
 import { runGenerate, type GenerateDeps } from '../src/generate.js';
 import { runAssignCalendar } from '../src/assign.js';
@@ -30,7 +30,7 @@ function makeDeps(overrides: Partial<GenerateDeps> = {}) {
   return { deps, bank, s3, logs };
 }
 
-async function seedBank(deps: GenerateDeps, count = 80) {
+async function seedBank(deps: GenerateDeps, count = 140) {
   return runGenerate(deps, { count, baseSeed: 12345 });
 }
 
@@ -39,11 +39,11 @@ function dayItems(bank: FakeBankTable): DayItem[] {
 }
 
 describe('generate', () => {
-  it('banks only validated, deduplicated levels bucketed into 7 pools', async () => {
+  it('banks only validated, deduplicated levels bucketed into 11 pools', async () => {
     const { deps, bank } = makeDeps();
-    const report = await seedBank(deps, 80);
+    const report = await seedBank(deps, 140);
     expect(report.banked).toBeGreaterThan(0);
-    expect(report.banked + report.rejected.length + report.duplicates).toBe(80);
+    expect(report.banked + report.rejected.length + report.duplicates).toBe(140);
     expect(report.rejected).toHaveLength(0);
     // Every banked pool item is stored under its pool keyspace with a full record.
     const pools = [...bank.items.values()].filter(isPoolItem) as unknown as PoolItem[];
@@ -51,11 +51,11 @@ describe('generate', () => {
     for (const item of pools) {
       expect(item.date).toBe(`pool#${item.bucket}#${item.signature}`);
       expect(item.level).toBeDefined();
-      // KTD5 size ramp: every banked board is square, 6x6..12x12, and its
-      // pool bucket is its size's weekday (size - 6).
+      // KTD5 size ramp: every banked board is square, 6x6..16x16, and its
+      // pool bucket is its size (size - 6).
       expect(item.level.size.rows).toBe(item.level.size.cols);
       expect(item.level.size.rows).toBeGreaterThanOrEqual(6);
-      expect(item.level.size.rows).toBeLessThanOrEqual(12);
+      expect(item.level.size.rows).toBeLessThanOrEqual(16);
       expect(item.bucket).toBe(item.level.size.rows - 6);
       expect(item.solution.cells.length).toBe(item.moves + 1);
       expect(item.solution.directions.length).toBe(item.moves);
@@ -64,9 +64,9 @@ describe('generate', () => {
       expect(item.score).toBeGreaterThanOrEqual(0);
       expect(item.weightsVersion).toBe('v1');
     }
-    // All 7 weekday pools are populated.
+    // All 11 size pools are populated.
     const buckets = new Set(pools.map((p) => p.bucket));
-    expect(buckets.size).toBe(7);
+    expect(buckets.size).toBe(11);
     // No duplicate signatures banked.
     const signatures = pools.map((p) => p.signature);
     expect(new Set(signatures).size).toBe(signatures.length);
@@ -111,11 +111,12 @@ describe('assign-calendar', () => {
     // No puzzle on two dates.
     const signatures = days.map((d) => d.signature);
     expect(new Set(signatures).size).toBe(30);
-    // Each date's weekday matches its puzzle's bucket, the served board is
-    // the weekday's size (KTD5: size = weekday + 6), and the pool item is
-    // flagged.
+    // Each date's puzzle bucket matches its date's size rule, the served
+    // board is that size (KTD5 + monthly Sunday ramp), and the pool item
+    // is flagged.
     for (const day of days) {
-      expect(day.bucket).toBe(weekdayOfDate(day.date));
+      const size = sizeForDate(day.date);
+      expect(day.bucket).toBe(bucketForSize(size, size));
       expect(day.level.size.rows).toBe(day.bucket + 6);
       expect(day.level.size.cols).toBe(day.bucket + 6);
       const pool = bank.get(`pool#${day.bucket}#${day.signature}`)!;
@@ -182,7 +183,45 @@ describe('assign-calendar', () => {
     expect(days).toHaveLength(30);
     const signatures = days.map((d) => d.signature);
     expect(new Set(signatures).size).toBe(30);
-    for (const day of days) expect(day.bucket).toBe(weekdayOfDate(day.date));
+    for (const day of days) {
+      const size = sizeForDate(day.date);
+      expect(day.bucket).toBe(bucketForSize(size, size));
+    }
+  });
+
+  it('monthly Sunday ramp: September 2026 Sundays serve 12x12..15x15 by ordinal', async () => {
+    const { deps, bank } = makeDeps();
+    await seedBank(deps);
+    // The whole month: four Sundays at 12, 13, 14, 15 (AE1).
+    const report = await runAssignCalendar(deps, { startDate: '2026-09-01', days: 30 });
+    expect(report.shortages).toHaveLength(0);
+    const byDate = new Map(dayItems(bank).map((d) => [d.date, d]));
+    expect(byDate.get('2026-09-06')!.level.size).toEqual({ rows: 12, cols: 12 });
+    expect(byDate.get('2026-09-13')!.level.size).toEqual({ rows: 13, cols: 13 });
+    expect(byDate.get('2026-09-20')!.level.size).toEqual({ rows: 14, cols: 14 });
+    expect(byDate.get('2026-09-27')!.level.size).toEqual({ rows: 15, cols: 15 });
+  });
+
+  it('August 2026 transition: the 23rd serves 12x12 and the 30th 13x13 (AE3)', async () => {
+    const { deps, bank } = makeDeps();
+    await seedBank(deps);
+    const report = await runAssignCalendar(deps, { startDate: '2026-08-23', days: 9 });
+    expect(report.shortages).toHaveLength(0);
+    const byDate = new Map(dayItems(bank).map((d) => [d.date, d]));
+    expect(byDate.get('2026-08-23')!.level.size).toEqual({ rows: 12, cols: 12 });
+    expect(byDate.get('2026-08-30')!.level.size).toEqual({ rows: 13, cols: 13 });
+    expect(byDate.get('2026-08-31')!.level.size).toEqual({ rows: 6, cols: 6 }); // AE4
+  });
+
+  it('shortage: an empty 14x14 pool reports the third Sunday by date', async () => {
+    const { deps, bank } = makeDeps();
+    await seedBank(deps);
+    // Drain bucket 8 (14x14): mark every 14x14 pool item as scheduled.
+    for (const [key, item] of bank.items) {
+      if (key.startsWith('pool#8#')) item['scheduled'] = '2000-01-01';
+    }
+    const report = await runAssignCalendar(deps, { startDate: '2026-09-14', days: 7 });
+    expect(report.shortages).toEqual(['2026-09-20']);
   });
 });
 
@@ -263,10 +302,10 @@ describe('depth-report', () => {
 });
 
 describe('depth metrics (daily Lambda)', () => {
-  it('publishAndVerify publishes BankFutureDays and 7 PoolSpareLevels series', async () => {
+  it('publishAndVerify publishes BankFutureDays and 11 PoolSpareLevels series', async () => {
     const { publishAndVerify } = await import('../src/handler.js');
     const { deps, bank } = makeDeps();
-    const generated = await seedBank(deps, 40);
+    const generated = await seedBank(deps, 90);
     await runAssignCalendar(deps, { startDate: TODAY, days: 30 });
     void bank;
 
@@ -291,11 +330,13 @@ describe('depth metrics (daily Lambda)', () => {
     expect(bankMetric.Value).toBeGreaterThan(0);
 
     const poolMetrics = input.MetricData.filter((m) => m.MetricName === 'PoolSpareLevels');
-    expect(poolMetrics).toHaveLength(7);
-    for (let weekday = 0; weekday < 7; weekday++) {
-      const metric = poolMetrics.find((m) => m.Dimensions?.[0]?.Value === String(weekday))!;
-      expect(metric.Dimensions).toEqual([{ Name: 'Weekday', Value: String(weekday) }]);
-      expect(metric.Value).toBe(depth.poolCounts[weekday]);
+    expect(poolMetrics).toHaveLength(11);
+    // The dimension key stays `Weekday` for metric-history continuity;
+    // values 7..10 are size buckets (13x13..16x16 Sundays), not weekdays.
+    for (let bucket = 0; bucket < 11; bucket++) {
+      const metric = poolMetrics.find((m) => m.Dimensions?.[0]?.Value === String(bucket))!;
+      expect(metric.Dimensions).toEqual([{ Name: 'Weekday', Value: String(bucket) }]);
+      expect(metric.Value).toBe(depth.poolCounts[bucket]);
     }
     const totalSpare = poolMetrics.reduce((a, m) => a + m.Value, 0);
     expect(totalSpare).toBe(generated.banked - depth.futureDays);
@@ -304,10 +345,10 @@ describe('depth metrics (daily Lambda)', () => {
   it('publishAndVerify without a CloudWatch sender publishes nothing and still reports depth', async () => {
     const { publishAndVerify } = await import('../src/handler.js');
     const { deps } = makeDeps();
-    await seedBank(deps, 40);
+    await seedBank(deps, 90);
     await runAssignCalendar(deps, { startDate: TODAY, days: 30 });
     const { depth } = await publishAndVerify(deps, TODAY);
-    expect(depth.poolCounts).toHaveLength(7);
+    expect(depth.poolCounts).toHaveLength(11);
   });
 });
 

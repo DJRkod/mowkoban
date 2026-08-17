@@ -1,7 +1,7 @@
 /**
  * Bank pipeline CLI (U5). Plain process.argv subcommands:
  *
- *   tsx src/cli.ts generate       [--count N] [--seed N] [--dry-run]
+ *   tsx src/cli.ts generate       [--count N] [--seed N] [--size N] [--dry-run]
  *   tsx src/cli.ts assign-calendar [--years X] [--start YYYY-MM-DD] [--dry-run]
  *   tsx src/cli.ts publish        [--start YYYY-MM-DD] [--dry-run]
  *   tsx src/cli.ts verify         [--start YYYY-MM-DD] [--dry-run]
@@ -37,6 +37,9 @@ interface Flags {
   today: string;
   table: string | undefined;
   bucket: string | undefined;
+  /** generate only: restrict to one square size's profiles (6..16). Not the
+   * S3 --bucket override. */
+  size: number | undefined;
 }
 
 function parseArgs(argv: string[]): { command: string | undefined; flags: Flags } {
@@ -52,6 +55,7 @@ function parseArgs(argv: string[]): { command: string | undefined; flags: Flags 
     today: isoDateUTC(new Date()),
     table: undefined,
     bucket: undefined,
+    size: undefined,
   };
   const args = [...argv];
   while (args.length > 0) {
@@ -72,6 +76,7 @@ function parseArgs(argv: string[]): { command: string | undefined; flags: Flags 
     else if (arg === '--today') flags.today = next();
     else if (arg === '--table') flags.table = next();
     else if (arg === '--bucket') flags.bucket = next();
+    else if (arg === '--size') flags.size = Number(next());
     else if (!arg.startsWith('-') && command === undefined) command = arg;
     else throw new Error(`Unknown argument: ${arg}`);
   }
@@ -119,7 +124,7 @@ async function makeRecalibrateDeps(flags: Flags, deps: PipelineDeps): Promise<Re
 
 const USAGE =
   'usage: cli.ts <generate|assign-calendar|publish|verify|depth-report|recalibrate|all> [flags]\n' +
-  'flags: --dry-run --count N --seed N --years X --start YYYY-MM-DD --min-days N ' +
+  'flags: --dry-run --count N --seed N --size N --years X --start YYYY-MM-DD --min-days N ' +
   '--min-results N --today YYYY-MM-DD --table T --bucket B';
 
 async function main(): Promise<number> {
@@ -141,7 +146,11 @@ async function main(): Promise<number> {
 
   let failed = false;
   const doGenerate = async () => {
-    const report = await runGenerate(deps, { count: flags.count, baseSeed: flags.seed });
+    const report = await runGenerate(deps, {
+      count: flags.count,
+      baseSeed: flags.seed,
+      ...(flags.size !== undefined ? { onlySize: flags.size } : {}),
+    });
     for (const rejection of report.rejected) {
       console.log(`  rejected seed=${rejection.seed}: ${rejection.issues.join('; ')}`);
     }

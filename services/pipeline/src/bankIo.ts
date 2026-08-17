@@ -21,7 +21,7 @@ export async function getPoolIndex(deps: PipelineDeps): Promise<PoolIndexItem> {
     item ?? {
       date: POOL_INDEX_KEY,
       kind: 'pool-index',
-      buckets: { '0': [], '1': [], '2': [], '3': [], '4': [], '5': [], '6': [] },
+      buckets: Object.fromEntries(Array.from({ length: 11 }, (_, b) => [String(b), []])),
     }
   );
 }
