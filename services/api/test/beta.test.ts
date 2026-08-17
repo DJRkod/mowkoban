@@ -31,6 +31,7 @@ const LAUNCH = OPEN_BETA_END_DATE; // 2026-08-17, first official date
 const config: ApiConfig = {
   googleClientId: 'test-client-id.apps.googleusercontent.com',
   siteOrigins: [SITE_ORIGIN, SECOND_ORIGIN],
+  ownerSubs: [],
   tables: {
     users: 'users',
     sessions: 'sessions',

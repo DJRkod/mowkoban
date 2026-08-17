@@ -55,6 +55,12 @@ export interface RouteResult {
   body?: unknown;
   /** Set-Cookie strings (API Gateway v2 response `cookies`). */
   cookies?: string[];
+  /**
+   * Non-JSON response: `body` must already be a string and is sent verbatim
+   * with this content-type (e.g. `text/html; charset=utf-8` for the owner
+   * stats page). Absent means the default JSON serialization.
+   */
+  contentType?: string;
 }
 
 /** Deps every app must provide; feature deps extend this. */
@@ -142,11 +148,16 @@ function toResponse(result: RouteResult): ApiResponseV2 {
   return {
     statusCode: result.status,
     headers: {
-      'content-type': 'application/json',
+      'content-type': result.contentType ?? 'application/json',
       'cache-control': 'no-store',
     },
     ...(result.cookies && result.cookies.length > 0 ? { cookies: result.cookies } : {}),
-    body: result.body === undefined ? '' : JSON.stringify(result.body),
+    body:
+      result.body === undefined
+        ? ''
+        : result.contentType
+          ? String(result.body)
+          : JSON.stringify(result.body),
   };
 }
 

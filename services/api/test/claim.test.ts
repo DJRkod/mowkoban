@@ -35,6 +35,7 @@ const DAY_SECONDS = 24 * 60 * 60;
 const config: ApiConfig = {
   googleClientId: 'test-client-id.apps.googleusercontent.com',
   siteOrigins: [SITE_ORIGIN],
+  ownerSubs: [],
   tables: {
     users: 'users',
     sessions: 'sessions',

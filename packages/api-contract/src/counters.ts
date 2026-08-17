@@ -25,6 +25,12 @@ export interface OwnerStatsDay {
   date: string; // YYYY-MM-DD (UTC)
   shareTaps: number;
   day2Returns: number;
+  /** Recorded results for the date (the per-date aggregate's resultCount). */
+  plays: number;
+  /** Of `plays`, how many were recorded to signed-in accounts. */
+  signedInPlays: number;
+  /** Mean (moves - optimalMoves) across the date's plays; absent when 0 plays. */
+  avgOverOptimal?: number;
 }
 
 /** GET /api/v1/owner/stats — session-required, allowlisted owner sub only. */

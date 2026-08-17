@@ -25,9 +25,10 @@ export interface ApiConfig {
    * U17 owner gate: the one allowlisted Google `sub` permitted to read
    * GET /owner/stats. Infra supplies it via the OWNER_SUB env var sourced from
    * SSM Parameter Store — no bespoke admin secret exists in the codebase.
-   * Unset means nobody is the owner (the endpoint always 403s).
+   * Comma-separated allowlist of Google subs; a single value keeps working
+   * unchanged. Empty means nobody is the owner (the endpoint always 403s).
    */
-  ownerSub?: string;
+  ownerSubs: string[];
   tables: {
     users: string;
     sessions: string;
@@ -46,7 +47,12 @@ export function loadConfigFromEnv(env: Record<string, string | undefined> = proc
     return v;
   };
   const secret = env['ORIGIN_VERIFY_SECRET'];
-  const ownerSub = env['OWNER_SUB'];
+  // Comma-separated like SITE_ORIGIN: trimmed, empties dropped, so the
+  // original single-sub SSM value keeps working unchanged.
+  const ownerSubs = (env['OWNER_SUB'] ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
   const flagMsPerMove = Number(env['FLAG_MS_PER_MOVE']);
   // Comma-separated allowlist; entries are trimmed and empties dropped, so a
   // single-value SITE_ORIGIN keeps working unchanged.
@@ -59,7 +65,7 @@ export function loadConfigFromEnv(env: Record<string, string | undefined> = proc
     googleClientId: required('GOOGLE_CLIENT_ID'),
     siteOrigins,
     ...(secret ? { originVerifySecret: secret } : {}),
-    ...(ownerSub ? { ownerSub } : {}),
+    ownerSubs,
     ...(Number.isFinite(flagMsPerMove) && flagMsPerMove > 0 ? { flagMsPerMove } : {}),
     tables: {
       users: env['TABLE_USERS'] ?? 'mowkoban-users',

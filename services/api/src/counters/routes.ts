@@ -136,8 +136,17 @@ export function registerCounterRoutes(router: Router<CounterDeps>): void {
 
   router.register('GET', '/owner/stats', async (ctx: Ctx) => {
     const session = await requireSession(ctx);
-    if (!ctx.config.ownerSub || session.userId !== ctx.config.ownerSub) {
-      throw new ApiFailure(403, 'FORBIDDEN', 'owner only', false);
+    if (!ctx.config.ownerSubs.includes(session.userId)) {
+      // Self-service grant path: the 403 tells a signed-in visitor their own
+      // Google sub (their identifier, nothing about anyone else), so adding
+      // them is "append this value to the OWNER_SUB allowlist" — no email
+      // lookup exists because no email is ever stored.
+      throw new ApiFailure(
+        403,
+        'FORBIDDEN',
+        `owner only. Your Google sub is ${session.userId} — to grant this account access, append it (comma-separated) to the OWNER_SUB allowlist (SSM /mowkoban/owner-sub) and redeploy the API stack.`,
+        false,
+      );
     }
 
     // The window's dates, oldest first, ending today (UTC).
@@ -148,27 +157,100 @@ export function registerCounterRoutes(router: Router<CounterDeps>): void {
       d = previousDate(d);
     }
 
-    const count = async (counterId: string, attr: string): Promise<number> => {
+    const getItem = async (counterId: string): Promise<Record<string, unknown>> => {
       const res = await ctx.ddb.send(
         new GetCommand({ TableName: ctx.config.tables.counters, Key: { counterId } }),
       );
-      const value = (res.Item as Record<string, unknown> | undefined)?.[attr];
+      return (res.Item as Record<string, unknown> | undefined) ?? {};
+    };
+    const num = (item: Record<string, unknown>, attr: string): number => {
+      const value = item[attr];
       return typeof value === 'number' ? value : 0;
     };
 
     let flaggedResults = 0;
     const days: OwnerStatsDay[] = [];
     for (const date of dates) {
-      const [shareTaps, day2Returns, flagged] = await Promise.all([
-        count(`share-tap#${date}`, 'count'),
-        count(`day2#${date}`, 'count'),
-        count(aggCounterId(date), 'flaggedCount'),
+      const [shareTap, day2, agg] = await Promise.all([
+        getItem(`share-tap#${date}`),
+        getItem(`day2#${date}`),
+        getItem(aggCounterId(date)),
       ]);
-      days.push({ date, shareTaps, day2Returns });
-      flaggedResults += flagged;
+      const plays = num(agg, 'resultCount');
+      days.push({
+        date,
+        shareTaps: num(shareTap, 'count'),
+        day2Returns: num(day2, 'count'),
+        plays,
+        signedInPlays: num(agg, 'signedInCount'),
+        ...(plays > 0
+          ? { avgOverOptimal: Math.round((num(agg, 'deviationSum') / plays) * 100) / 100 }
+          : {}),
+      });
+      flaggedResults += num(agg, 'flaggedCount');
     }
 
     const response: OwnerStatsResponse = { days, flaggedResults };
+    // Content negotiation: a browser visit gets the readable page, tools and
+    // the JSON contract are untouched (no Accept: text/html -> JSON).
+    if ((ctx.headers['accept'] ?? '').includes('text/html')) {
+      return {
+        status: 200,
+        contentType: 'text/html; charset=utf-8',
+        body: renderOwnerStatsHtml(response),
+      };
+    }
     return { status: 200, body: response };
   });
+}
+
+/**
+ * Owner stats as a small static HTML page. Styling comes from the site
+ * origin's /owner-stats.css — the CloudFront CSP (style-src 'self' ...)
+ * applies to /api/* responses too, so inline <style> would be blocked.
+ * All interpolated values are server-derived dates and numbers; nothing
+ * user-controlled is embedded.
+ */
+export function renderOwnerStatsHtml(stats: OwnerStatsResponse): string {
+  const newestFirst = [...stats.days].reverse();
+  const total = (pick: (d: OwnerStatsDay) => number): number =>
+    stats.days.reduce((sum, d) => sum + pick(d), 0);
+  const rows = newestFirst
+    .map(
+      (d) => `<tr>
+  <td>${d.date}</td>
+  <td>${d.plays}</td>
+  <td>${d.signedInPlays}</td>
+  <td>${d.avgOverOptimal === undefined ? '—' : `+${d.avgOverOptimal}`}</td>
+  <td>${d.day2Returns}</td>
+  <td>${d.shareTaps}</td>
+</tr>`,
+    )
+    .join('\n');
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Mowkoban — owner stats</title>
+<link rel="stylesheet" href="/owner-stats.css">
+</head>
+<body>
+<h1>Mowkoban owner stats</h1>
+<p>Last ${stats.days.length} days (UTC), newest first.
+Totals: <strong>${total((d) => d.plays)}</strong> plays
+(${total((d) => d.signedInPlays)} signed-in),
+<strong>${total((d) => d.day2Returns)}</strong> day-2 returns,
+<strong>${total((d) => d.shareTaps)}</strong> share taps,
+<strong>${stats.flaggedResults}</strong> flagged results.</p>
+<table>
+<thead><tr><th>Date</th><th>Plays</th><th>Signed-in</th><th>Avg over optimal</th><th>Day-2 returns</th><th>Share taps</th></tr></thead>
+<tbody>
+${rows}
+</tbody>
+</table>
+<p class="foot">JSON: same URL with <code>Accept: application/json</code> (or any non-browser client).</p>
+</body>
+</html>`;
 }

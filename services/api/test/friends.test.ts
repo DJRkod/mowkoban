@@ -30,6 +30,7 @@ const TOKEN = /^[0-9a-f]{32}$/;
 const config: ApiConfig = {
   googleClientId: 'test-client-id.apps.googleusercontent.com',
   siteOrigins: [SITE_ORIGIN],
+  ownerSubs: [],
   tables: {
     users: 'users',
     sessions: 'sessions',
