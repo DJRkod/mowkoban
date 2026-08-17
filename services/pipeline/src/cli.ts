@@ -7,6 +7,7 @@
  *   tsx src/cli.ts verify         [--start YYYY-MM-DD] [--dry-run]
  *   tsx src/cli.ts depth-report   [--min-days N] [--dry-run]
  *   tsx src/cli.ts recalibrate    [--dry-run --min-results N --today YYYY-MM-DD]
+ *   tsx src/cli.ts reassign-calendar [--today YYYY-MM-DD] [--dry-run]
  *   tsx src/cli.ts all            (generate -> assign -> publish -> verify -> depth)
  *
  * With flags but no subcommand (the Verification Contract gate:
@@ -15,7 +16,10 @@
  * shared in-memory fakes, printing what would happen. `--dry-run` swaps
  * the injected AWS clients for the in-memory fakes; command logic is
  * identical either way (clients are always injected, never constructed
- * inside logic). Flags: --table and --bucket override the real targets.
+ * inside logic). EXCEPTION: for `reassign-calendar`, --dry-run is the
+ * command's own read-only mode over the REAL clients (the KTD4 pre-flight
+ * gate must inspect the production table, not a fake). Flags: --table and
+ * --bucket override the real targets.
  */
 import { runAssignCalendar } from './assign.js';
 import { runDepthReport } from './depth.js';
@@ -24,6 +28,7 @@ import { runGenerate } from './generate.js';
 import { realDeps } from './handler.js';
 import { isoDateUTC } from './layout.js';
 import { runPublish, runVerify } from './publish.js';
+import { runReassignCalendar } from './reassign.js';
 import { MIN_RESULTS_DEFAULT, runRecalibrate, type RecalibrateDeps } from './recalibrate/index.js';
 
 interface Flags {
@@ -123,9 +128,12 @@ async function makeRecalibrateDeps(flags: Flags, deps: PipelineDeps): Promise<Re
 }
 
 const USAGE =
-  'usage: cli.ts <generate|assign-calendar|publish|verify|depth-report|recalibrate|all> [flags]\n' +
+  'usage: cli.ts <generate|assign-calendar|publish|verify|depth-report|recalibrate|' +
+  'reassign-calendar|all> [flags]\n' +
   'flags: --dry-run --count N --seed N --size N --years X --start YYYY-MM-DD --min-days N ' +
-  '--min-results N --today YYYY-MM-DD --table T --bucket B';
+  '--min-results N --today YYYY-MM-DD --table T --bucket B\n' +
+  'note: for reassign-calendar, --dry-run is a read-only pass over the REAL table ' +
+  '(zero writes), not the in-memory-fake swap the other commands use';
 
 async function main(): Promise<number> {
   const { command: parsed, flags } = parseArgs(process.argv.slice(2));
@@ -135,7 +143,12 @@ async function main(): Promise<number> {
     console.error(USAGE);
     return 1;
   }
-  const deps = await makeDeps(flags);
+  // reassign-calendar's --dry-run is the command's own read-only mode over
+  // the real clients (KTD4 pre-flight gate) — never the fake swap.
+  const deps =
+    command === 'reassign-calendar'
+      ? await makeDeps({ ...flags, dryRun: false })
+      : await makeDeps(flags);
   const days = Math.max(1, Math.round(flags.years * 365.25));
   if (flags.dryRun) {
     console.log(
@@ -195,6 +208,14 @@ async function main(): Promise<number> {
         dryRun: flags.dryRun,
         minResults: flags.minResults,
       });
+      break;
+    }
+    case 'reassign-calendar': {
+      const report = await runReassignCalendar(deps, {
+        today: flags.today,
+        dryRun: flags.dryRun,
+      });
+      if (report.shortages.length > 0) failed = true;
       break;
     }
     case 'all': {

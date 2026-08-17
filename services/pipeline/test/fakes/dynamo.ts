@@ -2,7 +2,8 @@
  * In-memory fake of the narrow DynamoDB DocumentClient surface the
  * pipeline uses: PutCommand, GetCommand, and TransactWriteCommand (Put +
  * Update actions), with real condition semantics for the expressions the
- * pipeline issues (`attribute_not_exists(<attr>)`, `SET #x = :y`).
+ * pipeline issues (`attribute_not_exists(<attr>)`, `SET #x = :y`,
+ * `REMOVE #x`).
  *
  * The store is keyed by the bank table's partition key `date` (PK-only
  * table, per infra/lib/data-stack.ts). Items are deep-copied on the way in
@@ -106,12 +107,19 @@ export class FakeBankTable {
   private applyUpdate(input: UpdateInput): void {
     const pk = input.Key!['date'] as string;
     const existing = this.items.get(pk) ?? { date: pk };
-    const match = /^SET\s+(\S+)\s*=\s*(:\S+)$/.exec((input.UpdateExpression ?? '').trim());
+    const expression = (input.UpdateExpression ?? '').trim();
+    const next = clone(existing);
+    const remove = /^REMOVE\s+(\S+)$/.exec(expression);
+    if (remove) {
+      delete next[resolveName(remove[1]!, input.ExpressionAttributeNames)];
+      this.items.set(pk, next);
+      return;
+    }
+    const match = /^SET\s+(\S+)\s*=\s*(:\S+)$/.exec(expression);
     if (!match) throw new Error(`Fake does not understand UpdateExpression: ${input.UpdateExpression}`);
     const attr = resolveName(match[1]!, input.ExpressionAttributeNames);
     const value = input.ExpressionAttributeValues?.[match[2]!];
     if (value === undefined) throw new Error(`Unresolved expression attribute value ${match[2]}`);
-    const next = clone(existing);
     next[attr] = clone(value);
     this.items.set(pk, next);
   }
