@@ -89,10 +89,12 @@ export async function renderSignInButton(
  * episode outlives the timeout, the iframe likely failed: give up and reveal
  * so the fallback stays a usable sign-in path.
  */
-// Give-up generous headroom: in headed Chrome the iframe can take ~3s to swap
-// in (FedCM checks, cold cache) — a 2.5s backstop fired just before the swap
-// and itself caused a brief fallback flash.
-export function suppressFallbackFlash(container: HTMLElement, timeoutMs = 8000): void {
+// The give-up is short by design: the revealed fallback is a styled, fully
+// clickable sign-in button (see shell.css), so showing it quickly beats
+// hiding everything while GIS's iframe dawdles (3-7s in headed Chrome —
+// FedCM checks, personalized-button fetch). The hide only needs to cover
+// the pre-style first paint and GIS re-render churn.
+export function suppressFallbackFlash(container: HTMLElement, timeoutMs = 400): void {
   let gaveUp = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const sync = () => {
