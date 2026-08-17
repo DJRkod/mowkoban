@@ -100,31 +100,45 @@ describe('AccountView signed out', () => {
     );
   });
 
-  it('hides the GIS markup from first paint until the fallback is swapped out (no giant-G flash)', async () => {
-    // Mimic the real renderButton, including its worst case: markup injected
-    // ASYNCHRONOUSLY after renderButton returns (the race that caused the
-    // production flash), then GIS removing the fallback once the iframe loads.
+  it('hides GIS fallback markup whenever present, including re-renders (no giant-G flash)', async () => {
+    // Mimic the real renderButton's worst cases: markup injected
+    // ASYNCHRONOUSLY after renderButton returns, and injected AGAIN after the
+    // first swap (the personalized-button re-render that defeated a one-shot
+    // reveal in production).
+    const makeFallback = () => {
+      const el = document.createElement('div');
+      el.setAttribute('role', 'button');
+      return el;
+    };
     let fallback: HTMLElement;
     let parentEl: HTMLElement;
     renderButton.mockImplementation((parent: HTMLElement) => {
       parentEl = parent;
       setTimeout(() => {
-        fallback = document.createElement('div');
-        fallback.setAttribute('role', 'button');
+        fallback = makeFallback();
         parent.appendChild(fallback);
         parent.appendChild(document.createElement('iframe'));
       }, 0);
     });
     const { findByTestId } = render(() => <AccountView />);
     const container = await findByTestId('gis-button');
-    // Hidden from first paint — before GIS has injected anything.
-    expect(container.classList.contains('gis-button--pending')).toBe(true);
     await vi.waitFor(() => expect(renderButton).toHaveBeenCalled());
-    // Injected (async) but fallback still present: must remain hidden.
+    // Async injection: the instant fallback markup exists, it must be hidden.
     await vi.waitFor(() => expect(container.querySelector('iframe')).toBeTruthy());
     expect(container.classList.contains('gis-button--pending')).toBe(true);
     // GIS swaps in the real button by removing the fallback: reveal.
     parentEl!.removeChild(fallback!);
+    await vi.waitFor(() =>
+      expect(container.classList.contains('gis-button--pending')).toBe(false),
+    );
+    // Personalized-path re-render injects fresh fallback markup: re-hide.
+    fallback = makeFallback();
+    parentEl!.appendChild(fallback);
+    await vi.waitFor(() =>
+      expect(container.classList.contains('gis-button--pending')).toBe(true),
+    );
+    // Second swap: reveal again.
+    parentEl!.removeChild(fallback);
     await vi.waitFor(() =>
       expect(container.classList.contains('gis-button--pending')).toBe(false),
     );

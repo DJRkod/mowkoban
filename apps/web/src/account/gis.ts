@@ -71,31 +71,47 @@ export async function renderSignInButton(
     logo_alignment: 'left',
     width: 320,
   });
-  // GIS injects an unstyled fallback button next to the iframe (possibly
-  // asynchronously) and removes the fallback only once the iframe has
-  // loaded; until then the fallback's size-less logo would flash at
-  // container width (its inline styles are CSP-blocked). The container is
-  // hidden from first paint (class set in the JSX — adding it here would
-  // race GIS's injection); reveal when GIS removes the fallback (the swap
-  // signal — the iframe's own load event can fire early for about:blank),
-  // or on a timeout so the fallback stays usable if the iframe never loads.
-  revealWhenReady(container);
+  // GIS injects an unstyled fallback button next to the iframe and removes
+  // it only once the iframe has loaded; until then the fallback's size-less
+  // logo would flash at container width (its inline styles are CSP-blocked).
+  // Injection can be asynchronous AND can happen more than once — e.g. the
+  // personalized-button path re-renders after fetching session state — so a
+  // one-shot "reveal on first swap" still flashes on later re-renders. The
+  // invariant must hold continuously: whenever fallback markup is present,
+  // the container is hidden.
+  suppressFallbackFlash(container);
 }
 
-/** Removes the pending-hide once the real button is in (or on timeout). */
-export function revealWhenReady(container: HTMLElement, timeoutMs = 2500): void {
-  const observer = new MutationObserver(check);
-  const timer = setTimeout(reveal, timeoutMs);
-  function reveal() {
-    observer.disconnect();
-    clearTimeout(timer);
-    container.classList.remove('gis-button--pending');
-  }
-  function check() {
-    if (container.querySelector('iframe') && !container.querySelector('[role="button"]')) {
-      reveal();
+/**
+ * Keeps the container hidden whenever GIS fallback markup is present, for the
+ * container's whole lifetime. MutationObserver callbacks run before paint, so
+ * every (re-)hide lands before a frame can show the fallback. If one hidden
+ * episode outlives the timeout, the iframe likely failed: give up and reveal
+ * so the fallback stays a usable sign-in path.
+ */
+export function suppressFallbackFlash(container: HTMLElement, timeoutMs = 2500): void {
+  let gaveUp = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const sync = () => {
+    if (gaveUp) return;
+    // The fallback is the [role=button] markup (its giant logo is an svg);
+    // the real button is the iframe, opaque to selectors.
+    if (container.querySelector('[role="button"], svg')) {
+      container.classList.add('gis-button--pending');
+      timer ??= setTimeout(() => {
+        gaveUp = true;
+        observer.disconnect();
+        container.classList.remove('gis-button--pending');
+      }, timeoutMs);
+    } else {
+      container.classList.remove('gis-button--pending');
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
     }
-  }
+  };
+  const observer = new MutationObserver(sync);
   observer.observe(container, { childList: true, subtree: true });
-  check();
+  sync();
 }
