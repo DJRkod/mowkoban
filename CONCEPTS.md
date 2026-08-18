@@ -42,7 +42,7 @@ Because no email address is ever stored, an Owner cannot be named by email. The 
 ## Presentation
 
 ### Theme
-A complete, named visual identity for the game: all 16 board sprite slots (tiles, fences, Mowrio) plus UI tint tokens in both light and dark variants. A theme is all-or-nothing — partial sprite sets are not registrable. Theme art is never AI-generated. "PH" (placeholder) is the original theme; the color-inverted PH used to test switching in dev is a test theme, excluded from production builds.
+A complete, named visual identity for the game: every board sprite slot (tiles, fences, Mowrio) plus UI tint tokens in both light and dark variants. A theme is all-or-nothing — partial sprite sets are not registrable. Theme art is never AI-generated. "PH" (placeholder) is the original theme; the color-inverted PH used to test switching in dev is a test theme, excluded from production builds.
 
 ## Puzzle Supply
 

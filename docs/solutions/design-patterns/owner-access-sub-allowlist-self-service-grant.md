@@ -90,6 +90,8 @@ Privacy analysis: the response reveals only the caller's own identifier, to the 
 2. They visit the gated URL once and read their sub off the 403 message.
 3. The admin appends that sub (comma-separated) to the `OWNER_SUB` value in SSM and redeploys the API stack.
 
+Step 3 is one sentence to describe and two traps to execute. `put-parameter` **replaces** the value rather than appending, so the write must restate every existing sub or the grant silently becomes a revocation of everyone else; and the redeploy needs context flags whose production values are not in the repo, where the placeholder defaults would deploy cleanly while breaking sign-in. Neither trap is visible from this document's design, which is exactly why the operational half is written down separately — see `docs/solutions/best-practices/recover-cdk-context-from-live-stack-before-ssm-redeploy.md` for why, and `docs/runbook.md` section 8 for the checklist to work from.
+
 **Pin the behavior with tests.** `services/api/test/counters.test.ts` fixes the config as `ownerSubs: [OWNER_SUB, 'second-owner-sub']` (line 33) and pins three properties:
 
 - The 403 names the caller's own sub (lines 290-293): `expect(res.status).toBe(403); ... expect(JSON.stringify(res.body)).toContain('sub-1');`
@@ -111,7 +113,7 @@ Privacy analysis: the response reveals only the caller's own identifier, to the 
 
 **Trade-offs to accept honestly:**
 
-- Allowlist changes require a config change and redeploy (here: edit SSM `/mowkoban/owner-sub`, redeploy the API stack). Fine for two owners; wrong for frequently changing membership.
+- Allowlist changes require a config change and redeploy (here: edit SSM `/mowkoban/owner-sub`, redeploy the API stack). Fine for two owners; wrong for frequently changing membership. Cost this honestly: the redeploy is the expensive half, because a stack whose deploy-time context is not in version control cannot be redeployed safely without first recovering that context from the running system (`docs/solutions/best-practices/recover-cdk-context-from-live-stack-before-ssm-redeploy.md`). A grant is a five-step operation, not a one-line edit.
 - The 403-teaches-the-grant pattern assumes the candidate can reach the denial page while signed in. If the gated URL is unreachable or unauthenticated callers never get that far, the self-service enrollment loop breaks.
 - Keep the disclosure scoped: the 403 must embed only the *caller's own* identifier, never anyone else's, and only for authenticated callers.
 
@@ -133,3 +135,5 @@ Privacy analysis: the response reveals only the caller's own identifier, to the 
 
 - `docs/solutions/integration-issues/google-gis-signin-button-strict-csp-embed.md` — the upstream half of the same identity flow: getting the Google credential issued and the button rendered under strict CSP; this doc is what happens after sign-in succeeds — the token's `sub` (never an email) drives authorization.
 - `docs/solutions/integration-issues/cloudwatch-alarms-no-actions-and-unemitted-metric.md` — same repo convention at a different layer: a comma-separated, deploy-time owner list (alarm emails there, owner subs here) that trims entries, tolerates a single legacy value, and degrades gracefully when unset.
+- `docs/solutions/best-practices/recover-cdk-context-from-live-stack-before-ssm-redeploy.md` — the operational half of this design: what the grant ceremony's "and redeploy the API stack" actually costs, and how to pay it without silently reverting uncommitted deploy context to its placeholder defaults.
+- `docs/runbook.md`, section 8 (Granting owner access) — the ceremony as an operator checklist. This doc explains why the gate is shaped this way; the runbook is what to run.
