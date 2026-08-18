@@ -22,9 +22,13 @@ import { FriendsView } from './friends/FriendsView';
 import { TodayView } from './attempt/TodayView';
 import { StatsView } from './stats/StatsView';
 import { ThemeSwitcher } from './layout/ThemeSwitcher';
+import { TutorialView } from './tutorial/TutorialView';
 import './layout/shell.css';
 import './styles/tiles.css';
 
+/* `tutorial` is deliberately absent here: it is reached from How to Play on
+ * the Ready screen, not from the top bar — it is a first-run aid, not a
+ * standing destination. */
 const NAV_ITEMS: { name: ViewName; label: string }[] = [
   { name: 'stats', label: 'Stats' },
   { name: 'archive', label: 'Archive' },
@@ -41,6 +45,7 @@ const DEFAULT_VIEWS: Record<ViewName, Component> = {
   account: AccountView,
   about: AboutView,
   privacy: PrivacyView,
+  tutorial: TutorialView,
 };
 
 /** Open Beta topbar badge (U4/KTD4): ambient, CLIENT-derived from the local

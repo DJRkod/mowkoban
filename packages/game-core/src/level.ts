@@ -7,7 +7,12 @@
  * adjacent tiles and are stored as a pair of those two cells.
  */
 
-export type TileState = 'Rock' | 'Mowed' | 'Grass' | 'TallGrass';
+/** Every state a tile can be in. The type is derived from this list so the
+ * two cannot drift, and so callers that must handle each state exhaustively
+ * (the board's art mapping, the tutorial legend) can iterate it at runtime. */
+export const TILE_STATES = ['Rock', 'Mowed', 'Grass', 'TallGrass'] as const;
+
+export type TileState = (typeof TILE_STATES)[number];
 
 export interface Cell {
   row: number;

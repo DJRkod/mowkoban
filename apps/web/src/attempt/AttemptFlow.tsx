@@ -43,6 +43,7 @@ import {
 } from '@mowkoban/game-core/engine';
 import type { ScoreSubmitRequest, ScoreSubmitResponse } from '@mowkoban/api-contract';
 import { Board } from '../board/Board';
+import { DIRECTION_WORD, REJECT_WORD } from '../board/announce';
 import {
   fetchPuzzle,
   fetchResult,
@@ -69,6 +70,7 @@ import {
   type StoredAttempt,
 } from './storage';
 import { copyText, formatClock, formatTime, shareCardText } from './share';
+import { viewHref } from '../router';
 import { preloadAllThemeArt } from '../styles/themes';
 import './attempt.css';
 
@@ -85,20 +87,6 @@ type Phase =
 const MOVE_BATCH_SIZE = 5;
 const RETRY_BASE_MS = 1000;
 const RETRY_CAP_MS = 30000;
-
-const DIRECTION_WORD: Record<Direction, string> = {
-  U: 'north',
-  D: 'south',
-  L: 'west',
-  R: 'east',
-};
-
-const REJECT_WORD: Record<IllegalReason, string> = {
-  'invalid direction': 'blocked',
-  'leaves the board': 'blocked by edge',
-  'enters a rock': 'blocked by rock',
-  'crosses a fence': 'blocked by fence',
-};
 
 /** Fields the result screens display; streak arrives once U13 exists. */
 interface DisplayResult {
@@ -467,6 +455,13 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
             <li>Walking on already-cut grass wastes a move.</li>
             <li>You get one scored try — no undo, no restart. The clock only starts when you press Start.</li>
           </ul>
+          {/* The tutorial is a separate route, so opening it leaves the Ready
+              screen without ever starting the clock (R28 holds). */}
+          <p class="attempt__howto-tutorial">
+            Not sure what a tile looks like?{' '}
+            <a href={viewHref('tutorial')}>Try the tutorial</a> — a tiny practice lawn with
+            every tile named. Nothing there is timed or scored.
+          </p>
         </details>
         <div class="actions">
           <button type="button" onClick={start}>

@@ -48,6 +48,12 @@
   margin-block: 0.2rem;
 }
 
+.attempt__howto-tutorial {
+  margin: 0.6rem 0 0;
+  font-size: 0.9rem;
+  color: var(--color-text-muted, inherit);
+}
+
 .attempt__hud {
   display: flex;
   gap: var(--space, 0.75rem);
