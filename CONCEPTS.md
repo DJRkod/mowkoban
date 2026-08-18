@@ -42,6 +42,13 @@ The monthly difficulty arc for Sundays: the nth Sunday of a calendar month serve
 ### Horizon
 The rolling window of upcoming dates whose puzzle files are published to the CDN ahead of time. The nightly publish job tops the Horizon up and verifies it; a gap in the Horizon is a failure, not a backlog. Publishing ahead is safe because the edge date-gate keeps a date's file unfetchable until just before the earliest timezone can need it.
 
+A date that enters the Horizon is frozen: its published file is immutable, so the puzzle it serves can never change afterward. The freeze begins when the file is uploaded, not when the date is marked published — a publish interrupted between those two steps leaves a date effectively frozen without carrying the mark. Anything that rewrites future dates therefore treats the whole window as untouchable rather than trusting the mark.
+
+### Reassignment
+Rewriting the levels already assigned to future dates so they match a changed size rule — distinct from assignment, which only fills empty dates and never overwrites one. A Reassignment swaps a date's level for one drawn from the correct size's Pool and returns the displaced level to its own Pool as spare.
+
+A Reassignment never touches a frozen date (see Horizon) and is safe to interrupt and rerun: each date changes all at once or not at all, and dates already matching the rule are left untouched. A level released by one Reassignment is ordinary spare inventory again, eligible for any future date its size serves.
+
 ## Launch
 
 ### Official result
