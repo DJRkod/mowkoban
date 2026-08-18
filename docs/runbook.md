@@ -39,7 +39,7 @@ Run in order; every step is idempotent.
    | Parameter / context | Where | Value |
    |---|---|---|
    | `/mowkoban/origin-verify` | SSM Parameter Store | random 128-bit hex secret; CloudFront adds it as the `x-origin-verify` header on API-origin requests (`infra/lib/edge-stack.ts`), and the API rejects any request missing it (`ORIGIN_VERIFY_SECRET` env, `services/api/src/lib/config.ts`) |
-   | `/mowkoban/owner-sub` | SSM Parameter Store (must exist before the first deploy — CFN resolves it at deploy time) | the owner's Google `sub`; feeds the API Lambda's `OWNER_SUB` env — the only identity allowed on `GET /api/v1/owner/stats` (unset = endpoint always 403s) |
+   | `/mowkoban/owner-sub` | SSM Parameter Store (must exist before the first deploy — CFN resolves it at deploy time) | comma-separated allowlist of Google `sub` values; feeds the API Lambda's `OWNER_SUB` env — the only identities allowed on `GET /api/v1/owner/stats` (unset = endpoint always 403s). To add an owner, see [Granting owner access](#8-granting-owner-access) |
    | `googleClientId` | CDK context (`-c googleClientId=...`) AND `VITE_GOOGLE_CLIENT_ID` at web build time | the production OAuth client ID; the GIS credential audience must match on both sides (`apps/web/src/config.ts`, `services/api/src/lib/config.ts`). Create the OAuth client with authorized origin `https://mowkoban.com` only — the CloudFront origin is added after step 3 reveals the domain |
    | `siteOrigin` | CDK context (`-c siteOrigin=...`) → API Lambda `SITE_ORIGIN` env | comma-separated allowlist of origins every state-changing request's Origin must be in; the first entry is the canonical origin. At go-live: `https://mowkoban.com,https://<distribution-domain>` (the CloudFront entry is retired after DNS stabilizes) |
 
@@ -325,3 +325,52 @@ pnpm e2e   # Playwright, mobile + desktop projects (apps/web/playwright.config.t
 
 The e2e suite mocks all network beyond the vite-preview origin; the
 deployed-stage checklist above is what proves the real edge.
+
+## 8. Granting owner access
+
+There is no email lookup — the API stores no email addresses, so the only
+identity to grant on is the opaque Google `sub` (see
+`docs/solutions/design-patterns/owner-access-sub-allowlist-self-service-grant.md`).
+The candidate learns their own sub by signing in and visiting
+`https://mowkoban.com/api/v1/owner/stats` once: the 403 quotes it back to them.
+
+1. Read the current allowlist, so the append is against the live value rather
+   than an assumed one:
+
+   ```sh
+   aws ssm get-parameter --name /mowkoban/owner-sub --query Parameter.Value --output text
+   ```
+
+2. Write the full comma-separated list back (`put-parameter` replaces, it does
+   not append — always include the existing subs):
+
+   ```sh
+   aws ssm put-parameter --name /mowkoban/owner-sub --type String --overwrite \
+     --value "<existing-sub>,<new-sub>"
+   ```
+
+3. Redeploy the API stack so CFN re-resolves the parameter into the Lambda env.
+   Recover the deploy context from the running function rather than retyping it
+   — a wrong `googleClientId` silently breaks all sign-in:
+
+   ```sh
+   aws lambda get-function-configuration --function-name <ApiFn> \
+     --query "Environment.Variables.{GOOGLE_CLIENT_ID:GOOGLE_CLIENT_ID,SITE_ORIGIN:SITE_ORIGIN}"
+   pnpm --filter @mowkoban/infra exec cdk diff MowkobanApi \
+     -c googleClientId=... -c siteOrigin=...
+   pnpm --filter @mowkoban/infra exec cdk deploy MowkobanApi --exclusively \
+     -c googleClientId=... -c siteOrigin=...
+   ```
+
+   The diff must show exactly one change — `OWNER_SUB` on `ApiFn`. Anything
+   else means the context is wrong; stop rather than deploying. `--exclusively`
+   keeps the edge and data stacks out of the change set.
+
+4. Confirm the deployed env, then have the new owner reload the endpoint:
+
+   ```sh
+   aws lambda get-function-configuration --function-name <ApiFn> \
+     --query Environment.Variables.OWNER_SUB --output text
+   ```
+
+Removing an owner is the same procedure with the sub dropped from the value.
