@@ -14,10 +14,15 @@ The pre-attempt gate for an unplayed date. The board is deliberately hidden here
 The known-minimal move count for a level, guaranteed by construction at generation time — never estimated. A player's score is their move count relative to it.
 *Avoid:* par
 
-The optimal count is hidden until a recorded result exists for that identity and date: no pre-result payload or UI may reveal it. Once a date has rolled past the player's local midnight and they hold a result, the optimal route itself (not just the count) may be revealed on the completed board.
+The optimal count is hidden until a recorded result exists for that identity and date: no pre-result payload or UI may reveal it. The rule is scoped to dated puzzles — an undated board such as the Tutorial's carries no result to spoil and may show its optimal freely. Once a date has rolled past the player's local midnight and they hold a result, the optimal route itself (not just the count) may be revealed on the completed board.
 
 ### Replay
 Unscored practice on a date's board after the scored outcome is settled. Undo and restart are allowed, nothing persists, nothing submits, and the board carries no annotations of any kind — route hints stay out even when the archived optimal route is available elsewhere.
+
+### Tutorial
+An optional, unscored practice run on a fixed board — the smallest the generator will produce — offered from the how-to-play instructions, so a newcomer can learn the rules without spending their one scored Attempt on whatever size the calendar happens to serve that day. Distinct from Replay: a Replay practises a specific puzzle date's board once that date's outcome is settled, while the Tutorial's board belongs to no date and never changes.
+
+Undo and restart are allowed, nothing persists and nothing submits, and opening it never starts the Attempt clock. Because it is not a dated puzzle, its Optimal is shown from the outset rather than hidden. It also names each thing that can appear on a lawn in the current Theme's own art — the rules alone say what tall grass costs but never show which tiles are tall grass.
 
 ### Recap
 The finished-day view for a date that already has a recorded result: the completed lawn stays on screen with the score as an overlay. Revisiting a recap never resurrects an attempt — a recorded result permanently settles that date for that identity.
