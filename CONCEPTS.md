@@ -22,6 +22,23 @@ Unscored practice on a date's board after the scored outcome is settled. Undo an
 ### Recap
 The finished-day view for a date that already has a recorded result: the completed lawn stays on screen with the score as an overlay. Revisiting a recap never resurrects an attempt — a recorded result permanently settles that date for that identity.
 
+## Players and Access
+
+### Identity
+Who a result belongs to — either a signed-in account or an anonymous visitor — and the key every result and in-progress attempt is stored under. A live session always wins: an anonymous ID presented alongside one is ignored and writes go to the account. A visitor with neither is not an error; endpoints return their empty shape rather than failing.
+
+Anonymous identities are server-minted, never client-chosen. An anonymous identity's history can move into an account exactly once, through a Claim.
+
+### Claim
+The one-time transfer of an anonymous Identity's recorded history into an account at sign-in. Nothing is uploaded — the server re-keys rows it already refereed, so a Claim can never introduce a result the server did not itself record.
+
+A Claim is resumable and idempotent: it fills only dates the account has no result for, an account's existing result always wins a collision, and the anonymous ID is consumed so it can neither be claimed again nor accrue new results. Unknown, expired, and already-claimed IDs are indistinguishable in the response — a Claim reveals nothing about whether an ID ever existed.
+
+### Owner
+An Identity permitted to read the private operational statistics: site-wide aggregates such as daily play counts and flagged-result totals, never any individual player's data. Ownership is held per signed-in account; there is no Owner among anonymous identities.
+
+Because no email address is ever stored, an Owner cannot be named by email. The grant is a deploy-time allowlist of the opaque provider identifiers established at sign-in, and a signed-in visitor who is not on it is told their own identifier so that being added is self-service. Adding or removing an Owner takes effect only once the API is redeployed.
+
 ## Presentation
 
 ### Theme
