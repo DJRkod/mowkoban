@@ -126,7 +126,7 @@ export const AccountView: Component<{
       <Show when={error()}>{(msg) => <p role="alert">{msg()}</p>}</Show>
       <Show when={claimedDuringBeta()}>
         <p class="account__note" data-testid="claim-beta-note">
-          Beta results carried over — they don't count toward streaks or history.
+          Beta results carried over. They don't count toward streaks or history.
         </p>
       </Show>
       <Switch>
@@ -162,7 +162,7 @@ export const AccountView: Component<{
                 </button>
                 <p class="account__note">
                   What friends see: only your display name, your daily results (moves and time),
-                  and your streak. Nothing else — no email is ever stored.
+                  and your streak. Nothing else. No email is ever stored.
                 </p>
                 <button type="button" onClick={() => void signOut()}>
                   Sign out

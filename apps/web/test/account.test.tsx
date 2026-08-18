@@ -266,7 +266,7 @@ describe('claim copy during Open Beta (U4)', () => {
     const r = await signInWithToday('2026-08-16');
     await vi.waitFor(() =>
       expect(r.container.textContent).toMatch(
-        /Beta results carried over — they don't count toward streaks or history\./,
+        /Beta results carried over\. They don't count toward streaks or history\./,
       ),
     );
   });

@@ -151,7 +151,7 @@ export const TutorialView: Component = () => {
 
   onMount(() => {
     window.addEventListener('keydown', onKeyDown);
-    setModeSlot('Tutorial — not scored');
+    setModeSlot('Tutorial (not scored)');
     // The tutorial can be entered directly; warm the art so the lawn does not
     // pop in tile by tile. Idempotent, and no clock is running here anyway.
     preloadAllThemeArt();
@@ -165,9 +165,9 @@ export const TutorialView: Component = () => {
     <section data-testid="view-tutorial" class="tutorial">
       <h2>Tutorial</h2>
       <p class="tutorial__intro">
-        A practice lawn — the smallest one there is. Nothing here is scored or timed, and
-        today's puzzle is untouched. Mow all of it in {TUTORIAL_OPTIMAL_MOVES} moves to match
-        the optimal route.
+        The smallest practice lawn there is. Nothing here is scored or timed. Today's puzzle
+        stays untouched. Mow the whole lawn in {TUTORIAL_OPTIMAL_MOVES} moves to match the
+        optimal route.
       </p>
 
       <Legend />
@@ -194,10 +194,10 @@ export const TutorialView: Component = () => {
         <p role="status" data-testid="tutorial-complete" class="tutorial__complete">
           <Show
             when={count() > TUTORIAL_OPTIMAL_MOVES}
-            fallback={<>Lawn complete in {count()} — the optimal route. 🏆</>}
+            fallback={<>Lawn complete in {count()}. That's the optimal route. 🏆</>}
           >
-            Lawn complete in {count()} moves, {count() - TUTORIAL_OPTIMAL_MOVES} over optimal{' '}
-            {TUTORIAL_OPTIMAL_MOVES}. Restart and try to trim it.
+            Lawn complete in {count()} moves. That's {count() - TUTORIAL_OPTIMAL_MOVES} over the
+            optimal {TUTORIAL_OPTIMAL_MOVES}. Restart and try to trim it.
           </Show>
         </p>
       </Show>

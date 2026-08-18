@@ -503,7 +503,7 @@ describe('replay (R8 / AE7)', () => {
 
     solve(); // the optimal 2-move route
     const card = await r.findByTestId('replay-complete');
-    expect(card.textContent).toMatch(/2 moves — lawn complete/i);
+    expect(card.textContent).toMatch(/Lawn complete in 2 moves/i);
     expect(card.textContent).toMatch(/optimal route/i); // par known post-result
     expect(card.textContent).toMatch(/not scored/i);
     // The replay completion recorded the pose...
@@ -543,7 +543,7 @@ describe('replay (R8 / AE7)', () => {
     expect(modeSlot.textContent).toBe('');
 
     fireEvent.click(r.getByRole('button', { name: /replay/i }));
-    expect(modeSlot.textContent).toMatch(/replay — not scored/i);
+    expect(modeSlot.textContent).toMatch(/replay \(not scored\)/i);
     const grid = await r.findByRole('grid');
     expect(grid).toBeTruthy();
 
@@ -647,7 +647,7 @@ describe('Open Beta surfaces (U4)', () => {
     const beta = render(() => <AttemptFlow date={DATE} today={BETA_TODAY} />);
     await beta.findByRole('button', { name: /start/i });
     expect(beta.container.textContent).toMatch(
-      /Open Beta — results before Monday 17 Aug don't count toward streaks or history\./,
+      /Open Beta\. Results before Monday 17 Aug don't count toward streaks or history\./,
     );
     cleanup();
 
@@ -666,7 +666,7 @@ describe('Open Beta surfaces (U4)', () => {
     solve();
     const result = await r.findByTestId('attempt-result');
     expect(result.textContent).toMatch(
-      /Beta — this result won't count toward streaks or history\./,
+      /Beta result\. It won't count toward streaks or history\./,
     );
   });
 

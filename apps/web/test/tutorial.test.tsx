@@ -170,7 +170,7 @@ describe('tutorial play', () => {
     fireEvent.keyDown(grid, { key: 'ArrowUp' });
     for (const key of OPTIMAL_KEYS) fireEvent.keyDown(grid, { key });
 
-    expect(getByTestId('tutorial-complete').textContent).toContain('2 over optimal');
+    expect(getByTestId('tutorial-complete').textContent).toContain('2 over the optimal');
   });
 
   it('flags itself as unscored in the top bar and clears that on leaving', () => {

@@ -73,7 +73,7 @@ const InviteBlock: Component<{ token: string; onToken: (token: string) => void }
     <div class="friends__invite">
       <p data-testid="invite-explainer" class="friends__explainer">
         Share your personal invite link to add a friend. When they open it and confirm, you both
-        see each other's daily result and streak — nothing more.
+        see each other's daily result and streak. Nothing more.
       </p>
       <code data-testid="invite-link" class="friends__link">
         {inviteUrlFor(props.token)}
@@ -184,7 +184,7 @@ const FriendsHome: Component = () => {
                 when={list().length > 0}
                 fallback={
                   <p class="friends__explainer">
-                    No friends yet — your invite link below is how it starts.
+                    No friends yet. Your invite link below is how it starts.
                   </p>
                 }
               >
@@ -249,7 +249,7 @@ const InviteLanding: Component<{ token: string }> = (props) => {
         status: 'error',
         message:
           err instanceof FriendsApiError && err.code === 'self-invite'
-            ? 'That is your own invite link — share it with a friend instead.'
+            ? 'That is your own invite link. Share it with a friend instead.'
             : 'This invite link is not valid. Ask your friend for a fresh one.',
       });
     }

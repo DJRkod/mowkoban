@@ -41,7 +41,7 @@ test.describe('pinned beta date', () => {
 
     await expect(page.getByTestId('attempt-ready')).toBeVisible();
     await expect(
-      page.getByText(/Open Beta — results before Monday 17 Aug don't count/),
+      page.getByText(/Open Beta\. Results before Monday 17 Aug don't count/),
     ).toBeVisible();
 
     // The badge is a real link: it lands on the About view.
@@ -64,7 +64,7 @@ test.describe('pinned beta date', () => {
     await expect(result).toBeVisible();
     // Wire-field-driven note (the mock set beta from the submitted date).
     await expect(
-      result.getByText("Beta — this result won't count toward streaks or history."),
+      result.getByText("Beta result. It won't count toward streaks or history."),
     ).toBeVisible();
     // No streak claim anywhere: the flame slot stays empty.
     await expect(result.locator('[data-slot="streak"]')).toHaveText('');

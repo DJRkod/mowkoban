@@ -13,7 +13,7 @@ export const PrivacyView: Component = () => (
     <h3>What we collect</h3>
     <p>
       If you sign in with Google, we store your stable Google account ID and an editable
-      display name. That is all — no email address, no profile picture, no contacts.
+      display name. That is all. No email address, no profile picture, no contacts.
     </p>
 
     <h3>Anonymous play</h3>
@@ -36,8 +36,8 @@ export const PrivacyView: Component = () => (
 
     <h3>Counters, not tracking</h3>
     <p>
-      We count a few daily totals first-party — visits, returns, and share-link taps — with
-      no identifiers attached. There are no third-party trackers and no ads at launch.
+      We count a few daily totals ourselves: visits, returns, and share-link taps.
+      No identifiers are attached. There are no third-party trackers and no ads at launch.
     </p>
   </section>
 );

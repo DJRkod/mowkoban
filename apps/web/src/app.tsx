@@ -104,7 +104,7 @@ export const App: Component<{
           </a>
         </h1>
         <span class="topbar__date" data-slot="date" />
-        {/* Mode badge (e.g. "Replay — not scored"); views fill it like the
+        {/* Mode badge (e.g. "Replay (not scored)"); views fill it like the
             date slot. Empty = hidden, so it costs no space normally. */}
         <span class="topbar__mode" data-slot="mode" />
         <BetaBadge today={props.today} />

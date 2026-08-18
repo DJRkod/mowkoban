@@ -69,7 +69,7 @@ export const LEGEND_ROWS: readonly LegendRow[] = [
     swatch: 'tile',
     className: tileClass('tallgrass'),
     name: 'Tall grass',
-    rule: 'Needs two passes — you have to come back to it.',
+    rule: 'Needs two passes. You have to come back to it.',
     tile: 'TallGrass',
   },
   {
@@ -96,14 +96,14 @@ export const LEGEND_ROWS: readonly LegendRow[] = [
     swatch: 'fence',
     className: 'board__fence',
     name: 'Fence',
-    rule: 'Sits on the edge between two tiles and blocks that crossing.',
+    rule: 'Sits on the edge between two tiles. Blocks that crossing.',
   },
   {
     id: 'mowrio',
     slot: 'mowrioD',
     swatch: 'player',
     className: 'board__player board__player--d',
-    name: 'Mowrio',
-    rule: "That's you. He turns to face wherever you last tried to go.",
+    name: 'The mower',
+    rule: "That's you. It turns to face wherever you last tried to go.",
   },
 ];

@@ -49,7 +49,7 @@ test('beta era: only the played beta date is listed (tagged); no pre-launch rows
   // (unlisted, but reachable by URL; the mock serves any date's puzzle).
   await page.goto('/#/archive/2026-08-14');
   await expect(
-    page.getByText("Open Beta date — results don't count toward streaks or history."),
+    page.getByText("Open Beta date. Results don't count toward streaks or history."),
   ).toBeVisible();
   await expect(page.getByTestId('attempt-ready')).toBeVisible();
 });
@@ -93,7 +93,7 @@ test('post-launch: unplayed official dates list with Play and the records-late b
   await expect(unplayedRow.locator('.archive__play')).toHaveText('Play');
   await unplayedRow.getByRole('link').click();
   await expect(
-    page.getByText('Archive play — results record as late and never count as official.'),
+    page.getByText('Archive play. Results record as late and never count as official.'),
   ).toBeVisible();
   await expect(page.getByTestId('attempt-ready')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();

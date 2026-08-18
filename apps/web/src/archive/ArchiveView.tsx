@@ -131,12 +131,12 @@ export const ArchiveView: Component = () => {
               when={isBetaDate(date)}
               fallback={
                 <p class="archive__unofficial">
-                  Archive play — results record as late and never count as official.
+                  Archive play. Results record as late and never count as official.
                 </p>
               }
             >
               <p class="archive__unofficial">
-                Open Beta date — results don't count toward streaks or history.
+                Open Beta date. Results don't count toward streaks or history.
               </p>
             </Show>
             <AttemptFlow date={date} />

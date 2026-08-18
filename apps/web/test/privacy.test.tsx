@@ -18,7 +18,9 @@ describe('privacy policy page', () => {
     // Data collected: Google stable ID + editable display name, no email.
     expect(text).toContain('stable Google account ID');
     expect(text).toContain('editable display name');
-    expect(text).toContain('no email address');
+    // Case-insensitive: the commitment is what matters, not whether the copy
+    // happens to start a sentence with it.
+    expect(text).toMatch(/no email address/i);
     // Anonymous retention: 90 days, deleted shortly thereafter.
     expect(text).toContain('kept for 90 days and deleted shortly thereafter');
     // Claim-on-sign-in.
@@ -28,7 +30,7 @@ describe('privacy policy page', () => {
       'Deletion removes your identity, your friend connections, and your play history',
     );
     // First-party counters with no identifiers; no trackers or ads at launch.
-    expect(text).toContain('no identifiers attached');
+    expect(text).toContain('No identifiers are attached');
     expect(text).toContain('no third-party trackers and no ads at launch');
   });
 

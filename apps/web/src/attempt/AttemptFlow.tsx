@@ -437,10 +437,10 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     return (
       <section data-testid="attempt-ready" class="attempt__ready">
         <p class="attempt__date">{props.date}</p>
-        <p>Today's lawn is waiting. One scored try — every move counts.</p>
+        <p>Today's lawn is waiting. One scored try. Every move counts.</p>
         <Show when={betaNow()}>
           <p class="attempt__beta">
-            Open Beta — results before Monday 17 Aug don't count toward streaks or history.
+            Open Beta. Results before Monday 17 Aug don't count toward streaks or history.
           </p>
         </Show>
         {/* R28: reachable always, auto-expanded on a browser's first-ever
@@ -453,13 +453,13 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
             <li>Rocks block your way.</li>
             <li>Fences block the edge between two tiles.</li>
             <li>Walking on already-cut grass wastes a move.</li>
-            <li>You get one scored try — no undo, no restart. The clock only starts when you press Start.</li>
+            <li>You get one scored try. No undo, no restart. The clock starts when you press Start.</li>
           </ul>
           {/* The tutorial is a separate route, so opening it leaves the Ready
               screen without ever starting the clock (R28 holds). */}
           <p class="attempt__howto-tutorial">
             Not sure what a tile looks like?{' '}
-            <a href={viewHref('tutorial')}>Try the tutorial</a> — a tiny practice lawn with
+            <a href={viewHref('tutorial')}>Try the tutorial</a>. It's a tiny practice lawn with
             every tile named. Nothing there is timed or scored.
           </p>
         </details>
@@ -489,11 +489,11 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
           when={r().beta}
           fallback={
             <Show when={r().late}>
-              <p class="attempt__late">Recorded late — outside the daily window.</p>
+              <p class="attempt__late">Recorded outside the daily window. This one counts as late.</p>
             </Show>
           }
         >
-          <p class="attempt__beta">Beta — this result won't count toward streaks or history.</p>
+          <p class="attempt__beta">Beta result. It won't count toward streaks or history.</p>
         </Show>
         {/* Streak slot: filled once U13's streak arrives in the response. */}
         <span data-slot="streak">
@@ -647,7 +647,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
         <Match when={phase() === 'rejected'}>
           <section data-testid="attempt-rejected" class="attempt__rejected">
             <p role="alert">
-              This run couldn't be recorded. Today keeps no official result — you can still
+              This run couldn't be recorded. Today keeps no official result. You can still
               replay the board below.
             </p>
           </section>
@@ -736,7 +736,7 @@ const Replay: Component<{
   };
   onMount(() => {
     window.addEventListener('keydown', onKeyDown);
-    setModeSlot('Replay — not scored');
+    setModeSlot('Replay (not scored)');
   });
   onCleanup(() => {
     window.removeEventListener('keydown', onKeyDown);
@@ -772,16 +772,16 @@ const Replay: Component<{
           >
             <section data-testid="replay-complete" class="attempt__result">
               <p class="attempt__score">
-                <strong>{count()}</strong> {count() === 1 ? 'move' : 'moves'} — lawn complete
+                Lawn complete in <strong>{count()}</strong> {count() === 1 ? 'move' : 'moves'}
               </p>
               <Show when={typeof props.optimalMoves === 'number'}>
                 <p>
                   {count() === props.optimalMoves
-                    ? 'Optimal route — perfect mow! 🏆'
+                    ? 'Optimal route. Perfect mow! 🏆'
                     : `+${count() - props.optimalMoves!} over optimal ${props.optimalMoves}`}
                 </p>
               </Show>
-              <p class="attempt__unscored">Not scored — undo or restart to keep tinkering.</p>
+              <p class="attempt__unscored">Not scored. Undo or restart to keep tinkering.</p>
               <div class="actions">
                 <button type="button" onClick={() => setPeeking(true)}>
                   View board
