@@ -13,7 +13,10 @@
  *
  * 2. Each row still names the theme `SpriteSlot` its art comes from. Nothing
  *    reads it at runtime; it is the seam that makes the coupling checkable, so
- *    `test/tutorial-legend.test.ts` can fail if a slot is renamed away.
+ *    the `tutorial legend` suite can fail if a slot is renamed away. Note the
+ *    seam is only as wide as what a row enumerates: the fence row names one
+ *    slot but paints two half-fences, so renaming `fenceLeft` would slip past
+ *    it. Widening this to a slot list would close that.
  *
  * 3. Rows that identify a playable tile carry the engine's `TileState`. The
  *    same test asserts every `TileState` the engine can produce has a row, so
