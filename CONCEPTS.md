@@ -47,10 +47,10 @@ Because no email address is ever stored, an Owner cannot be named by email. The 
 ## Presentation
 
 ### Theme
-A complete, named visual identity for the game: every board sprite slot (tiles, fences, Mowrio) plus UI tint tokens in both light and dark variants. A theme is all-or-nothing — partial sprite sets are not registrable. Theme art is never AI-generated. "PH" (placeholder) is the original theme; the color-inverted PH used to test switching in dev is a test theme, excluded from production builds.
+A complete, named visual identity for the game: every board sprite slot (tiles, fences, the mower) plus UI tint tokens in both light and dark variants. A theme is all-or-nothing — partial sprite sets are not registrable. Theme art is never AI-generated. "PH" (placeholder) is the original theme; the color-inverted PH used to test switching in dev is a test theme, excluded from production builds.
 
 ### Sprite slot
-One of the fixed, named art positions a Theme must fill — a tile state, a fence edge, a facing of Mowrio. A slot is the theme-independent identity of a piece of art; the image that fills it is per-Theme. Registration is refused unless every slot is filled, which is what makes a Theme all-or-nothing.
+One of the fixed, named art positions a Theme must fill — a tile state, a fence edge, a facing of the mower. A slot is the theme-independent identity of a piece of art; the image that fills it is per-Theme. Registration is refused unless every slot is filled, which is what makes a Theme all-or-nothing.
 
 Naming a slot is therefore how one part of the app declares a dependency on another's art without hard-coding an image: the slot survives a Theme change, an image URL does not.
 
@@ -90,3 +90,4 @@ A result recorded for a puzzle date before 2026-08-17. It submits and stores thr
 ## Flagged ambiguities
 
 - "par" and "optimal" had both been used for the known-minimal move count — the settled term is **Optimal**; "par" is retired from all user-facing surfaces.
+- The player avatar is **the mower** in all product copy: unnamed and ungendered. "Mowrio" survives only as an internal identifier (sprite slot names, CSS classes, art filenames) and is not a term to use in anything a player reads.
