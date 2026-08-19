@@ -1,5 +1,5 @@
 /* U9: the daily attempt flow, parameterized by date so U14's archive can
- * mount it for past days (today is just AttemptFlow with dateForToday()).
+ * mount it for past days (today is just AttemptFlow with currentPuzzleDate()).
  *
  * State machine (F1/F6):
  *
@@ -41,7 +41,7 @@ import {
   type IllegalReason,
   type Level,
 } from '@mowkoban/game-core/engine';
-import type { ScoreSubmitRequest, ScoreSubmitResponse } from '@mowkoban/api-contract';
+import { isBetaDate, type ScoreSubmitRequest, type ScoreSubmitResponse } from '@mowkoban/api-contract';
 import { Board } from '../board/Board';
 import { DIRECTION_WORD, REJECT_WORD } from '../board/announce';
 import {
@@ -52,7 +52,13 @@ import {
   postAttemptStart,
   submitScore,
 } from './api';
-import { dateForToday, isBetaNow } from './date';
+import { isBetaNow, isCurrentPuzzle, isRouteRevealed, releaseInstantMs } from './date';
+import {
+  ClosingSoonNotice,
+  NextPuzzleCountdown,
+  localReleaseTime,
+  useNowTick,
+} from './NextPuzzle';
 import { OptimalPath } from '../board/OptimalPath';
 import {
   clearAttempt,
@@ -87,6 +93,10 @@ type Phase =
 const MOVE_BATCH_SIZE = 5;
 const RETRY_BASE_MS = 1000;
 const RETRY_CAP_MS = 30000;
+/** A puzzle fetch failing this soon after the date's release is treated as
+ * skew/propagation rather than an outage, and retried once. */
+const NEAR_RELEASE_MS = 60_000;
+const PUZZLE_RETRY_MS = 3000;
 
 /** Fields the result screens display; streak arrives once U13 exists. */
 interface DisplayResult {
@@ -103,13 +113,32 @@ export interface AttemptFlowProps {
   /** The puzzle date (YYYY-MM-DD) this flow plays. */
   date: string;
   /** Client-local date override for the ambient Open Beta line (KTD4: this
-   * surface is CLIENT-derived); defaults to `dateForToday()`. Tests pass it
+   * surface is CLIENT-derived); defaults to `localCalendarDate()`. Tests pass it
    * explicitly so both sides of the boundary are deterministic. */
   today?: string | undefined;
+  /** Called whenever a run starts or stops being interruptible.
+   *
+   * TodayView keys the whole flow on the puzzle date, so a rollover disposes
+   * and rebuilds this component. That is fine between runs and destructive
+   * during one: a player mid-move would lose the board to the next puzzle's
+   * Ready screen. The parent uses this to hold the swap until the run ends. */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
   const [phase, setPhase] = createSignal<Phase>('loading');
+  /* One shared clock tick for every time-dependent predicate in this flow.
+   * Date.now() read inside a tracking scope is not reactive, so predicates
+   * built on it go stale the moment they matter — at a boundary. */
+  const nowTick = useNowTick();
+
+  /* A run is interruptible only while it is actually being played. Report it
+   * up so a release-instant rollover cannot pull the board out mid-move. */
+  createEffect(() => {
+    const ph = phase();
+    props.onBusyChange?.(ph === 'active' || ph === 'submitting');
+  });
+  onCleanup(() => props.onBusyChange?.(false));
   const [level, setLevel] = createSignal<Level | null>(null);
   const [board, setBoard] = createSignal<BoardState | null>(null);
   const [moveCount, setMoveCount] = createSignal(0);
@@ -121,17 +150,30 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
   const [viewingBoard, setViewingBoard] = createSignal(false);
   const [copied, setCopied] = createSignal(false);
 
-  // Archived-day optimal path (never available before the date rolls over,
-  // never shown in Replay). Fetched once when a finished archived day shows.
+  // Optimal path for a finished date whose route has been revealed (never
+  // shown in Replay). Fetched once, and only when the server can actually
+  // answer: the reveal boundary is the successor's release instant, exactly
+  // the moment this date left the current-puzzle slot. Gating on the same
+  // predicate the server uses means there is no window where a date sits in
+  // the archive with a result and a withheld route, so there is no waiting
+  // state to render — and no guaranteed-404 request to make.
   const [solution, setSolution] = createSignal<Direction[] | null>(null);
   let solutionRequested = false;
-  const archived = () => props.date < dateForToday();
+  /* Driven by a ticking signal, not a bare Date.now(): the effect's only other
+   * dependencies are phase and props.date, so without this a recap held across
+   * its own reveal instant would never fetch. */
+  const revealed = () => isRouteRevealed(props.date, nowTick());
   createEffect(() => {
     const ph = phase();
-    if ((ph === 'result' || ph === 'recap') && archived() && !solutionRequested) {
+    if ((ph === 'result' || ph === 'recap') && revealed() && !solutionRequested) {
       solutionRequested = true;
       void fetchSolution(props.date).then((dirs) => {
-        if (!disposed && dirs) setSolution(dirs);
+        if (disposed) return;
+        if (dirs) setSolution(dirs);
+        // A null means the server disagreed that this date is revealed, which
+        // a client clock running fast can produce. Un-latch so the next tick
+        // retries instead of leaving the route missing for this whole mount.
+        else solutionRequested = false;
       });
     }
   });
@@ -180,6 +222,8 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
   let clockInterval: ReturnType<typeof setInterval> | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
+  /** One quiet retry for a near-release puzzle fetch; see NEAR_RELEASE_MS. */
+  let puzzleRetried = false;
 
   onCleanup(() => {
     disposed = true;
@@ -216,6 +260,19 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
       return;
     }
     if (!lvl) {
+      /* A fetch that fails just after a release is very likely clock skew or
+       * CDN propagation rather than a real outage: the edge gate is exact, so a
+       * device a few seconds fast asks before CloudFront will serve. Retry once
+       * quietly instead of showing "check your connection" for a puzzle that is
+       * about to exist. */
+      const sinceRelease = Date.now() - releaseInstantMs(props.date);
+      if (sinceRelease >= 0 && sinceRelease < NEAR_RELEASE_MS && !puzzleRetried) {
+        puzzleRetried = true;
+        setTimeout(() => {
+          if (!disposed) void load();
+        }, PUZZLE_RETRY_MS);
+        return;
+      }
       setPhase('unavailable');
       return;
     }
@@ -248,8 +305,16 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     return value.beta === true ? { beta: true } : {};
   }
 
-  /** The ambient (non-recorded) beta line: client-local date only. */
-  const betaNow = () => isBetaNow(props.today);
+  /** The Ready-screen beta line is about THIS PUZZLE, not the reader's date.
+   *
+   * It sits above the Start button and reads as a statement about the run being
+   * started, so it keys on the played date. Keying it to the local calendar
+   * (as the topbar badge correctly does) went wrong west of Central: at 22:30
+   * Pacific on 2026-08-16 the current puzzle is already 2026-08-17, an official
+   * date, while the reader's calendar still says the 16th — so the screen
+   * promised a beta run and the recap then correctly reported an official one.
+   * `props.today` still overrides, for tests that pin both sides. */
+  const betaNow = () => (props.today !== undefined ? isBetaNow(props.today) : isBetaDate(props.date));
 
   // ---- start / resume -----------------------------------------------------
   function start() {
@@ -454,6 +519,10 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
             <li>Fences block the edge between two tiles.</li>
             <li>Walking on already-cut grass wastes a move.</li>
             <li>You get one scored try. No undo, no restart. The clock starts when you press Start.</li>
+            <li>
+              A new puzzle arrives every day at {localReleaseTime()} your time. Everyone gets the
+              same one at the same moment.
+            </li>
           </ul>
           {/* The tutorial is a separate route, so opening it leaves the Ready
               screen without ever starting the clock (R28 holds). */}
@@ -463,6 +532,12 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
             every tile named. Nothing there is timed or scored.
           </p>
         </details>
+        {/* Only on the live puzzle. The archive mounts this same flow for past
+            dates, where a ticking "next puzzle" clock belongs to nothing on
+            screen — the exact noise KTD8 kept it off the topbar to avoid. */}
+        <Show when={isCurrentPuzzle(props.date, nowTick())}>
+          <NextPuzzleCountdown />
+        </Show>
         <div class="actions">
           <button type="button" onClick={start}>
             Start
@@ -549,6 +624,11 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
         <Match when={phase() === 'active' || phase() === 'submitting'}>
           <section data-testid="attempt-active" class="attempt__active">
             <p class="attempt__date">{props.date}</p>
+            {/* Only meaningful while this date is the live puzzle; an archive
+                run is already recording late and has nothing to race. */}
+            <Show when={isCurrentPuzzle(props.date, nowTick())}>
+              <ClosingSoonNotice />
+            </Show>
             <div class="attempt__hud">
               <span data-testid="attempt-clock">{formatClock(elapsedMs())}</span>
               <span data-testid="attempt-moves">
@@ -630,6 +710,9 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
                   </div>
                   <Show when={solution()}>
                     <p class="attempt__pathnote">The gold line traces the optimal route.</p>
+                  </Show>
+                  <Show when={isCurrentPuzzle(props.date, nowTick())}>
+                    <NextPuzzleCountdown />
                   </Show>
                 </section>
               </Show>

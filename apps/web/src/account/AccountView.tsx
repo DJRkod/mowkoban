@@ -27,7 +27,7 @@ type MeState =
 
 export const AccountView: Component<{
   /** Client-local date override for the Open Beta claim note (U4); defaults
-   * to `dateForToday()`. Tests pass it so both sides are deterministic. */
+   * to `localCalendarDate()`. Tests pass it so both sides are deterministic. */
   today?: string | undefined;
 }> = (props) => {
   const [state, setState] = createSignal<MeState>({ status: 'loading' });

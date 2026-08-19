@@ -20,7 +20,7 @@
  */
 import { Component, For, Match, Show, Switch, createSignal, onMount } from 'solid-js';
 import type { FriendTodayEntry } from '@mowkoban/api-contract';
-import { dateForToday } from '../attempt/date';
+import { currentPuzzleDate } from '../attempt/date';
 import { formatTime } from '../attempt/share';
 import { useCurrentRoute } from '../router';
 import {
@@ -159,7 +159,7 @@ const FriendsHome: Component = () => {
       try {
         const [invite, today] = await Promise.all([
           fetchInviteLink(),
-          fetchFriendsToday(dateForToday()),
+          fetchFriendsToday(currentPuzzleDate()),
         ]);
         setToken(invite.token);
         setFriends(today.friends);

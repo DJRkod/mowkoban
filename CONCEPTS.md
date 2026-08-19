@@ -4,6 +4,12 @@ Shared domain vocabulary for this project — entities, named processes, and sta
 
 ## Daily Attempt
 
+### Release
+The single instant a puzzle date becomes current: midnight US Central, the same moment for every player on Earth. 05:00 UTC while Central observes daylight time and 06:00 UTC while it observes standard time, so twice a year a puzzle day is 23 or 25 hours long rather than 24. A date stays current until the next date's release; that same instant is when its Optimal route is revealed and when it enters the Archive.
+
+Deliberately *not* the player's local midnight. Outside Central the puzzle arrives at a local time the reader cannot guess, which is why the how-to-play instructions state it in the reader's own timezone and the Ready screen counts down to it. West of Central a date arrives during the previous local evening; the puzzle is still labeled by its own date everywhere.
+*Avoid:* rollover (as a user-facing term), drop
+
 ### Attempt
 The one scored run a player gets per puzzle date: timed, no undo, no restart. The clock starts when the player presses Start (board reveal), never earlier; every move persists locally so a closed browser resumes mid-run. Completing the lawn submits the run to the server referee, which replays the moves before recording a result.
 
@@ -14,7 +20,7 @@ The pre-attempt gate for an unplayed date. The board is deliberately hidden here
 The known-minimal move count for a level, guaranteed by construction at generation time — never estimated. A player's score is their move count relative to it.
 *Avoid:* par
 
-The optimal count is hidden until a recorded result exists for that identity and date: no pre-result payload or UI may reveal it. The rule is scoped to dated puzzles — an undated board such as the Tutorial's carries no result to spoil and may show its optimal freely. Once a date has rolled past the player's local midnight and they hold a result, the optimal route itself (not just the count) may be revealed on the completed board.
+The optimal count is hidden until a recorded result exists for that identity and date: no pre-result payload or UI may reveal it. The rule is scoped to dated puzzles — an undated board such as the Tutorial's carries no result to spoil and may show its optimal freely. The optimal route itself (not just the count) may be revealed on a completed board once the date's successor has been Released and the viewing identity holds a result for it. Those are the same instant the date leaves the current-puzzle slot and enters the Archive, so an archived date with a recorded result always has its route: there is no waiting state, by construction rather than by two constants agreeing.
 
 ### Replay
 Unscored practice on a date's board after the scored outcome is settled. Undo and restart are allowed, nothing persists, nothing submits, and the board carries no annotations of any kind — route hints stay out even when the archived optimal route is available elsewhere.
@@ -67,7 +73,7 @@ A board size's reservoir of banked levels not yet assigned to a date — one Poo
 The monthly difficulty arc for Sundays: the nth Sunday of a calendar month serves an (11+n)x(11+n) board — 12x12 on first Sundays up to 16x16 on fifth Sundays — while weekdays keep the fixed weekly sizes. August 2026 transitioned mid-month (the 23rd served 12x12 and the 30th 13x13, below their formal ordinals); the formal pattern applies from September 2026. Deliberately unannounced anywhere player-facing.
 
 ### Horizon
-The rolling window of upcoming dates whose puzzle files are published to the CDN ahead of time. The nightly publish job tops the Horizon up and verifies it; a gap in the Horizon is a failure, not a backlog. Publishing ahead is safe because the edge date-gate keeps a date's file unfetchable until just before the earliest timezone can need it.
+The rolling window of upcoming dates whose puzzle files are published to the CDN ahead of time. The nightly publish job tops the Horizon up and verifies it; a gap in the Horizon is a failure, not a backlog. Publishing ahead is safe because the edge date-gate keeps a date's file unfetchable until its Release instant.
 
 A date that enters the Horizon is frozen: its published file is immutable, so the puzzle it serves can never change afterward. The freeze begins when the file is uploaded, not when the date is marked published — a publish interrupted between those two steps leaves a date effectively frozen without carrying the mark. Anything that rewrites future dates therefore treats the whole window as untouchable rather than trusting the mark.
 
@@ -79,7 +85,7 @@ A Reassignment never touches a frozen date (see Horizon) and is safe to interrup
 ## Launch
 
 ### Official result
-A result that counts: recorded on time (`late: false`) for a puzzle date on or after launch (2026-08-17). Only official results anchor or extend streaks and feed stats aggregates and history. Late results and Beta results are recorded and visible but never official.
+A result that counts: recorded on time (`late: false`) for a puzzle date on or after launch (2026-08-17). On time means the submission arrived while the date was the current puzzle, or within a two-minute clock-skew grace after its Release window closed. The rule is identical for anonymous and signed-in identities. Only official results anchor or extend streaks and feed stats aggregates and history. Late results and Beta results are recorded and visible but never official.
 
 ### Open Beta
 The pre-launch public period (2026-08-15 and 16): the site is fully live at mowkoban.com with every feature on, but results on those puzzle dates are Beta results. The boundary is the puzzle date — dates before 2026-08-17 are beta — and it flips to full launch automatically; nothing is deployed or toggled on launch day.
@@ -91,3 +97,4 @@ A result recorded for a puzzle date before 2026-08-17. It submits and stores thr
 
 - "par" and "optimal" had both been used for the known-minimal move count — the settled term is **Optimal**; "par" is retired from all user-facing surfaces.
 - The player avatar is **the mower** in all product copy: unnamed and ungendered. "Mowrio" survives only as an internal identifier (sprite slot names, CSS classes, art filenames) and is not a term to use in anything a player reads.
+- "Today" is ambiguous now that puzzles Release on a fixed schedule and must not be used unqualified in code or docs. **Current puzzle** is the date everyone is playing; **local calendar date** is the viewer's own date. They differ every evening west of Central. The two client helpers are named for which question they answer, and a handful of ambient surfaces (the Open Beta badge, the account claim note) genuinely want the local date.

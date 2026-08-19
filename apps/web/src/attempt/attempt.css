@@ -94,6 +94,27 @@
   color: var(--color-text-muted, inherit);
 }
 
+/* Time to the next release (U7): quiet on the Ready screen and the recap,
+ * where it answers a question the player is already asking. */
+.attempt__next {
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--color-text-muted, inherit);
+  /* Tabular figures so a ticking countdown does not jitter its neighbours. */
+  font-variant-numeric: tabular-nums;
+  margin: 0.5rem 0 0;
+}
+
+/* The closing warning during a live attempt. Louder than the countdown on
+ * purpose: it appears only in the last few minutes and carries a consequence. */
+.attempt__closing {
+  text-align: center;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-warning, #b45309);
+  margin: 0 0 0.5rem;
+}
+
 /* Optimal-path caption (archived days only). */
 .attempt__pathnote {
   text-align: center;

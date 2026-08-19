@@ -7,8 +7,9 @@ import vectors from "../../packages/game-core/src/window-vectors.json";
 interface WindowVector {
   nowUtc: string;
   date: string;
-  withinWindow: boolean;
-  futureBlocked: boolean;
+  isCurrent: boolean;
+  edgeBlocked: boolean;
+  routeRevealed: boolean;
   note?: string;
 }
 
@@ -33,14 +34,25 @@ afterEach(() => {
 
 describe("date-gate CloudFront function", () => {
   it.each(vectors as WindowVector[])(
-    "now=$nowUtc date=$date -> futureBlocked=$futureBlocked",
+    "now=$nowUtc date=$date -> edgeBlocked=$edgeBlocked",
     (vector) => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date(vector.nowUtc));
       const { blocked } = invoke(`/puzzles/${vector.date}.json`);
-      expect(blocked).toBe(vector.futureBlocked);
+      expect(blocked, `${vector.date} at ${vector.nowUtc}: ${vector.note}`).toBe(
+        vector.edgeBlocked,
+      );
     },
   );
+
+  // The URI regex admits calendar-invalid shapes; Date.UTC would roll them into
+  // a real instant and gate on the wrong day, so they must be rejected outright.
+  it("rejects a calendar-invalid date rather than rolling it over", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-08-25T05:00:00Z"));
+    expect(invoke("/puzzles/2026-13-45.json").blocked).toBe(true);
+    expect(invoke("/puzzles/2026-02-30.json").blocked).toBe(true);
+  });
 
   it("passes non-date paths through untouched", () => {
     const request = { uri: "/puzzles/manifest.json" };

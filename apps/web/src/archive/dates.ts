@@ -1,8 +1,14 @@
 /* Date-range arithmetic for the archive list (U14).
  *
- * The list runs from a range start up to YESTERDAY, descending — the current
- * local date never appears (today lives in the Today view until its window
- * passes, R1/R17). The range start is the EARLIER of:
+ * The list runs from a range start up to the date before the current puzzle,
+ * descending — the current puzzle never appears (it lives in the Today view
+ * until its successor is released, R1/R17). Because a date's optimal route is
+ * revealed at exactly the instant its successor is released, every date this
+ * function returns has already had its route revealed. That is what makes
+ * "in the archive with a result but no route" unrepresentable rather than
+ * merely unlikely; it holds by construction, not by a matching constant.
+ *
+ * The range start is the EARLIER of:
  *   - the identity's earliest played date (so history never truncates), or
  *   - a default window of the last DEFAULT_WINDOW_DAYS days (so a returning
  *     visitor still sees a browsable month of past boards).
@@ -36,10 +42,12 @@ function toIso(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-/** All archive dates for the list, DESCENDING from yesterday to the range
- * start, floored at FIRST_ARCHIVE_DATE except for dates in `playedDates`. */
-export function archiveDates(todayIso: string, playedDates: readonly string[] = []): string[] {
-  const today = toUtcMs(todayIso);
+/** All archive dates for the list, DESCENDING from the date before the current
+ * puzzle to the range start, floored at FIRST_ARCHIVE_DATE except for dates in
+ * `playedDates`. `currentIso` is the current puzzle date, not the viewer's
+ * local date — the two differ west of Central every evening. */
+export function archiveDates(currentIso: string, playedDates: readonly string[] = []): string[] {
+  const today = toUtcMs(currentIso);
   const played = playedDates.filter((d) => ISO_DATE.test(d));
   let start = today - DEFAULT_WINDOW_DAYS * DAY_MS;
   for (const d of played) start = Math.min(start, toUtcMs(d));

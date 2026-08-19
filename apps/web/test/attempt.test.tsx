@@ -3,7 +3,7 @@
  * fetch is stubbed; localStorage is jsdom-native; the level is a tiny fixed
  * fixture whose known solution is R, R. The flow under test is AttemptFlow
  * (reusable, parameterized by date) — TodayView is just AttemptFlow wrapped
- * with dateForToday().
+ * with currentPuzzleDate().
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@solidjs/testing-library';
@@ -11,7 +11,13 @@ import type { Direction, Level } from '@mowkoban/game-core/engine';
 import type { ApiError, ResultResponse, ScoreSubmitResponse } from '@mowkoban/api-contract';
 import { AttemptFlow } from '../src/attempt/AttemptFlow';
 import { TodayView } from '../src/attempt/TodayView';
-import { dateForToday } from '../src/attempt/date';
+import {
+  currentPuzzleDate,
+  isRouteRevealed,
+  localCalendarDate,
+  releaseInstantMs,
+} from '../src/attempt/date';
+import { archiveDates } from '../src/archive/dates';
 import { ANON_KEY } from '../src/attempt/storage';
 import { preloadAllThemeArt } from '../src/styles/themes';
 
@@ -349,6 +355,51 @@ describe('already-played landing (F6)', () => {
     fireEvent.click(r.getByRole('button', { name: /replay/i }));
     await r.findByTestId('attempt-replay');
     expect(r.container.querySelector('.board__path')).toBeNull();
+  });
+
+  // Covers R6. The client's reveal predicate is the server's, so a request the
+  // server is guaranteed to 404 is never made. Asserting on the fetch mock
+  // rather than the rendered output is deliberate: a wasted request renders
+  // identically to no request, so only the call log can catch a regression.
+  //
+  // What this can and cannot catch: it fails if the gate is removed entirely,
+  // but it cannot distinguish the new predicate from the old `date < current`
+  // one. That is not a weakness in the test — under this rule a date is past
+  // exactly when its route is revealed, so no date exists that the two
+  // predicates disagree about. A future date is the only probe available.
+  it('never asks for a route before its reveal instant', async () => {
+    const future = '2099-01-01';
+    resultResponse = { date: future, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false };
+    solutionResponse = ['R', 'R'];
+    const r = render(() => <AttemptFlow date={future} today={future} />);
+    await r.findByTestId('attempt-recap');
+
+    expect(fetchCalls.some((c) => c.url.includes('/solution?date='))).toBe(false);
+    expect(r.container.querySelector('.board__path')).toBeNull();
+    // And no half-state: nothing tells the player a route is pending, because
+    // under this rule there is no such state to be in.
+    expect(r.container.textContent).not.toMatch(/unlock|later|not yet/i);
+  });
+
+  // Covers R8, AE8 at the logic level; archive.test.tsx covers it at the
+  // rendering level. Pinned to a fixed instant: reading the wall clock made
+  // this fail whenever it ran before FIRST_ARCHIVE_DATE had any predecessors,
+  // and made its coverage depend on the day it happened to run.
+  //
+  // On its own this is close to true by construction, since archiveDates cuts
+  // at the same boundary isRouteRevealed does. It earns its place by pinning
+  // that the two cuts stay the same one — the bug it replaces was precisely
+  // two boundaries drifting apart.
+  it('lists no archive date whose route is still hidden', () => {
+    const at = Date.parse('2026-09-14T12:00:00Z');
+    const current = currentPuzzleDate(new Date(at));
+    expect(current).toBe('2026-09-14');
+    const listed = archiveDates(current, []);
+    expect(listed.length).toBeGreaterThan(20);
+    expect(listed).not.toContain(current);
+    for (const date of listed) {
+      expect(isRouteRevealed(date, at), `${date} is listed but not revealed`).toBe(true);
+    }
   });
 
   it('the recap mower holds the finishing position and facing from the stored FinalPose', async () => {
@@ -736,17 +787,23 @@ describe('Open Beta surfaces (U4)', () => {
 });
 
 describe('TodayView date rollover (R1)', () => {
-  it('re-checks the date on visibilitychange and offers the new day after midnight', async () => {
+  // Every instant here is an explicit UTC offset from a real release, never a
+  // locally-constructed Date. The previous version built local times and jumped
+  // 23:30 -> 00:05, which only lands past a release instant if the runner sits
+  // in US Central; it passed on a Central machine and failed on a UTC one.
+  const RELEASE = releaseInstantMs('2026-08-15'); // 2026-08-15T05:00:00Z
+
+  it('re-checks on visibilitychange when a suspended tab wakes past the release', async () => {
     localStorage.setItem(HOWTO_KEY, '1');
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(2026, 7, 14, 23, 30));
+    vi.setSystemTime(new Date(RELEASE - 30 * 60_000));
 
     const r = render(() => <TodayView />);
     await r.findByRole('button', { name: /start/i });
     expect(r.container.textContent).toContain('2026-08-14');
 
-    // Overnight suspend: the clock crosses local midnight, then the tab wakes.
-    vi.setSystemTime(new Date(2026, 7, 15, 0, 5));
+    // Overnight suspend: the clock crosses the release, then the tab wakes.
+    vi.setSystemTime(new Date(RELEASE + 5 * 60_000));
     document.dispatchEvent(new Event('visibilitychange'));
 
     await vi.waitFor(() => expect(r.container.textContent).toContain('2026-08-15'));
@@ -754,11 +811,113 @@ describe('TodayView date rollover (R1)', () => {
     // The new day is unplayed: its Ready screen is offered.
     await r.findByRole('button', { name: /start/i });
   });
+
+  // The armed timer is the whole reason TodayView gained one: a watched tab
+  // fires no visibility or focus event, so before this it could sit on a stale
+  // puzzle indefinitely. Advancing timers WITHOUT dispatching any event is the
+  // only way to prove that path works.
+  it('rolls over on its own armed timer, with no visibility or focus event', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(RELEASE - 60_000));
+
+    const r = render(() => <TodayView />);
+    await vi.waitFor(() => expect(r.container.textContent).toContain('2026-08-14'));
+
+    await vi.advanceTimersByTimeAsync(61_000 + 1000);
+
+    await vi.waitFor(() => expect(r.container.textContent).toContain('2026-08-15'));
+    expect(r.container.textContent).not.toContain('2026-08-14');
+  });
 });
 
-describe('dateForToday', () => {
-  it('formats the local calendar date as YYYY-MM-DD', () => {
+describe('localCalendarDate', () => {
+  it('formats the viewer local calendar date as YYYY-MM-DD', () => {
     const d = new Date(2026, 0, 5, 23, 59); // Jan 5, local time
-    expect(dateForToday(d)).toBe('2026-01-05');
+    expect(localCalendarDate(d)).toBe('2026-01-05');
+  });
+});
+
+describe('currentPuzzleDate', () => {
+  // Covers R1. The boundary is an instant, not a local midnight.
+  it('rolls over at the release instant', () => {
+    expect(currentPuzzleDate(new Date('2026-08-26T04:59:59Z'))).toBe('2026-08-25');
+    expect(currentPuzzleDate(new Date('2026-08-26T05:00:00Z'))).toBe('2026-08-26');
+  });
+
+  // Covers R4. The same instant yields the same puzzle everywhere, even where
+  // the viewer's own calendar still says the day before. The suite pins TZ to
+  // America/Los_Angeles (vite.config.ts) precisely so this divergence is a
+  // fixed, assertable fact rather than a property of whoever runs the tests.
+  it('is timezone-independent, and diverges from the local date west of Central', () => {
+    const instant = new Date('2026-08-26T05:00:00Z'); // 22:00 Aug 25 in Los Angeles
+    expect(currentPuzzleDate(instant)).toBe('2026-08-26');
+    expect(localCalendarDate(instant)).toBe('2026-08-25');
+    expect(currentPuzzleDate(instant)).not.toBe(localCalendarDate(instant));
+  });
+});
+
+/* U7 wired into the flow, not just the components in isolation. The
+ * isCurrentPuzzle gates around the countdown and the closing warning are the
+ * part that decides whether an archive board shows a clock it has nothing to
+ * do with, and none of them were exercised. */
+describe('countdown and closing warning, mounted in the flow', () => {
+  const CURRENT = '2026-09-14';
+  const PAST = '2026-09-10';
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-09-14T12:00:00Z'));
+    localStorage.setItem(HOWTO_KEY, '1');
+  });
+
+  it('shows the countdown on the current puzzle Ready screen', async () => {
+    const r = render(() => <AttemptFlow date={CURRENT} />);
+    await r.findByTestId('attempt-ready');
+    expect(r.getByTestId('next-puzzle').textContent).toMatch(/Next puzzle in \d+:\d{2}:\d{2}/);
+  });
+
+  // Covers KTD8 and U7's own scenario. The archive mounts this same component.
+  it('shows no countdown on an archived board', async () => {
+    resultResponse = { date: PAST, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false };
+    const r = render(() => <AttemptFlow date={PAST} />);
+    await r.findByTestId('attempt-recap');
+    expect(r.queryByTestId('next-puzzle')).toBeNull();
+  });
+
+  it('shows no closing warning on an archived board, however near a boundary', async () => {
+    vi.setSystemTime(new Date(releaseInstantMs('2026-09-15') - 60_000));
+    resultResponse = { date: PAST, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false };
+    const r = render(() => <AttemptFlow date={PAST} />);
+    await r.findByTestId('attempt-recap');
+    expect(r.queryByTestId('closing-soon')).toBeNull();
+  });
+});
+
+/* The regression the rollover timer introduced. Before it, neither rollover
+ * seam could fire mid-run: an actively-played focused tab emits no visibility
+ * or focus event. The timer removed that accident, so a player mid-move at the
+ * release instant would have had the board replaced by the next Ready screen. */
+describe('rollover does not interrupt a run in progress', () => {
+  it('holds the date swap while an attempt is active, then applies it', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    vi.useFakeTimers();
+    const release = releaseInstantMs('2026-09-15');
+    vi.setSystemTime(new Date(release - 60_000));
+
+    const r = render(() => <TodayView />);
+    const start = await r.findByRole('button', { name: /start/i });
+    fireEvent.click(start);
+    await r.findByTestId('attempt-active');
+
+    // Cross the release with the run live: the board must survive.
+    await vi.advanceTimersByTimeAsync(61_000 + 1500);
+    expect(r.queryByTestId('attempt-active')).toBeTruthy();
+    expect(r.container.textContent).toContain('2026-09-14');
+
+    // Finishing the run releases the hold and the deferred rollover applies.
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await vi.waitFor(() => expect(r.container.textContent).toContain('2026-09-15'));
   });
 });

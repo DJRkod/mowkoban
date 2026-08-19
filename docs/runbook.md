@@ -195,7 +195,7 @@ mowkoban.com resolves with a validated certificate (phase B complete).
 | D2 | GIS sign-in works UNDER that CSP (script, frame, and credential POST all allowed; nothing else is) | manual sign-in on the deployed stage with the browser console open — zero CSP violations | PENDING-DEPLOY |
 | D3 | Direct-bucket access denied: both S3 bucket URLs (site, puzzles) return AccessDenied (Block Public Access + OAC-only reads) | `curl` the raw `s3.amazonaws.com` URLs | PENDING-DEPLOY |
 | D4 | Raw `execute-api` endpoint rejected: calling the API's default URL without the `x-origin-verify` header fails; the same call through CloudFront succeeds | `curl` both URLs | PENDING-DEPLOY |
-| D5 | Date gate (KTD6/R27): day-after-tomorrow's `/puzzles/*.json` returns 404 always; tomorrow's returns 404 exactly until the KTD7 window boundary (assert with the shared window test-vector math) | `curl` around the boundary | PENDING-DEPLOY |
+| D5 | Date gate (KTD6/R27): day-after-tomorrow's `/puzzles/*.json` returns 404 always; tomorrow's returns 404 exactly until its release instant (midnight US Central; see section 8 and `packages/api-contract/src/release.ts`) | `curl` either side of the release instant | PENDING-DEPLOY |
 | D6 | `/api/*` never cached at the edge: responses carry `Cache-Control: no-store`; two signed-in sessions never receive each other's `/api` responses (KTD15 two-session cache-isolation e2e) | run the e2e claim/two-session suite against the stage | PENDING-DEPLOY |
 | D7 | Cross-device claim walkthrough (AE1/AE2): play anonymously on device A, sign in — history and streak claimed; sign in on device B — same account state appears | manual, one phone + one desktop | PENDING-DEPLOY |
 | D8 | Friends flow e2e: sign-in claims the result and Friends shows it to a confirmed friend | e2e against the stage | PENDING-DEPLOY |
@@ -326,7 +326,60 @@ pnpm e2e   # Playwright, mobile + desktop projects (apps/web/playwright.config.t
 The e2e suite mocks all network beyond the vite-preview origin; the
 deployed-stage checklist above is what proves the real edge.
 
-## 8. Granting owner access
+## 8. The release schedule moves twice a year
+
+Puzzles release at midnight US Central, which is **05:00 UTC on daylight time
+and 06:00 UTC on standard time**. The rule is computed, not tabulated, so
+nothing needs doing at a transition — but two days a year behave differently
+and are worth knowing about before someone reports them as bugs:
+
+| Date | Release | Puzzle day length | What a player sees |
+|---|---|---|---|
+| 2026-03-08 (spring forward) | 06:00Z | **23 hours** | That day's puzzle closes an hour early, and its route unlocks an hour early with it |
+| 2026-11-01 (fall back) | 05:00Z | **25 hours** | That day's puzzle runs an hour long |
+
+Both transitions land at 02:00 local, *after* midnight, so the transition date
+itself still carries the outgoing offset. Next after 2026: 2027-03-14 and
+2027-11-07.
+
+The reveal is defined as "the successor's release instant", never as a
+duration, which is why a 23-hour day still reveals correctly. If you ever see
+a change that reintroduces `+ 24h` anywhere in this path, that is the bug.
+
+Concretely, and this is the one worth remembering because "solutions 24 hours
+later" is the natural way to describe the product: on 2026-11-01 the puzzle day
+is 25 hours, so `release + 24h` lands at **05:00Z while the date is still the
+current puzzle until 06:00Z**. For that hour the route would be public while
+official submissions were still being accepted, which is exactly the exploit the
+two-gate design exists to prevent. On the other 363 days the two rules are the
+same instant, which is why the wrong one looks harmless in testing.
+
+**Three runtimes implement this rule and only one file keeps them honest.**
+`packages/api-contract/src/release.ts` serves the web app and the API;
+`infra/lib/date-gate.js` reimplements it because CloudFront Functions cannot
+import and have no `Intl`. Both are enumerated against
+`packages/game-core/src/window-vectors.json`. Changing the rule means changing
+both implementations and adding a vector, which makes a drift bug fail in two
+suites at once.
+
+**Deploy order for any change to this path: web, then API, then edge — and do
+not leave long gaps between them.** Order alone is not sufficient, because it
+only controls what *new* page loads receive. `sw.ts` calls `skipWaiting` and
+`clients.claim`, so a reload picks up new code promptly, but a tab that never
+reloads keeps the old bundle indefinitely, and this app invites exactly that.
+
+| Pairing | Effect |
+|---|---|
+| New client, old API | Archived recaps render with no route until the API ships. Self-heals on reload. |
+| New client, old edge | Safe. The old gate opened 20 hours earlier. |
+| Old client, new API | East of Central, an unreloaded tab offers a date up to 14h before release; submitting records permanently `late`, silently. |
+| **Old client, new edge** | **The bad one.** The client offers a date the edge will 404 for up to 19 hours. This is why the edge ships last. |
+
+Prefer a window when eastern-timezone traffic is lowest, and allow soak time
+between steps for open sessions to turn over. Rollback is the reverse order
+(edge first) and involves no data migration.
+
+## 9. Granting owner access
 
 There is no email lookup — the API stores no email addresses, so the only
 identity to grant on is the opaque Google `sub` (see

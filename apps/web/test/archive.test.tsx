@@ -13,6 +13,8 @@ import { render, cleanup, fireEvent } from '@solidjs/testing-library';
 import type { Level } from '@mowkoban/game-core/engine';
 import type { ResultListEntry } from '@mowkoban/api-contract';
 import { ArchiveView } from '../src/archive/ArchiveView';
+import { currentPuzzleDate, isRouteRevealed } from '../src/attempt/date';
+import { archiveDates } from '../src/archive/dates';
 
 /* Official-era fixture dates (post-launch; the list floors at 2026-08-17). */
 const TODAY = '2026-09-14';
@@ -71,6 +73,15 @@ function stubFetch() {
               late: entry.late,
             })
           : response(404, { code: 'not-found', message: 'no result', retryable: false });
+      }
+      if (url.includes('/solution?date=')) {
+        // Mirrors the real gate: the route exists once the date's successor has
+        // been released AND this identity holds a result for it.
+        const date = url.split('date=')[1]!;
+        const held = listEntries.some((e) => e.date === date);
+        return held && isRouteRevealed(date, Date.now())
+          ? response(200, { date, directions: ['R', 'R'] })
+          : response(404, { code: 'not-found', message: 'no solution', retryable: false });
       }
       if (url.includes('/attempt/')) return response(200, { ok: true });
       throw new Error(`unexpected fetch: ${url}`);
@@ -254,5 +265,73 @@ describe('archive day selection', () => {
     const back = r.getByRole('link', { name: /back|archive/i });
     navigate(back.getAttribute('href')!);
     expect(await r.findByTestId('archive-list')).toBeTruthy();
+  });
+});
+
+/* R8 / AE8: the defect this whole change exists to remove.
+ *
+ * On 2026-08-18 the archive held a date with a recorded result and no route:
+ * the client archived at local midnight while the server would not reveal for
+ * another 61 hours. Both boundaries are now the successor's release instant,
+ * so the state should be unreachable. Asserting it at the RENDERING level
+ * matters — the pure-logic version of this check is close to true by
+ * construction, because archiveDates and isRouteRevealed cut at the same place.
+ */
+describe('archive route reveal (R8/AE8)', () => {
+  /** Every archived date in the fixture renders its optimal route, and none
+   * renders a waiting state — because no waiting state exists. */
+  async function expectEveryArchivedDateShowsItsRoute(dates: string[]) {
+    for (const date of dates) {
+      cleanup();
+      window.location.hash = `#/archive/${date}`;
+      const r = render(() => <ArchiveView />);
+      const recap = await r.findByTestId('attempt-recap');
+      expect(recap.textContent, `${date} recap`).toContain(date);
+      await vi.waitFor(() =>
+        expect(r.container.querySelector('.board__path'), `${date} route`).toBeTruthy(),
+      );
+      expect(r.container.textContent, `${date} unlock copy`).not.toMatch(/unlock|not yet|coming/i);
+    }
+  }
+
+  it('shows the route for every played archived date', async () => {
+    const dates = ['2026-09-13', '2026-09-12', '2026-09-11'];
+    listEntries = dates.map((date) => ({
+      date,
+      moves: 4,
+      optimalMoves: 2,
+      late: false,
+    })) as ResultListEntry[];
+
+    // Precondition: the list really does contain these, and none is current.
+    const listed = archiveDates(currentPuzzleDate(), dates);
+    for (const date of dates) expect(listed).toContain(date);
+    expect(listed).not.toContain(currentPuzzleDate());
+
+    await expectEveryArchivedDateShowsItsRoute(dates);
+  });
+
+  // The 25-hour day. A reveal defined as "release + 24h" rather than "the
+  // successor's release" would still be hiding 2026-11-01's route here.
+  it('shows the route across the fall-back DST transition', async () => {
+    vi.setSystemTime(new Date('2026-11-03T12:00:00Z'));
+    const dates = ['2026-11-01', '2026-11-02'];
+    listEntries = dates.map((date) => ({
+      date,
+      moves: 3,
+      optimalMoves: 2,
+      late: false,
+    })) as ResultListEntry[];
+
+    expect(currentPuzzleDate()).toBe('2026-11-03');
+    await expectEveryArchivedDateShowsItsRoute(dates);
+  });
+
+  // The complement: the current puzzle is not in the archive and its route is
+  // not fetchable, so "no route" and "in the archive" never coincide.
+  it('does not reveal the current puzzle route', async () => {
+    listEntries = [{ date: TODAY, moves: 4, optimalMoves: 2, late: false }] as ResultListEntry[];
+    expect(archiveDates(currentPuzzleDate(), [TODAY])).not.toContain(TODAY);
+    expect(isRouteRevealed(TODAY, Date.now())).toBe(false);
   });
 });

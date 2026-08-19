@@ -19,7 +19,7 @@ import type {
 // workspace package's .ts entry can't provide runtime values here — types
 // above are erased, this one is real.
 import { isBetaDate } from '../../../../packages/api-contract/src/beta';
-import { localToday, type Fixture } from './fixture';
+import { currentPuzzleDate, type Fixture } from './fixture';
 
 export interface MockOptions {
   /** Rows GET /results returns (archive list). Default: empty. */
@@ -31,7 +31,7 @@ export interface MockOptions {
   /** Wire-side "today" (ISO date) for the late computation. Specs that pin the
    * browser clock (page.clock.setFixedTime) MUST pass the matching date here,
    * otherwise the Node runner's real clock decides `late` and the spec's
-   * meaning drifts as the calendar moves. Default: the runner's localToday(). */
+   * meaning drifts as the calendar moves. Default: the current puzzle date, matching what the app requests. */
   today?: string;
 }
 
@@ -79,7 +79,7 @@ export async function installMocks(
         timeMs: body.clientElapsedMs,
         // Archive submissions record late (R17); opts.today keeps this in
         // step with a pinned browser clock.
-        late: body.date < (opts.today ?? localToday()),
+        late: body.date < (opts.today ?? currentPuzzleDate()),
         // Beta parity with the server: beta is ALWAYS an explicit boolean
         // derived from the request date (the request date is authoritative —
         // a pinned browser clock changes the date the app submits, not this
@@ -104,7 +104,7 @@ export async function installMocks(
     }
     if (endpoint === '/friends/today' && method === 'GET') {
       return route.fulfill({
-        json: { date: url.searchParams.get('date') ?? localToday(), friends: opts.friendsToday ?? [] },
+        json: { date: url.searchParams.get('date') ?? currentPuzzleDate(), friends: opts.friendsToday ?? [] },
       });
     }
     if (endpoint === '/beacon' && method === 'POST') {

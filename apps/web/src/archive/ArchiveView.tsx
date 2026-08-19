@@ -17,7 +17,7 @@ import { Component, For, Match, Show, Switch, createSignal, onMount } from 'soli
 import { isBetaDate } from '@mowkoban/api-contract';
 import type { ResultListEntry } from '@mowkoban/api-contract';
 import { AttemptFlow } from '../attempt/AttemptFlow';
-import { dateForToday } from '../attempt/date';
+import { currentPuzzleDate } from '../attempt/date';
 import { useCurrentRoute } from '../router';
 import { fetchResults } from './api';
 import { archiveDates, ISO_DATE } from './dates';
@@ -43,7 +43,7 @@ const ArchiveList: Component = () => {
 
   /** Yesterday down to the range start (floored at the first official date;
    * this identity's played Open Beta dates stay listed). */
-  const dates = () => archiveDates(dateForToday(), [...results().keys()]);
+  const dates = () => archiveDates(currentPuzzleDate(), [...results().keys()]);
 
   return (
     <Switch>
@@ -113,7 +113,7 @@ export const ArchiveView: Component = () => {
    * else (garbage, today, the future) falls back to the list. */
   const selected = () => {
     const param = route().param;
-    return param && ISO_DATE.test(param) && param < dateForToday() ? param : undefined;
+    return param && ISO_DATE.test(param) && param < currentPuzzleDate() ? param : undefined;
   };
   return (
     <section data-testid="view-archive" class="archive">
