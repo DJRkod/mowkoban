@@ -25,7 +25,7 @@ export function loadFixture(): Fixture {
 
 /** The current puzzle date — the app's own currentPuzzleDate(), reused, so
  * the mock layer serves whatever the app actually asks for. */
-export { currentPuzzleDate as localToday };
+export { currentPuzzleDate };
 
 /** The ISO date `days` before the current puzzle date (DST-safe via UTC math). */
 export function localDaysAgo(days: number): string {

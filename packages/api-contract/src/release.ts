@@ -18,22 +18,38 @@ const DAY_MS = 86_400_000;
 const CST_OFFSET_HOURS = 6;
 const CDT_OFFSET_HOURS = 5;
 
-/** Grace on a submission arriving after the boundary (KTD3).
+/* There is deliberately no submission grace.
  *
- * Two minutes is a clock-skew and slow-network allowance, not a play
- * extension: by the time it elapses the next puzzle and the previous route
- * have been public for two minutes, so a player would have to have finished
- * within seconds of the boundary to gain anything. Applied identically to
- * anonymous and signed-in identities — the server can only derive completion
- * time for the latter, and splitting the rule by identity is exactly what
- * retiring the in-window-start extension was meant to end. */
-export const SUBMISSION_GRACE_MS = 120_000;
+ * An earlier revision allowed 120ms-scale slack (SUBMISSION_GRACE_MS = 120_000)
+ * for clock skew and slow networks. Review caught that it broke the invariant
+ * the whole reveal design exists to enforce: the route became public at the
+ * successor's release while an official result was still recordable for another
+ * two minutes, so a finisher could pull the route and a fresh identity could
+ * submit it officially. The grace's own justification assumed a server-side
+ * attempt-start check that the same change had removed.
+ *
+ * The boundary is now a single instant shared by three facts: the date stops
+ * being current, its route becomes public, and official submissions stop. They
+ * cannot drift apart because they are the same comparison, not three constants
+ * that have to be kept in order. A player whose submission lands after the
+ * boundary records late; the countdown and the five-minute closing warning
+ * exist so that is never a surprise.
+ */
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** True for a well-formed, calendar-valid `YYYY-MM-DD`. */
+/** Supported puzzle-date range, inclusive of the first and exclusive of the
+ * last. The bound is not arbitrary caution: `nextPuzzleDate('9999-12-31')`
+ * crosses into a five-digit year, where `toISOString` emits the expanded
+ * `+010000-01-01` form and every downstream parse throws. Rejecting the input
+ * up front keeps that a 400 instead of a 500 escaping from inside a predicate. */
+const MIN_DATE = '2020-01-01';
+const MAX_DATE = '2100-01-01';
+
+/** True for a well-formed, calendar-valid `YYYY-MM-DD` in the supported range. */
 export function isValidReleaseDate(date: string): boolean {
   if (!ISO_DATE.test(date)) return false;
+  if (date < MIN_DATE || date >= MAX_DATE) return false;
   const parsed = Date.parse(`${date}T00:00:00Z`);
   return !Number.isNaN(parsed) && new Date(parsed).toISOString().slice(0, 10) === date;
 }

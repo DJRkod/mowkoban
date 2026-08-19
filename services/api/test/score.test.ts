@@ -175,6 +175,9 @@ describe('window.ts (shared release vectors)', () => {
       const at = `${v.date} at ${v.nowUtc}: ${v.note}`;
       expect(isCurrentPuzzle(v.date, Date.parse(v.nowUtc)), at).toBe(v.isCurrent);
       expect(isRouteRevealed(v.date, Date.parse(v.nowUtc)), at).toBe(v.routeRevealed);
+      // Lateness decides whether a result counts, so it belongs in the shared
+      // fixture rather than only in assertions derived from the code under test.
+      expect(isLateSubmission(v.date, Date.parse(v.nowUtc)), at).toBe(v.late);
     }
   });
 
@@ -188,11 +191,33 @@ describe('window.ts (shared release vectors)', () => {
     expect(isLateSubmission('2026-09-20', NOW)).toBe(true);
   });
 
-  it('allows a two-minute skew grace after the window closes, then stops', () => {
-    const closes = windowClosesAt(TODAY);
-    expect(isLateSubmission(TODAY, closes - 1)).toBe(false);
-    expect(isLateSubmission(TODAY, closes + 119_999)).toBe(false);
-    expect(isLateSubmission(TODAY, closes + 120_000)).toBe(true);
+  // The invariant the whole two-gate reveal design exists to enforce: once a
+  // date's route is public, NOBODY can still record an official result for it.
+  // Asserted directly rather than inferred from the two boundaries separately,
+  // because the failure mode is precisely that each boundary looks correct in
+  // isolation while they overlap.
+  it('never reveals a route while an official submission is still possible', () => {
+    for (const date of ['2026-09-13', '2026-03-08', '2026-11-01', '2026-08-25']) {
+      const closes = windowClosesAt(date);
+      for (const offset of [-3_600_000, -1000, -1, 0, 1, 1000, 60_000, 119_999, 120_000, 300_000]) {
+        const now = closes + offset;
+        if (isRouteRevealed(date, now)) {
+          expect(
+            isLateSubmission(date, now),
+            `${date}: route revealed at close${offset >= 0 ? '+' : ''}${offset}ms but an official submission is still accepted`,
+          ).toBe(true);
+        }
+      }
+    }
+  });
+
+  // Literal instants, not values derived from windowClosesAt: an assertion
+  // computed from the function under test drifts with it and stays green.
+  it('is official exactly while the date is current, with no grace either side', () => {
+    expect(isLateSubmission(TODAY, Date.parse('2026-09-14T04:59:59Z'))).toBe(true);
+    expect(isLateSubmission(TODAY, Date.parse('2026-09-14T05:00:00Z'))).toBe(false);
+    expect(isLateSubmission(TODAY, Date.parse('2026-09-15T04:59:59Z'))).toBe(false);
+    expect(isLateSubmission(TODAY, Date.parse('2026-09-15T05:00:00Z'))).toBe(true);
   });
 });
 
@@ -345,11 +370,11 @@ describe('POST /score/submit — date window (KTD7)', () => {
     expect(official.body.late).toBe(false);
   });
 
-  it('accepts a submission arriving inside the skew grace as official', async () => {
+  it('accepts a submission arriving one second before the boundary', async () => {
     const h = makeHarness();
     const cookie = await signIn(h);
-    // TODAY's window closes at 2026-09-15T05:00Z; arrive 90 seconds later.
-    h.clock.now = Date.parse('2026-09-15T05:01:30Z');
+    // TODAY's window closes when 2026-09-15 releases, at 05:00Z.
+    h.clock.now = Date.parse('2026-09-15T04:59:59Z');
     const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
     expect(res.status).toBe(200);
     expect(res.body.late).toBe(false);
@@ -357,42 +382,44 @@ describe('POST /score/submit — date window (KTD7)', () => {
 
   // The in-window-start exception is retired: a server-persisted start inside
   // the window no longer buys a signed-in player any time past the boundary.
-  // By then the next puzzle and this date's route are public.
-  it('records late once the grace lapses, even with a persisted in-window start', async () => {
+  // There is also no grace on the far side — at this instant the successor is
+  // released and this date's route is public, so an official path here would be
+  // an official path to a published answer.
+  it('records late one second past the boundary, even with a persisted start', async () => {
     const h = makeHarness();
     const cookie = await signIn(h);
     await call(h.app, 'POST', '/attempt/start', {
       body: { date: TODAY, attemptId: 'attempt-1' },
       cookie,
     });
-    h.clock.now = Date.parse('2026-09-15T05:02:00Z');
+    h.clock.now = Date.parse('2026-09-15T05:00:01Z');
     const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
     expect(res.status).toBe(200);
     expect(res.body.late).toBe(true);
   });
 });
 
-// Covers R10. The grace is identity-independent — the whole point of retiring
+// Covers R10. Lateness is identity-independent — the whole point of retiring
 // the in-window-start exception was that anonymous players had no persisted
 // start and so were treated strictly worse than signed-in ones.
 describe('POST /score/submit — lateness is identity-independent', () => {
-  it('gives an anonymous identity the same grace as a signed-in one', async () => {
-    const inGrace = Date.parse('2026-09-15T05:01:30Z');
-    const pastGrace = Date.parse('2026-09-15T05:02:00Z');
+  it('treats an anonymous identity exactly like a signed-in one', async () => {
+    const inWindow = Date.parse('2026-09-15T04:59:59Z');
+    const pastBoundary = Date.parse('2026-09-15T05:00:01Z');
 
     const anonEarly = makeHarness();
-    anonEarly.clock.now = inGrace;
+    anonEarly.clock.now = inWindow;
     const a = await call(anonEarly.app, 'POST', '/score/submit', { body: submitBody() });
     expect(a.body.late).toBe(false);
 
     const anonLate = makeHarness();
-    anonLate.clock.now = pastGrace;
+    anonLate.clock.now = pastBoundary;
     const b = await call(anonLate.app, 'POST', '/score/submit', { body: submitBody() });
     expect(b.body.late).toBe(true);
 
     const signed = makeHarness();
     const cookie = await signIn(signed);
-    signed.clock.now = pastGrace;
+    signed.clock.now = pastBoundary;
     const c = await call(signed.app, 'POST', '/score/submit', { body: submitBody(), cookie });
     expect(c.body.late).toBe(b.body.late);
   });

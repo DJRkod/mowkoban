@@ -35,16 +35,24 @@ describe('formatCountdown', () => {
 });
 
 describe('localReleaseTime', () => {
-  // Covers R13. Derived from the actual next instant rather than a constant:
-  // a fixed string would be wrong twice a year for every reader outside US
-  // Central, whose clocks do not move when Central's do.
-  it('formats the next release instant as a local time of day', () => {
-    const at = new Date('2026-08-26T12:00:00Z');
-    const expected = new Date(releaseInstantMs('2026-08-27')).toLocaleTimeString(undefined, {
-      hour: 'numeric',
-      minute: '2-digit',
-    });
-    expect(localReleaseTime(at)).toBe(expected);
+  // Covers R13. Asserted as a literal, not recomputed with the same
+  // toLocaleTimeString call the implementation uses — that version passed for
+  // any implementation of the function, including a wrong one.
+  //
+  // The suite pins TZ to America/Los_Angeles (vite.config.ts). Midnight Central
+  // in August is 05:00 UTC, which is 22:00 the previous evening in Los Angeles:
+  // exactly the "your puzzle does not arrive at your midnight" fact R13 exists
+  // to tell the reader.
+  it('states the release as a local time of day', () => {
+    expect(localReleaseTime(new Date('2026-08-26T12:00:00Z'))).toBe('10:00 PM');
+  });
+
+  // Central switches to standard time in November; Pacific switches with it, so
+  // a Los Angeles reader still sees 10 PM. A reader whose own zone does NOT
+  // track US DST would see this string move, which is why it is derived from
+  // the next instant rather than written as a constant in the copy.
+  it('tracks the release across the US DST transition', () => {
+    expect(localReleaseTime(new Date('2026-12-01T12:00:00Z'))).toBe('10:00 PM');
   });
 });
 

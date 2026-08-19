@@ -11,7 +11,12 @@ import type { Direction, Level } from '@mowkoban/game-core/engine';
 import type { ApiError, ResultResponse, ScoreSubmitResponse } from '@mowkoban/api-contract';
 import { AttemptFlow } from '../src/attempt/AttemptFlow';
 import { TodayView } from '../src/attempt/TodayView';
-import { currentPuzzleDate, isRouteRevealed, localCalendarDate } from '../src/attempt/date';
+import {
+  currentPuzzleDate,
+  isRouteRevealed,
+  localCalendarDate,
+  releaseInstantMs,
+} from '../src/attempt/date';
 import { archiveDates } from '../src/archive/dates';
 import { ANON_KEY } from '../src/attempt/storage';
 import { preloadAllThemeArt } from '../src/styles/themes';
@@ -376,16 +381,24 @@ describe('already-played landing (F6)', () => {
     expect(r.container.textContent).not.toMatch(/unlock|later|not yet/i);
   });
 
-  // Covers R8, AE8. The archive's newest entry is the puzzle before the
-  // current one, and that date's route was revealed at the very instant it
-  // left the current slot — so every listed date is revealed by construction.
+  // Covers R8, AE8 at the logic level; archive.test.tsx covers it at the
+  // rendering level. Pinned to a fixed instant: reading the wall clock made
+  // this fail whenever it ran before FIRST_ARCHIVE_DATE had any predecessors,
+  // and made its coverage depend on the day it happened to run.
+  //
+  // On its own this is close to true by construction, since archiveDates cuts
+  // at the same boundary isRouteRevealed does. It earns its place by pinning
+  // that the two cuts stay the same one — the bug it replaces was precisely
+  // two boundaries drifting apart.
   it('lists no archive date whose route is still hidden', () => {
-    const current = currentPuzzleDate();
+    const at = Date.parse('2026-09-14T12:00:00Z');
+    const current = currentPuzzleDate(new Date(at));
+    expect(current).toBe('2026-09-14');
     const listed = archiveDates(current, []);
-    expect(listed.length).toBeGreaterThan(0);
+    expect(listed.length).toBeGreaterThan(20);
     expect(listed).not.toContain(current);
     for (const date of listed) {
-      expect(isRouteRevealed(date, Date.now()), `${date} is listed but not revealed`).toBe(true);
+      expect(isRouteRevealed(date, at), `${date} is listed but not revealed`).toBe(true);
     }
   });
 
@@ -774,23 +787,47 @@ describe('Open Beta surfaces (U4)', () => {
 });
 
 describe('TodayView date rollover (R1)', () => {
-  it('re-checks the date on visibilitychange and offers the new day after midnight', async () => {
+  // Every instant here is an explicit UTC offset from a real release, never a
+  // locally-constructed Date. The previous version built local times and jumped
+  // 23:30 -> 00:05, which only lands past a release instant if the runner sits
+  // in US Central; it passed on a Central machine and failed on a UTC one.
+  const RELEASE = releaseInstantMs('2026-08-15'); // 2026-08-15T05:00:00Z
+
+  it('re-checks on visibilitychange when a suspended tab wakes past the release', async () => {
     localStorage.setItem(HOWTO_KEY, '1');
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(2026, 7, 14, 23, 30));
+    vi.setSystemTime(new Date(RELEASE - 30 * 60_000));
 
     const r = render(() => <TodayView />);
     await r.findByRole('button', { name: /start/i });
     expect(r.container.textContent).toContain('2026-08-14');
 
-    // Overnight suspend: the clock crosses local midnight, then the tab wakes.
-    vi.setSystemTime(new Date(2026, 7, 15, 0, 5));
+    // Overnight suspend: the clock crosses the release, then the tab wakes.
+    vi.setSystemTime(new Date(RELEASE + 5 * 60_000));
     document.dispatchEvent(new Event('visibilitychange'));
 
     await vi.waitFor(() => expect(r.container.textContent).toContain('2026-08-15'));
     expect(r.container.textContent).not.toContain('2026-08-14');
     // The new day is unplayed: its Ready screen is offered.
     await r.findByRole('button', { name: /start/i });
+  });
+
+  // The armed timer is the whole reason TodayView gained one: a watched tab
+  // fires no visibility or focus event, so before this it could sit on a stale
+  // puzzle indefinitely. Advancing timers WITHOUT dispatching any event is the
+  // only way to prove that path works.
+  it('rolls over on its own armed timer, with no visibility or focus event', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(RELEASE - 60_000));
+
+    const r = render(() => <TodayView />);
+    await vi.waitFor(() => expect(r.container.textContent).toContain('2026-08-14'));
+
+    await vi.advanceTimersByTimeAsync(61_000 + 1000);
+
+    await vi.waitFor(() => expect(r.container.textContent).toContain('2026-08-15'));
+    expect(r.container.textContent).not.toContain('2026-08-14');
   });
 });
 
@@ -809,14 +846,13 @@ describe('currentPuzzleDate', () => {
   });
 
   // Covers R4. The same instant yields the same puzzle everywhere, even where
-  // the viewer's own calendar still says the day before.
+  // the viewer's own calendar still says the day before. The suite pins TZ to
+  // America/Los_Angeles (vite.config.ts) precisely so this divergence is a
+  // fixed, assertable fact rather than a property of whoever runs the tests.
   it('is timezone-independent, and diverges from the local date west of Central', () => {
     const instant = new Date('2026-08-26T05:00:00Z'); // 22:00 Aug 25 in Los Angeles
     expect(currentPuzzleDate(instant)).toBe('2026-08-26');
-    // The runner's own zone decides localCalendarDate, so assert the property
-    // that matters rather than a fixed string: the two answer different
-    // questions and must not be assumed interchangeable.
-    const local = localCalendarDate(instant);
-    expect(local === '2026-08-25' || local === '2026-08-26').toBe(true);
+    expect(localCalendarDate(instant)).toBe('2026-08-25');
+    expect(currentPuzzleDate(instant)).not.toBe(localCalendarDate(instant));
   });
 });

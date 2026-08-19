@@ -11,11 +11,12 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  SUBMISSION_GRACE_MS,
   centralDaylightRange,
   currentPuzzleDate,
   isCurrentPuzzle,
   isRouteRevealed,
+  isValidReleaseDate,
+  nextPuzzleDate,
   nextReleaseMs,
   releaseInstantMs,
 } from '../src/release';
@@ -151,7 +152,44 @@ describe('the schedule as a whole', () => {
     expect([...seen].sort((a, b) => a - b)).toEqual([23, 24, 25]);
   });
 
-  it('exposes a grace small enough to be a skew allowance, not a play extension', () => {
-    expect(SUBMISSION_GRACE_MS).toBe(120_000);
+  // The reveal boundary and the last-official-submission boundary are the same
+  // comparison, so they cannot straddle each other. An earlier revision allowed
+  // a 120s submission grace past the reveal, which let a finisher pull the route
+  // and a fresh identity submit it officially.
+  it('reveals a route exactly when the date stops being current, never before', () => {
+    for (const date of ['2026-09-13', '2026-03-08', '2026-11-01', '2026-08-25']) {
+      const closes = releaseInstantMs(nextPuzzleDate(date));
+      for (const offset of [-3_600_000, -1, 0, 1, 120_000, 3_600_000]) {
+        const now = closes + offset;
+        expect(
+          isRouteRevealed(date, now),
+          `${date} at close${offset >= 0 ? '+' : ''}${offset}ms`,
+        ).toBe(!isCurrentPuzzle(date, now) && now >= releaseInstantMs(date));
+      }
+    }
+  });
+});
+
+describe('isValidReleaseDate', () => {
+  it('accepts real dates in the supported range', () => {
+    expect(isValidReleaseDate('2026-08-25')).toBe(true);
+    expect(isValidReleaseDate('2028-02-29')).toBe(true); // leap day
+  });
+
+  it('rejects malformed and calendar-invalid input', () => {
+    expect(isValidReleaseDate('not-a-date')).toBe(false);
+    expect(isValidReleaseDate('2026-13-45')).toBe(false);
+    expect(isValidReleaseDate('2026-02-30')).toBe(false);
+    expect(isValidReleaseDate('2027-02-29')).toBe(false); // not a leap year
+  });
+
+  // The bound is load-bearing, not caution: nextPuzzleDate('9999-12-31') crosses
+  // into a five-digit year, where toISOString emits '+010000-01-01' and every
+  // downstream parse throws. Unbounded, that escaped a route predicate as a 500.
+  it('rejects dates outside the supported range so successors never overflow', () => {
+    expect(isValidReleaseDate('9999-12-31')).toBe(false);
+    expect(isValidReleaseDate('1999-01-01')).toBe(false);
+    expect(() => releaseInstantMs('9999-12-31')).toThrow();
+    expect(() => nextPuzzleDate('2099-12-31')).not.toThrow();
   });
 });
