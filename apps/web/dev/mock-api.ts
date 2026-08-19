@@ -21,6 +21,7 @@ import fixture from './fixture.json';
  * imports resolve at plain-Node runtime, which can't load the package's .ts
  * entry (same constraint as the game-core note above). */
 import { isBetaDate } from '../../../packages/api-contract/src/beta';
+import { currentPuzzleDate, isRouteRevealed } from '../../../packages/api-contract/src/release';
 
 /* The web package deliberately has no @types/node, so the middleware req/res
  * are typed by these minimal local shapes (only what the mock touches). */
@@ -36,13 +37,15 @@ interface Res {
   end(body?: string): void;
 }
 
-/** Local (not UTC) calendar date `daysAgo` days back — matches the client's
- * midnight-local rollover since dev server and browser share a clock. */
+/** A puzzle date `daysAgo` days back from the CURRENT puzzle.
+ *
+ * Derived from the shared release schedule, not from local midnight: the mock
+ * exists to make `pnpm dev` behave like production, and the two diverge every
+ * evening west of Central. Dev-only divergence would be worst precisely for
+ * the archive and reveal behaviour this mock is used to check by hand. */
 function localDate(daysAgo: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() - daysAgo);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const current = Date.parse(`${currentPuzzleDate(Date.now())}T00:00:00Z`);
+  return new Date(current - daysAgo * 86_400_000).toISOString().slice(0, 10);
 }
 
 export function mockApi(): Plugin {
@@ -120,11 +123,11 @@ export function mockApi(): Plugin {
           return send(200, [...submitted.values()]);
         }
         if (endpoint === '/solution' && req.method === 'GET') {
-          // Optimal route, revealed ONLY for archived dates (before today's
-          // local midnight) that this identity completed — mirrors the
-          // planned production gate.
+          // Optimal route, revealed ONLY once the date's successor has been
+          // released AND this identity completed it — the same two gates the
+          // real API applies, evaluated with the same shared predicate.
           const date = url.searchParams.get('date') ?? '';
-          if (date >= localDate(0) || !submitted.has(date)) {
+          if (!isRouteRevealed(date, Date.now()) || !submitted.has(date)) {
             return send(404, { code: 'not-found', message: 'no solution', retryable: false });
           }
           return send(200, { date, directions: generated.directions });

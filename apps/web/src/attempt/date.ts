@@ -19,7 +19,14 @@ export {
   releaseInstantMs,
 } from '@mowkoban/api-contract';
 
-/** The puzzle everyone is playing right now. Identical worldwide. */
+/** The puzzle everyone is playing right now. Identical worldwide.
+ *
+ * Deliberately NOT offset to compensate for client clock skew. Trailing the
+ * release by a few seconds would stop a fast client 404ing at the edge, but it
+ * would also put this predicate a few seconds out of step with isRouteRevealed,
+ * which reintroduces the archive-with-no-route gap this whole change removed.
+ * Skew is handled where it actually bites instead: AttemptFlow retries a puzzle
+ * fetch that fails within a minute of a release instant. */
 export function currentPuzzleDate(now: Date = new Date()): string {
   return puzzleDateAt(now.getTime());
 }

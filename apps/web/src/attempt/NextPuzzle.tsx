@@ -33,17 +33,28 @@ export function localReleaseTime(now: Date = new Date()): string {
   });
 }
 
-/** Milliseconds until the next release, from a signal that ticks each second. */
-export function useTimeToNextRelease(): () => number {
-  const [remaining, setRemaining] = createSignal(nextReleaseMs(Date.now()) - Date.now());
+/** A clock that ticks once a second, for predicates that must invalidate when
+ * a boundary passes.
+ *
+ * Solid tracks signals, not wall time, so `isRouteRevealed(date, Date.now())`
+ * inside a computation never re-runs just because time moved. Reading this
+ * instead makes such a predicate reactive. */
+export function useNowTick(): () => number {
+  const [now, setNow] = createSignal(Date.now());
   let timer: ReturnType<typeof setInterval> | undefined;
   onMount(() => {
-    timer = setInterval(() => setRemaining(nextReleaseMs(Date.now()) - Date.now()), 1000);
+    timer = setInterval(() => setNow(Date.now()), 1000);
   });
   onCleanup(() => {
     if (timer !== undefined) clearInterval(timer);
   });
-  return remaining;
+  return now;
+}
+
+/** Milliseconds until the next release, from a signal that ticks each second. */
+export function useTimeToNextRelease(): () => number {
+  const now = useNowTick();
+  return () => nextReleaseMs(now()) - now();
 }
 
 /** "Next puzzle in 3:42:10." Shown where a player asks it: the Ready screen

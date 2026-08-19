@@ -856,3 +856,68 @@ describe('currentPuzzleDate', () => {
     expect(currentPuzzleDate(instant)).not.toBe(localCalendarDate(instant));
   });
 });
+
+/* U7 wired into the flow, not just the components in isolation. The
+ * isCurrentPuzzle gates around the countdown and the closing warning are the
+ * part that decides whether an archive board shows a clock it has nothing to
+ * do with, and none of them were exercised. */
+describe('countdown and closing warning, mounted in the flow', () => {
+  const CURRENT = '2026-09-14';
+  const PAST = '2026-09-10';
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-09-14T12:00:00Z'));
+    localStorage.setItem(HOWTO_KEY, '1');
+  });
+
+  it('shows the countdown on the current puzzle Ready screen', async () => {
+    const r = render(() => <AttemptFlow date={CURRENT} />);
+    await r.findByTestId('attempt-ready');
+    expect(r.getByTestId('next-puzzle').textContent).toMatch(/Next puzzle in \d+:\d{2}:\d{2}/);
+  });
+
+  // Covers KTD8 and U7's own scenario. The archive mounts this same component.
+  it('shows no countdown on an archived board', async () => {
+    resultResponse = { date: PAST, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false };
+    const r = render(() => <AttemptFlow date={PAST} />);
+    await r.findByTestId('attempt-recap');
+    expect(r.queryByTestId('next-puzzle')).toBeNull();
+  });
+
+  it('shows no closing warning on an archived board, however near a boundary', async () => {
+    vi.setSystemTime(new Date(releaseInstantMs('2026-09-15') - 60_000));
+    resultResponse = { date: PAST, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false };
+    const r = render(() => <AttemptFlow date={PAST} />);
+    await r.findByTestId('attempt-recap');
+    expect(r.queryByTestId('closing-soon')).toBeNull();
+  });
+});
+
+/* The regression the rollover timer introduced. Before it, neither rollover
+ * seam could fire mid-run: an actively-played focused tab emits no visibility
+ * or focus event. The timer removed that accident, so a player mid-move at the
+ * release instant would have had the board replaced by the next Ready screen. */
+describe('rollover does not interrupt a run in progress', () => {
+  it('holds the date swap while an attempt is active, then applies it', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    vi.useFakeTimers();
+    const release = releaseInstantMs('2026-09-15');
+    vi.setSystemTime(new Date(release - 60_000));
+
+    const r = render(() => <TodayView />);
+    const start = await r.findByRole('button', { name: /start/i });
+    fireEvent.click(start);
+    await r.findByTestId('attempt-active');
+
+    // Cross the release with the run live: the board must survive.
+    await vi.advanceTimersByTimeAsync(61_000 + 1500);
+    expect(r.queryByTestId('attempt-active')).toBeTruthy();
+    expect(r.container.textContent).toContain('2026-09-14');
+
+    // Finishing the run releases the hold and the deferred rollover applies.
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await vi.waitFor(() => expect(r.container.textContent).toContain('2026-09-15'));
+  });
+});

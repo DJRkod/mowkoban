@@ -382,6 +382,46 @@ describe('unfriend', () => {
 });
 
 describe('GET /friends/today', () => {
+  // The window this route gates on narrowed from ~26 hours to a single
+  // release-to-release span. Every existing case queries TODAY at a clock that
+  // always makes TODAY current, so none of them would notice if the predicate
+  // stopped narrowing at all. These two ask for a date that is NOT current.
+  it('shows nothing for a date that is no longer the current puzzle', async () => {
+    const h = makeHarness();
+    const { alice, bob } = await twoUsers(h);
+    await befriend(h, alice, bob);
+    seedResult(h.ddb, 'sub-b', '2026-09-13', { moves: 12, optimalMoves: 10 });
+
+    const res = await call(h.app, 'GET', '/friends/today', {
+      cookie: alice,
+      query: { date: '2026-09-13' },
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.friends[0].result).toBeNull();
+  });
+
+  it('stops showing a result the instant its date stops being current', async () => {
+    const h = makeHarness();
+    const { alice, bob } = await twoUsers(h);
+    await befriend(h, alice, bob);
+    seedResult(h.ddb, 'sub-b', TODAY, { moves: 12, optimalMoves: 10 });
+
+    // One millisecond before 2026-09-15 releases, TODAY is still current.
+    h.clock.now = Date.parse('2026-09-15T05:00:00Z') - 1;
+    const inside = await call(h.app, 'GET', '/friends/today', {
+      cookie: alice,
+      query: { date: TODAY },
+    });
+    expect(inside.body.friends[0].result).not.toBeNull();
+
+    h.clock.now = Date.parse('2026-09-15T05:00:00Z');
+    const outside = await call(h.app, 'GET', '/friends/today', {
+      cookie: alice,
+      query: { date: TODAY },
+    });
+    expect(outside.body.friends[0].result).toBeNull();
+  });
+
   it('never shows a late/archive result: the friend reads as unplayed with zero board info', async () => {
     const h = makeHarness();
     const { alice, bob } = await twoUsers(h);
