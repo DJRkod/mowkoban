@@ -1,5 +1,5 @@
 /* U9: the daily attempt flow, parameterized by date so U14's archive can
- * mount it for past days (today is just AttemptFlow with dateForToday()).
+ * mount it for past days (today is just AttemptFlow with currentPuzzleDate()).
  *
  * State machine (F1/F6):
  *
@@ -52,7 +52,7 @@ import {
   postAttemptStart,
   submitScore,
 } from './api';
-import { dateForToday, isBetaNow } from './date';
+import { currentPuzzleDate, isBetaNow } from './date';
 import { OptimalPath } from '../board/OptimalPath';
 import {
   clearAttempt,
@@ -103,7 +103,7 @@ export interface AttemptFlowProps {
   /** The puzzle date (YYYY-MM-DD) this flow plays. */
   date: string;
   /** Client-local date override for the ambient Open Beta line (KTD4: this
-   * surface is CLIENT-derived); defaults to `dateForToday()`. Tests pass it
+   * surface is CLIENT-derived); defaults to `localCalendarDate()`. Tests pass it
    * explicitly so both sides of the boundary are deterministic. */
   today?: string | undefined;
 }
@@ -125,7 +125,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
   // never shown in Replay). Fetched once when a finished archived day shows.
   const [solution, setSolution] = createSignal<Direction[] | null>(null);
   let solutionRequested = false;
-  const archived = () => props.date < dateForToday();
+  const archived = () => props.date < currentPuzzleDate();
   createEffect(() => {
     const ph = phase();
     if ((ph === 'result' || ph === 'recap') && archived() && !solutionRequested) {

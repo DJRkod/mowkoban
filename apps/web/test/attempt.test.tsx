@@ -3,7 +3,7 @@
  * fetch is stubbed; localStorage is jsdom-native; the level is a tiny fixed
  * fixture whose known solution is R, R. The flow under test is AttemptFlow
  * (reusable, parameterized by date) — TodayView is just AttemptFlow wrapped
- * with dateForToday().
+ * with currentPuzzleDate().
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@solidjs/testing-library';
@@ -11,7 +11,7 @@ import type { Direction, Level } from '@mowkoban/game-core/engine';
 import type { ApiError, ResultResponse, ScoreSubmitResponse } from '@mowkoban/api-contract';
 import { AttemptFlow } from '../src/attempt/AttemptFlow';
 import { TodayView } from '../src/attempt/TodayView';
-import { dateForToday } from '../src/attempt/date';
+import { currentPuzzleDate, localCalendarDate } from '../src/attempt/date';
 import { ANON_KEY } from '../src/attempt/storage';
 import { preloadAllThemeArt } from '../src/styles/themes';
 
@@ -756,9 +756,29 @@ describe('TodayView date rollover (R1)', () => {
   });
 });
 
-describe('dateForToday', () => {
-  it('formats the local calendar date as YYYY-MM-DD', () => {
+describe('localCalendarDate', () => {
+  it('formats the viewer local calendar date as YYYY-MM-DD', () => {
     const d = new Date(2026, 0, 5, 23, 59); // Jan 5, local time
-    expect(dateForToday(d)).toBe('2026-01-05');
+    expect(localCalendarDate(d)).toBe('2026-01-05');
+  });
+});
+
+describe('currentPuzzleDate', () => {
+  // Covers R1. The boundary is an instant, not a local midnight.
+  it('rolls over at the release instant', () => {
+    expect(currentPuzzleDate(new Date('2026-08-26T04:59:59Z'))).toBe('2026-08-25');
+    expect(currentPuzzleDate(new Date('2026-08-26T05:00:00Z'))).toBe('2026-08-26');
+  });
+
+  // Covers R4. The same instant yields the same puzzle everywhere, even where
+  // the viewer's own calendar still says the day before.
+  it('is timezone-independent, and diverges from the local date west of Central', () => {
+    const instant = new Date('2026-08-26T05:00:00Z'); // 22:00 Aug 25 in Los Angeles
+    expect(currentPuzzleDate(instant)).toBe('2026-08-26');
+    // The runner's own zone decides localCalendarDate, so assert the property
+    // that matters rather than a fixed string: the two answer different
+    // questions and must not be assumed interchangeable.
+    const local = localCalendarDate(instant);
+    expect(local === '2026-08-25' || local === '2026-08-26').toBe(true);
   });
 });

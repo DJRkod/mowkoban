@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Level } from '@mowkoban/game-core/engine';
-import { dateForToday } from '../../src/attempt/date';
+import { currentPuzzleDate } from '../../src/attempt/date';
 
 export interface Fixture {
   level: Level;
@@ -23,11 +23,12 @@ export function loadFixture(): Fixture {
   return cached;
 }
 
-/** The client-local ISO date — the app's own dateForToday(), reused. */
-export { dateForToday as localToday };
+/** The current puzzle date — the app's own currentPuzzleDate(), reused, so
+ * the mock layer serves whatever the app actually asks for. */
+export { currentPuzzleDate as localToday };
 
-/** The ISO date `days` before the client-local today (DST-safe via UTC math). */
+/** The ISO date `days` before the current puzzle date (DST-safe via UTC math). */
 export function localDaysAgo(days: number): string {
-  const [y, m, d] = dateForToday().split('-').map(Number);
+  const [y, m, d] = currentPuzzleDate().split('-').map(Number);
   return new Date(Date.UTC(y!, m! - 1, d! - days)).toISOString().slice(0, 10);
 }

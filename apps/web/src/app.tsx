@@ -12,7 +12,7 @@
 import { Component, Show, For, createSignal, onMount, onCleanup } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import { adsEnabled } from './config';
-import { dateForToday, isBetaNow } from './attempt/date';
+import { isBetaNow, localCalendarDate } from './attempt/date';
 import { useCurrentView, viewHref, ViewName } from './router';
 import { AccountView } from './account/AccountView';
 import { AboutView } from './about/AboutView';
@@ -54,14 +54,16 @@ const DEFAULT_VIEWS: Record<ViewName, Component> = {
  * never inside it, because Replay writes that slot imperatively and clears
  * it on cleanup (AE5: badge and "Replay — not scored" must coexist). */
 export const BetaBadge: Component<{
-  /** Overrides the client date; defaults to `dateForToday()`. Tests pass this
-   * explicitly so both sides of the boundary are deterministic. */
+  /** Overrides the client date; defaults to `localCalendarDate()`. Tests pass
+   * this explicitly so both sides of the boundary are deterministic. */
   today?: string | undefined;
 }> = (props) => {
   // Live client date so a tab left open across the beta's final midnight drops
-  // the badge without a reload (R9/AE4) — same recheck seam as TodayView.
-  const [date, setDate] = createSignal(dateForToday());
-  const recheck = () => setDate(dateForToday());
+  // the badge without a reload (R9/AE4). Deliberately the VIEWER's calendar
+  // date, not the current puzzle: the badge is a statement about the reader's
+  // own date, and the two diverge every evening west of Central.
+  const [date, setDate] = createSignal(localCalendarDate());
+  const recheck = () => setDate(localCalendarDate());
 
   onMount(() => {
     document.addEventListener('visibilitychange', recheck);
