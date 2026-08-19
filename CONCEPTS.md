@@ -73,7 +73,7 @@ A board size's reservoir of banked levels not yet assigned to a date — one Poo
 The monthly difficulty arc for Sundays: the nth Sunday of a calendar month serves an (11+n)x(11+n) board — 12x12 on first Sundays up to 16x16 on fifth Sundays — while weekdays keep the fixed weekly sizes. August 2026 transitioned mid-month (the 23rd served 12x12 and the 30th 13x13, below their formal ordinals); the formal pattern applies from September 2026. Deliberately unannounced anywhere player-facing.
 
 ### Horizon
-The rolling window of upcoming dates whose puzzle files are published to the CDN ahead of time. The nightly publish job tops the Horizon up and verifies it; a gap in the Horizon is a failure, not a backlog. Publishing ahead is safe because the edge date-gate keeps a date's file unfetchable until just before the earliest timezone can need it.
+The rolling window of upcoming dates whose puzzle files are published to the CDN ahead of time. The nightly publish job tops the Horizon up and verifies it; a gap in the Horizon is a failure, not a backlog. Publishing ahead is safe because the edge date-gate keeps a date's file unfetchable until its Release instant.
 
 A date that enters the Horizon is frozen: its published file is immutable, so the puzzle it serves can never change afterward. The freeze begins when the file is uploaded, not when the date is marked published — a publish interrupted between those two steps leaves a date effectively frozen without carrying the mark. Anything that rewrites future dates therefore treats the whole window as untouchable rather than trusting the mark.
 

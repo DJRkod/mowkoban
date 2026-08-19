@@ -1,10 +1,11 @@
 /* U3 GET /solution tests (red-first, per the go-live plan).
  *
  * The optimal route is revealed ONLY when BOTH gates pass:
- *   (a) GLOBAL: the date is archived — no identity anywhere can still record
- *       an official (late:false) result. Conservative predicate: now must be
- *       past the KTD7 window end PLUS the 24h in-window-start extension
- *       (score/routes.ts isLate — the last path to late:false for anyone).
+ *   (a) GLOBAL: the date's successor has been released (window.ts
+ *       isRouteRevealed), which is the same instant the date stopped being
+ *       current and the same instant official submissions for it stopped
+ *       (score/routes.ts isLate). One comparison behind all three, so no
+ *       identity anywhere can still record late:false when a route is public.
  *   (b) PER-IDENTITY: the requesting identity (session cookie wins, else
  *       x-anon-id — same resolution as GET /result) holds a recorded result
  *       for the date. Beta rows satisfy this.
@@ -29,7 +30,7 @@ const SITE_ORIGIN = 'https://mowkoban.test';
 /** Official-era "today": 12:00Z means 2026-09-14 is valid in every timezone. */
 const NOW = Date.parse('2026-09-14T12:00:00Z');
 const TODAY = '2026-09-14';
-/** Archived official date: its window + 24h extension closed before NOW. */
+/** Archived official date: its successor released well before NOW. */
 const ARCHIVED = '2026-09-10';
 /** Beta-era dates (before OPEN_BETA_END_DATE 2026-08-17). */
 const BETA_LIVE_NOW = Date.parse('2026-08-15T12:00:00Z');

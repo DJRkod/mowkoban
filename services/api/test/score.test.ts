@@ -1,7 +1,7 @@
 /* U10 scoring referee tests: written before implementation (red-first).
  *
  * The server is the referee: it replays the submitted directions against the
- * bank's day item, enforces the KTD7 date window, one official result per
+ * bank's day item, enforces the release window, one official result per
  * identity x date, idempotent resubmission, and durable aggregates.
  *
  * DynamoDB is the in-memory fake in test/fakes/ddb.ts; the fixture level is
@@ -352,7 +352,7 @@ describe('POST /score/submit — one result per identity x date', () => {
   });
 });
 
-describe('POST /score/submit — date window (KTD7)', () => {
+describe('POST /score/submit — release window', () => {
   it('records an out-of-window claimed date with late:true, never official', async () => {
     const h = makeHarness();
     const cookie = await signIn(h);

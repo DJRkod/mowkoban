@@ -1,4 +1,5 @@
-// Scoring contract (U10 / KTD7 / KTD10 / KTD16).
+// Scoring contract (U10 / KTD10 / KTD16). Lateness is the release rule: see
+// release.ts, and plan docs/plans/2026-08-18-001-feat-fixed-release-time-plan.md.
 //
 // Endpoints (all under API_PREFIX; POSTs are Origin-checked server-side):
 //   POST /attempt/start  AttemptStartRequest -> AttemptAckResponse
@@ -61,7 +62,7 @@ export interface ScoreSubmitResponse {
   /** Moves that stepped onto an already-mowed tile. */
   wasted: number;
   timeMs: number;
-  /** False only for official (in-window per KTD7) results. */
+  /** False unless the submission arrived while its date was the current puzzle. */
   late: boolean;
   /** True for Open Beta puzzle dates (before OPEN_BETA_END_DATE): recorded and
    * visible, but permanently excluded from streaks, stats, and history. */

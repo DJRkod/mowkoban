@@ -1,4 +1,4 @@
-/* Scoring routes (U10) — the server as referee (KTD7/KTD10/KTD16).
+/* Scoring routes (U10) — the server as referee (KTD10/KTD16).
  *
  *   POST /attempt/start  persist a signed-in attempt start (anonymous: no-op)
  *   POST /attempt/moves  batch-append moves to the persisted attempt
@@ -75,7 +75,7 @@ interface AttemptItem {
   identityId: string;
   date: string;
   attemptId: string;
-  startedAt: number; // epoch ms (compared against the KTD7 window)
+  startedAt: number; // epoch ms; write-only since the lateness read was retired
   moves: Direction[];
   expiresAt: number; // epoch seconds (attempt rows always expire)
 }
@@ -150,16 +150,16 @@ async function loadResult(
 }
 
 /**
- * Lateness: official (late:false) when the submission arrives while the date is
- * the current puzzle, or within the skew grace after its window closed.
+ * Lateness: official (late:false) exactly while the date is the current puzzle.
  *
- * Identity-independent by design. The previous rule kept a signed-in player
- * official for 24h past window close when a server-persisted attempt start fell
- * inside the window; that existed to protect stragglers inside the ~26-hour
- * local-date window and gave anonymous players strictly worse treatment. With
- * the window collapsed to a single release instant and the date's route public
- * the moment it closes, there is no honest way to keep an official path open
- * past the boundary, so the exception is gone and everyone gets the same rule.
+ * Identity-independent, and with no grace on either side. The previous rule kept
+ * a signed-in player official for 24h past window close when a server-persisted
+ * attempt start fell inside the window; that protected stragglers inside the
+ * ~26-hour local-date window and gave anonymous players strictly worse
+ * treatment. A later revision replaced it with a small arrival grace, which was
+ * worse: the route goes public the moment the window closes, so any slack here
+ * is an official path to a published answer. The boundary is now shared with
+ * the reveal by construction.
  */
 function isLate(date: string, nowMs: number): boolean {
   return isLateSubmission(date, nowMs);

@@ -27,7 +27,7 @@ import { CLAIM_MARKER_DATE } from '../src/claim/routes';
 
 const SITE_ORIGIN = 'https://mowkoban.test';
 
-/** 12:00Z means TODAY is in-window in every timezone (KTD7). */
+/** 12:00Z is comfortably after TODAY's release instant (05:00Z) and before its successor's. */
 const NOW = Date.parse('2026-09-14T12:00:00Z');
 const TODAY = '2026-09-14';
 const DAY_SECONDS = 24 * 60 * 60;
