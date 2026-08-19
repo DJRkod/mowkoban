@@ -326,7 +326,40 @@ pnpm e2e   # Playwright, mobile + desktop projects (apps/web/playwright.config.t
 The e2e suite mocks all network beyond the vite-preview origin; the
 deployed-stage checklist above is what proves the real edge.
 
-## 8. Granting owner access
+## 8. The release schedule moves twice a year
+
+Puzzles release at midnight US Central, which is **05:00 UTC on daylight time
+and 06:00 UTC on standard time**. The rule is computed, not tabulated, so
+nothing needs doing at a transition — but two days a year behave differently
+and are worth knowing about before someone reports them as bugs:
+
+| Date | Release | Puzzle day length | What a player sees |
+|---|---|---|---|
+| 2026-03-08 (spring forward) | 06:00Z | **23 hours** | That day's puzzle closes an hour early, and its route unlocks an hour early with it |
+| 2026-11-01 (fall back) | 05:00Z | **25 hours** | That day's puzzle runs an hour long |
+
+Both transitions land at 02:00 local, *after* midnight, so the transition date
+itself still carries the outgoing offset. Next after 2026: 2027-03-14 and
+2027-11-07.
+
+The reveal is defined as "the successor's release instant", never as a
+duration, which is why a 23-hour day still reveals correctly. If you ever see
+a change that reintroduces `+ 24h` anywhere in this path, that is the bug.
+
+**Three runtimes implement this rule and only one file keeps them honest.**
+`packages/api-contract/src/release.ts` serves the web app and the API;
+`infra/lib/date-gate.js` reimplements it because CloudFront Functions cannot
+import and have no `Intl`. Both are enumerated against
+`packages/game-core/src/window-vectors.json`. Changing the rule means changing
+both implementations and adding a vector, which makes a drift bug fail in two
+suites at once.
+
+**Deploy order for any change to this path: web, then API, then edge.** Every
+intermediate state is safe in that order. The reverse is not — a tightened edge
+against an old client 404s puzzle files for up to 19 hours. Rollback is the
+reverse again (edge first) and involves no data migration.
+
+## 9. Granting owner access
 
 There is no email lookup — the API stores no email addresses, so the only
 identity to grant on is the opaque Google `sub` (see
