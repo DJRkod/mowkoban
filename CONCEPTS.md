@@ -85,7 +85,9 @@ A Reassignment never touches a frozen date (see Horizon) and is safe to interrup
 ## Launch
 
 ### Official result
-A result that counts: recorded on time (`late: false`) for a puzzle date on or after launch (2026-08-17). On time means the submission arrived while the date was the current puzzle, or within a two-minute clock-skew grace after its Release window closed. The rule is identical for anonymous and signed-in identities. Only official results anchor or extend streaks and feed stats aggregates and history. Late results and Beta results are recorded and visible but never official.
+A result that counts: recorded on time (`late: false`) for a puzzle date on or after launch (2026-08-17). On time means the submission arrived while the date was the current puzzle, with no grace on either side. The rule is identical for anonymous and signed-in identities. Only official results anchor or extend streaks and feed stats aggregates and history. Late results and Beta results are recorded and visible but never official.
+
+The absence of a grace is deliberate rather than an omission. A date's Optimal route becomes public at the same instant it stops being current, so any slack on this side would be an official path to a published answer.
 
 ### Open Beta
 The pre-launch public period (2026-08-15 and 16): the site is fully live at mowkoban.com with every feature on, but results on those puzzle dates are Beta results. The boundary is the puzzle date — dates before 2026-08-17 are beta — and it flips to full launch automatically; nothing is deployed or toggled on launch day.
