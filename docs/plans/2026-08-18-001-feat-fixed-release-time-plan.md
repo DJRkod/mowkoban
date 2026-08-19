@@ -117,7 +117,7 @@ The price is that "your midnight" stops being the rollover. A player in Tokyo ge
 
 - **Size of the clock-skew grace in R10.** Product intent is "enough for a slow network and a wrong clock, not enough to matter." *Resolved by KTD3: 120 seconds on submission arrival, applied identically to anonymous and signed-in identities.*
 - **Where the countdown in R12 lives** — the Ready screen, the topbar, or both. *Resolved by KTD8: the Ready screen and the recap, not the topbar.*
-- **The exact cutover date for R15/R16.** It must satisfy R16 against the actual deploy time. *Resolved by KTD9: 2026-08-25, gated on shipping before 2026-08-24T09:00Z, otherwise the next date that satisfies R16.*
+- **The exact cutover date for R15/R16.** It must satisfy R16 against the actual deploy time. *Resolved by KTD9: 2026-08-21, gated on shipping the edge before 2026-08-20T09:00Z, otherwise the next date whose `D - 15h` deadline is still ahead.*
 
 ---
 
@@ -153,7 +153,11 @@ The price is that "your midnight" stops being the rollover. A player in Tokyo ge
 
 - **KTD8. The countdown lives on the Ready screen and the recap, not the topbar.** The topbar is global chrome and renders on the archive and tutorial too, where a ticking "next puzzle" clock is noise attached to a board that has no relationship to it. The Ready screen and the finished-day recap are where "when is the next one" is actually asked.
 
-- **KTD9. Cutover is 2026-08-25, gated on deploying before 2026-08-24T09:00Z.** That instant is when 2026-08-25 would first become available under the old rule (the edge gate opens at `D 00:00 UTC - 15h`, `infra/lib/date-gate.js:29`). Shipping before it means no player has seen 08-25 under the old rule when the new rule takes over, satisfying R16. If the deploy slips past it, the cutover moves to 2026-08-26 and the guard re-evaluates.
+- **KTD9. Cutover is 2026-08-21, gated on deploying the edge before 2026-08-20T09:00Z.** *(Revised 2026-08-19: the first draft said 2026-08-25, which was padding rather than a constraint.)*
+
+  The only hard requirement is R16: no player may have seen the cutover date under the old rule. The old edge gate opens at `D 00:00 UTC - 15h` (`infra/lib/date-gate.js`), so the deadline is exactly `D - 15h`. Any date whose deadline is still in the future qualifies.
+
+  2026-08-20 also qualifies but leaves about six hours, which forces web, API, edge, and verification into a single sitting. That is the wrong shape here: KTD6's old-client/new-API pairing is mitigated by *soak between the steps*, not by doing them quickly. 2026-08-21 leaves roughly thirty hours, enough to stage the three deploys with gaps and still verify. If the deploy slips past 2026-08-20T09:00Z, the cutover moves to the next date whose `D - 15h` is still ahead.
 
 ### High-Level Technical Design
 

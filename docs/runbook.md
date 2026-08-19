@@ -346,6 +346,14 @@ The reveal is defined as "the successor's release instant", never as a
 duration, which is why a 23-hour day still reveals correctly. If you ever see
 a change that reintroduces `+ 24h` anywhere in this path, that is the bug.
 
+Concretely, and this is the one worth remembering because "solutions 24 hours
+later" is the natural way to describe the product: on 2026-11-01 the puzzle day
+is 25 hours, so `release + 24h` lands at **05:00Z while the date is still the
+current puzzle until 06:00Z**. For that hour the route would be public while
+official submissions were still being accepted, which is exactly the exploit the
+two-gate design exists to prevent. On the other 363 days the two rules are the
+same instant, which is why the wrong one looks harmless in testing.
+
 **Three runtimes implement this rule and only one file keeps them honest.**
 `packages/api-contract/src/release.ts` serves the web app and the API;
 `infra/lib/date-gate.js` reimplements it because CloudFront Functions cannot
