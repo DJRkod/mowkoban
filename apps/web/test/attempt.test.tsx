@@ -11,7 +11,8 @@ import type { Direction, Level } from '@mowkoban/game-core/engine';
 import type { ApiError, ResultResponse, ScoreSubmitResponse } from '@mowkoban/api-contract';
 import { AttemptFlow } from '../src/attempt/AttemptFlow';
 import { TodayView } from '../src/attempt/TodayView';
-import { currentPuzzleDate, localCalendarDate } from '../src/attempt/date';
+import { currentPuzzleDate, isRouteRevealed, localCalendarDate } from '../src/attempt/date';
+import { archiveDates } from '../src/archive/dates';
 import { ANON_KEY } from '../src/attempt/storage';
 import { preloadAllThemeArt } from '../src/styles/themes';
 
@@ -349,6 +350,43 @@ describe('already-played landing (F6)', () => {
     fireEvent.click(r.getByRole('button', { name: /replay/i }));
     await r.findByTestId('attempt-replay');
     expect(r.container.querySelector('.board__path')).toBeNull();
+  });
+
+  // Covers R6. The client's reveal predicate is the server's, so a request the
+  // server is guaranteed to 404 is never made. Asserting on the fetch mock
+  // rather than the rendered output is deliberate: a wasted request renders
+  // identically to no request, so only the call log can catch a regression.
+  //
+  // What this can and cannot catch: it fails if the gate is removed entirely,
+  // but it cannot distinguish the new predicate from the old `date < current`
+  // one. That is not a weakness in the test — under this rule a date is past
+  // exactly when its route is revealed, so no date exists that the two
+  // predicates disagree about. A future date is the only probe available.
+  it('never asks for a route before its reveal instant', async () => {
+    const future = '2099-01-01';
+    resultResponse = { date: future, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false };
+    solutionResponse = ['R', 'R'];
+    const r = render(() => <AttemptFlow date={future} today={future} />);
+    await r.findByTestId('attempt-recap');
+
+    expect(fetchCalls.some((c) => c.url.includes('/solution?date='))).toBe(false);
+    expect(r.container.querySelector('.board__path')).toBeNull();
+    // And no half-state: nothing tells the player a route is pending, because
+    // under this rule there is no such state to be in.
+    expect(r.container.textContent).not.toMatch(/unlock|later|not yet/i);
+  });
+
+  // Covers R8, AE8. The archive's newest entry is the puzzle before the
+  // current one, and that date's route was revealed at the very instant it
+  // left the current slot — so every listed date is revealed by construction.
+  it('lists no archive date whose route is still hidden', () => {
+    const current = currentPuzzleDate();
+    const listed = archiveDates(current, []);
+    expect(listed.length).toBeGreaterThan(0);
+    expect(listed).not.toContain(current);
+    for (const date of listed) {
+      expect(isRouteRevealed(date, Date.now()), `${date} is listed but not revealed`).toBe(true);
+    }
   });
 
   it('the recap mower holds the finishing position and facing from the stored FinalPose', async () => {

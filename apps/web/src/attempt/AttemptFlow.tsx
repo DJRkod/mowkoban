@@ -52,7 +52,7 @@ import {
   postAttemptStart,
   submitScore,
 } from './api';
-import { currentPuzzleDate, isBetaNow } from './date';
+import { isBetaNow, isRouteRevealed } from './date';
 import { OptimalPath } from '../board/OptimalPath';
 import {
   clearAttempt,
@@ -121,14 +121,19 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
   const [viewingBoard, setViewingBoard] = createSignal(false);
   const [copied, setCopied] = createSignal(false);
 
-  // Archived-day optimal path (never available before the date rolls over,
-  // never shown in Replay). Fetched once when a finished archived day shows.
+  // Optimal path for a finished date whose route has been revealed (never
+  // shown in Replay). Fetched once, and only when the server can actually
+  // answer: the reveal boundary is the successor's release instant, exactly
+  // the moment this date left the current-puzzle slot. Gating on the same
+  // predicate the server uses means there is no window where a date sits in
+  // the archive with a result and a withheld route, so there is no waiting
+  // state to render — and no guaranteed-404 request to make.
   const [solution, setSolution] = createSignal<Direction[] | null>(null);
   let solutionRequested = false;
-  const archived = () => props.date < currentPuzzleDate();
+  const revealed = () => isRouteRevealed(props.date, Date.now());
   createEffect(() => {
     const ph = phase();
-    if ((ph === 'result' || ph === 'recap') && archived() && !solutionRequested) {
+    if ((ph === 'result' || ph === 'recap') && revealed() && !solutionRequested) {
       solutionRequested = true;
       void fetchSolution(props.date).then((dirs) => {
         if (!disposed && dirs) setSolution(dirs);
