@@ -14,7 +14,7 @@ The pre-attempt gate for an unplayed date. The board is deliberately hidden here
 The known-minimal move count for a level, guaranteed by construction at generation time — never estimated. A player's score is their move count relative to it.
 *Avoid:* par
 
-The optimal count is hidden until a recorded result exists for that identity and date: no pre-result payload or UI may reveal it. The rule is scoped to dated puzzles — an undated board such as the Tutorial's carries no result to spoil and may show its optimal freely. Once a date has rolled past the player's local midnight and they hold a result, the optimal route itself (not just the count) may be revealed on the completed board.
+The optimal count is hidden until a recorded result exists for that identity and date: no pre-result payload or UI may reveal it. The rule is scoped to dated puzzles — an undated board such as the Tutorial's carries no result to spoil and may show its optimal freely. The optimal route itself (not just the count) may be revealed on a completed board only once the date is archived *globally* — no identity anywhere can still record an official result for it — and the viewing identity holds a result. Archival is much later than the player's own midnight: the window must close in every timezone and the in-window-start extension must lapse, currently about 61 hours after the date's UTC midnight.
 
 ### Replay
 Unscored practice on a date's board after the scored outcome is settled. Undo and restart are allowed, nothing persists, nothing submits, and the board carries no annotations of any kind — route hints stay out even when the archived optimal route is available elsewhere.
