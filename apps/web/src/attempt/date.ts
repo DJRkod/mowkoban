@@ -12,7 +12,12 @@
  */
 import { OPEN_BETA_END_DATE, currentPuzzleDate as puzzleDateAt } from '@mowkoban/api-contract';
 
-export { nextReleaseMs, isRouteRevealed, releaseInstantMs } from '@mowkoban/api-contract';
+export {
+  isCurrentPuzzle,
+  isRouteRevealed,
+  nextReleaseMs,
+  releaseInstantMs,
+} from '@mowkoban/api-contract';
 
 /** The puzzle everyone is playing right now. Identical worldwide. */
 export function currentPuzzleDate(now: Date = new Date()): string {

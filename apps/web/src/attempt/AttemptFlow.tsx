@@ -52,7 +52,8 @@ import {
   postAttemptStart,
   submitScore,
 } from './api';
-import { isBetaNow, isRouteRevealed } from './date';
+import { isBetaNow, isCurrentPuzzle, isRouteRevealed } from './date';
+import { ClosingSoonNotice, NextPuzzleCountdown, localReleaseTime } from './NextPuzzle';
 import { OptimalPath } from '../board/OptimalPath';
 import {
   clearAttempt,
@@ -459,6 +460,10 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
             <li>Fences block the edge between two tiles.</li>
             <li>Walking on already-cut grass wastes a move.</li>
             <li>You get one scored try. No undo, no restart. The clock starts when you press Start.</li>
+            <li>
+              A new puzzle arrives every day at {localReleaseTime()} your time. Everyone gets the
+              same one at the same moment.
+            </li>
           </ul>
           {/* The tutorial is a separate route, so opening it leaves the Ready
               screen without ever starting the clock (R28 holds). */}
@@ -468,6 +473,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
             every tile named. Nothing there is timed or scored.
           </p>
         </details>
+        <NextPuzzleCountdown />
         <div class="actions">
           <button type="button" onClick={start}>
             Start
@@ -554,6 +560,11 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
         <Match when={phase() === 'active' || phase() === 'submitting'}>
           <section data-testid="attempt-active" class="attempt__active">
             <p class="attempt__date">{props.date}</p>
+            {/* Only meaningful while this date is the live puzzle; an archive
+                run is already recording late and has nothing to race. */}
+            <Show when={isCurrentPuzzle(props.date, Date.now())}>
+              <ClosingSoonNotice />
+            </Show>
             <div class="attempt__hud">
               <span data-testid="attempt-clock">{formatClock(elapsedMs())}</span>
               <span data-testid="attempt-moves">
@@ -636,6 +647,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
                   <Show when={solution()}>
                     <p class="attempt__pathnote">The gold line traces the optimal route.</p>
                   </Show>
+                  <NextPuzzleCountdown />
                 </section>
               </Show>
             }
