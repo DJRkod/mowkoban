@@ -22,7 +22,7 @@ import type { ApiEventV2 } from '../src/lib/http';
 import type { GoogleVerifier } from '../src/auth/google';
 import { InvalidCredentialError } from '../src/auth/google';
 import { createLogger } from '../src/lib/log';
-import { dateWindow, IN_WINDOW_START_EXTENSION_MS } from '../src/score/window';
+import { windowClosesAt } from '../src/score/window';
 
 const SITE_ORIGIN = 'https://mowkoban.test';
 
@@ -78,7 +78,8 @@ function makeHarness(): Harness {
   ddb.addTable('bank', { pk: 'date' });
   ddb.addTable('counters', { pk: 'counterId' });
   // Day items persist the solution (services/pipeline/src/layout.ts).
-  for (const date of [BETA_DATE, '2026-08-16', ARCHIVED, '2026-09-13', TODAY, FUTURE]) {
+  // '2026-03-08' is the spring-forward date: its puzzle day is 23 hours long.
+  for (const date of ['2026-03-08', BETA_DATE, '2026-08-16', ARCHIVED, '2026-09-13', TODAY, FUTURE]) {
     ddb.seed('bank', {
       date,
       kind: 'day',
@@ -186,19 +187,31 @@ describe('GET /solution global archival gate (scenario 1, 5)', () => {
     expectHiddenNotFound(res);
   });
 
-  it('404s while the 24h in-window-start extension can still produce late:false for someone', async () => {
+  it("reveals exactly at the successor's release instant, not a millisecond before", async () => {
     const h = makeHarness();
     seedResult(h.ddb, ANON, '2026-09-13');
-    // Window for 09-13 closes 09-14T13:00Z; a signed-in in-window starter can
-    // still record late:false until +24h. One ms before that boundary: hidden.
-    h.clock.now = dateWindow('2026-09-13').endMs + IN_WINDOW_START_EXTENSION_MS;
-    const res = await getSolution(h, '2026-09-13', { headers: { 'x-anon-id': ANON } });
-    expectHiddenNotFound(res);
-    // One ms past the boundary the date is archived: revealed.
-    h.clock.now += 1;
+    // 2026-09-13 stops being current when 2026-09-14 is released (05:00Z).
+    const revealsAt = windowClosesAt('2026-09-13');
+    expect(revealsAt).toBe(Date.parse('2026-09-14T05:00:00Z'));
+
+    h.clock.now = revealsAt - 1;
+    expectHiddenNotFound(await getSolution(h, '2026-09-13', { headers: { 'x-anon-id': ANON } }));
+
+    h.clock.now = revealsAt;
     const ok = await getSolution(h, '2026-09-13', { headers: { 'x-anon-id': ANON } });
     expect(ok.status).toBe(200);
     expect(ok.body).toEqual({ date: '2026-09-13', directions: SOLUTION });
+  });
+
+  // The reveal is defined as the successor's release, so it tracks the short
+  // day rather than a fixed 24 hours. A "+24h" rule would still be hiding this.
+  it('reveals a 23-hour day after 23 hours', async () => {
+    const h = makeHarness();
+    seedResult(h.ddb, ANON, '2026-03-08');
+    h.clock.now = Date.parse('2026-03-09T05:00:00Z');
+    const ok = await getSolution(h, '2026-03-08', { headers: { 'x-anon-id': ANON } });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toEqual({ date: '2026-03-08', directions: SOLUTION });
   });
 
   it('404s for a pre-archival future date', async () => {

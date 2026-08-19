@@ -21,7 +21,7 @@ import type { ApiEventV2 } from '../src/lib/http';
 import type { GoogleVerifier } from '../src/auth/google';
 import { InvalidCredentialError } from '../src/auth/google';
 import { createLogger } from '../src/lib/log';
-import { withinWindow, dateWindow } from '../src/score/window';
+import { isCurrentPuzzle, isLateSubmission, isRouteRevealed, windowClosesAt } from '../src/score/window';
 import { createMintLimiter } from '../src/score/rateLimit';
 
 const SITE_ORIGIN = 'https://mowkoban.test';
@@ -165,21 +165,34 @@ function submitBody(overrides: Record<string, unknown> = {}) {
   };
 }
 
-describe('window.ts (KTD7 shared vectors)', () => {
+describe('window.ts (shared release vectors)', () => {
+  // The same file is enumerated by infra/test/date-gate.test.ts against the
+  // edge function's independent reimplementation. Both sides must agree, which
+  // is the only thing preventing drift between the two runtimes.
   it('evaluates every entry in window-vectors.json correctly', () => {
     expect(windowVectors.length).toBeGreaterThan(5);
     for (const v of windowVectors) {
-      expect(
-        withinWindow(v.date, Date.parse(v.nowUtc)),
-        `${v.date} at ${v.nowUtc}: ${v.note}`,
-      ).toBe(v.withinWindow);
+      const at = `${v.date} at ${v.nowUtc}: ${v.note}`;
+      expect(isCurrentPuzzle(v.date, Date.parse(v.nowUtc)), at).toBe(v.isCurrent);
+      expect(isRouteRevealed(v.date, Date.parse(v.nowUtc)), at).toBe(v.routeRevealed);
     }
   });
 
-  it('computes the window bounds used by the in-window-start exception', () => {
-    const w = dateWindow('2026-09-14');
-    expect(w.startMs).toBe(Date.parse('2026-09-13T09:00:00Z')); // 00:00Z - 14h - 1h grace
-    expect(w.endMs).toBe(Date.parse('2026-09-15T13:00:00Z')); // 24:00Z + 12h + 1h grace
+  it("closes a date's window at its successor's release instant", () => {
+    expect(windowClosesAt('2026-09-14')).toBe(Date.parse('2026-09-15T05:00:00Z'));
+    // The 23-hour day: 2026-03-08 closes 23h after it opened, not 24.
+    expect(windowClosesAt('2026-03-08')).toBe(Date.parse('2026-03-09T05:00:00Z'));
+  });
+
+  it('treats a future-dated submission as late', () => {
+    expect(isLateSubmission('2026-09-20', NOW)).toBe(true);
+  });
+
+  it('allows a two-minute skew grace after the window closes, then stops', () => {
+    const closes = windowClosesAt(TODAY);
+    expect(isLateSubmission(TODAY, closes - 1)).toBe(false);
+    expect(isLateSubmission(TODAY, closes + 119_999)).toBe(false);
+    expect(isLateSubmission(TODAY, closes + 120_000)).toBe(true);
   });
 });
 
@@ -332,31 +345,56 @@ describe('POST /score/submit — date window (KTD7)', () => {
     expect(official.body.late).toBe(false);
   });
 
-  it('in-window-start exception: server-persisted start in-window keeps late:false up to window-end + 24h', async () => {
+  it('accepts a submission arriving inside the skew grace as official', async () => {
     const h = makeHarness();
     const cookie = await signIn(h);
-    await call(h.app, 'POST', '/attempt/start', {
-      body: { date: TODAY, attemptId: 'attempt-1' },
-      cookie,
-    });
-    // Window for TODAY ends 2026-09-15T13:00Z; submit 7h after it closed.
-    h.clock.now = Date.parse('2026-09-15T20:00:00Z');
+    // TODAY's window closes at 2026-09-15T05:00Z; arrive 90 seconds later.
+    h.clock.now = Date.parse('2026-09-15T05:01:30Z');
     const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
     expect(res.status).toBe(200);
     expect(res.body.late).toBe(false);
   });
 
-  it('in-window start no longer helps after window-end + 24h', async () => {
+  // The in-window-start exception is retired: a server-persisted start inside
+  // the window no longer buys a signed-in player any time past the boundary.
+  // By then the next puzzle and this date's route are public.
+  it('records late once the grace lapses, even with a persisted in-window start', async () => {
     const h = makeHarness();
     const cookie = await signIn(h);
     await call(h.app, 'POST', '/attempt/start', {
       body: { date: TODAY, attemptId: 'attempt-1' },
       cookie,
     });
-    h.clock.now = Date.parse('2026-09-16T13:00:01Z'); // window end +24h passed
+    h.clock.now = Date.parse('2026-09-15T05:02:00Z');
     const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
     expect(res.status).toBe(200);
     expect(res.body.late).toBe(true);
+  });
+});
+
+// Covers R10. The grace is identity-independent — the whole point of retiring
+// the in-window-start exception was that anonymous players had no persisted
+// start and so were treated strictly worse than signed-in ones.
+describe('POST /score/submit — lateness is identity-independent', () => {
+  it('gives an anonymous identity the same grace as a signed-in one', async () => {
+    const inGrace = Date.parse('2026-09-15T05:01:30Z');
+    const pastGrace = Date.parse('2026-09-15T05:02:00Z');
+
+    const anonEarly = makeHarness();
+    anonEarly.clock.now = inGrace;
+    const a = await call(anonEarly.app, 'POST', '/score/submit', { body: submitBody() });
+    expect(a.body.late).toBe(false);
+
+    const anonLate = makeHarness();
+    anonLate.clock.now = pastGrace;
+    const b = await call(anonLate.app, 'POST', '/score/submit', { body: submitBody() });
+    expect(b.body.late).toBe(true);
+
+    const signed = makeHarness();
+    const cookie = await signIn(signed);
+    signed.clock.now = pastGrace;
+    const c = await call(signed.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(c.body.late).toBe(b.body.late);
   });
 });
 

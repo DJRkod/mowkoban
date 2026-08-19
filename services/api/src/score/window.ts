@@ -1,27 +1,30 @@
-/* KTD7 date-window math: the server derives the valid window itself.
+/* Release-window predicates for the API.
  *
- * A claimed puzzle date is on-time iff that calendar date is currently valid
- * somewhere on Earth (UTC-12 .. UTC+14), padded by a 1-hour grace margin on
- * both ends:
+ * Every puzzle date becomes current at midnight US Central and stops being
+ * current when the next date is released. The arithmetic lives in
+ * @mowkoban/api-contract's release module, which the web client shares; this
+ * file is the API's thin view over it plus the date-validation helpers the
+ * routes need.
  *
- *   start = date 00:00 UTC - 14h (UTC+14 midnight) - 1h grace
- *   end   = date 24:00 UTC + 12h (UTC-12 midnight) + 1h grace
+ * The CloudFront edge date-gate (infra/lib/date-gate.js) reimplements the same
+ * release rule because CloudFront Functions cannot import; the shared vectors
+ * in packages/game-core/src/window-vectors.json pin both against each other
+ * (KTD6), and services/api/test/score.test.ts enumerates them from this side.
  *
- * The same math (and the shared vector file
- * packages/game-core/src/window-vectors.json) drives the CloudFront edge
- * date-gate so the two runtimes cannot drift (KTD6).
+ * Superseded: the old KTD7 +/-grace window (start = date - 15h, end = date +
+ * 37h) and the 24h in-window-start extension. Both existed to accommodate a
+ * puzzle date being live across a ~26-hour global window. Under a single
+ * release instant that window is zero, so lateness is a boundary test and
+ * archival is the successor's release.
  */
+import {
+  SUBMISSION_GRACE_MS,
+  isCurrentPuzzle as isCurrentPuzzleDate,
+  isRouteRevealed as isRouteRevealedAt,
+  nextPuzzleDate,
+  releaseInstantMs,
+} from '@mowkoban/api-contract';
 import { ApiFailure } from '../lib/http';
-
-const HOUR_MS = 60 * 60 * 1000;
-const GRACE_MS = 1 * HOUR_MS;
-const EARLIEST_TZ_OFFSET_MS = 14 * HOUR_MS; // UTC+14
-const LATEST_TZ_OFFSET_MS = 12 * HOUR_MS; // UTC-12
-const DAY_MS = 24 * HOUR_MS;
-
-/** After the window closes, an in-window server-persisted attempt-start keeps
- * a submission official for this long (KTD7's R26-honoring exception). */
-export const IN_WINDOW_START_EXTENSION_MS = 24 * HOUR_MS;
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -49,34 +52,40 @@ export function requireDate(raw: unknown): string {
   return raw;
 }
 
-export interface DateWindow {
-  /** Earliest instant (inclusive, epoch ms) the date is claimable. */
-  startMs: number;
-  /** Latest instant (inclusive, epoch ms) the date is claimable. */
-  endMs: number;
+/** Whether `date` is the live puzzle at `nowMs`. */
+export function isCurrentPuzzle(date: string, nowMs: number): boolean {
+  return isCurrentPuzzleDate(date, nowMs);
 }
 
-export function dateWindow(date: string): DateWindow {
-  const dayStartUtc = Date.parse(`${date}T00:00:00Z`);
-  if (Number.isNaN(dayStartUtc)) throw new Error(`Not an ISO date: ${date}`);
-  return {
-    startMs: dayStartUtc - EARLIEST_TZ_OFFSET_MS - GRACE_MS,
-    endMs: dayStartUtc + DAY_MS + LATEST_TZ_OFFSET_MS + GRACE_MS,
-  };
+/** The instant `date` stops being the current puzzle: its successor's release. */
+export function windowClosesAt(date: string): number {
+  return releaseInstantMs(nextPuzzleDate(date));
 }
 
-/** Whether `date` is valid somewhere on Earth at `nowMs` (grace included). */
-export function withinWindow(date: string, nowMs: number): boolean {
-  const w = dateWindow(date);
-  return nowMs >= w.startMs && nowMs <= w.endMs;
+/**
+ * Whether a submission arriving at `nowMs` for `date` records as late.
+ *
+ * Official means the date was live when the run finished. Two ways to fail:
+ * the date has not been released yet (a future-dated submission), or its
+ * window closed more than the skew grace ago.
+ *
+ * The grace is keyed to arrival rather than completion because the server can
+ * only derive completion time for signed-in players, and splitting the rule by
+ * identity is exactly what retiring the in-window-start extension removed. At
+ * two minutes it is a clock-skew allowance: by the time it lapses the next
+ * puzzle and this date's route have been public for two minutes.
+ */
+export function isLateSubmission(date: string, nowMs: number): boolean {
+  if (nowMs < releaseInstantMs(date)) return true;
+  return nowMs >= windowClosesAt(date) + SUBMISSION_GRACE_MS;
 }
 
-/** GLOBAL archival predicate (U3 solution reveal): true only when NO
- * submission path could still record an official (late:false) result for ANY
- * identity. The last such path is isLate's R26 exception (score/routes.ts):
- * a signed-in player whose server-persisted attempt start fell inside the
- * window stays official until `endMs + IN_WINDOW_START_EXTENSION_MS`, so the
- * date is archived only strictly after that instant. */
-export function isArchived(date: string, nowMs: number): boolean {
-  return nowMs > dateWindow(date).endMs + IN_WINDOW_START_EXTENSION_MS;
+/**
+ * GLOBAL reveal predicate (U3 solution reveal): true once no identity anywhere
+ * can still record an official result for `date`, which under a single release
+ * instant is simply the moment its successor is released. The per-identity half
+ * of the rule lives in solution/routes.ts.
+ */
+export function isRouteRevealed(date: string, nowMs: number): boolean {
+  return isRouteRevealedAt(date, nowMs);
 }

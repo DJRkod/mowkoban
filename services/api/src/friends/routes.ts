@@ -38,7 +38,7 @@ import { hashId } from '../lib/log';
 import { requireSession, type DocClientLike } from '../auth/sessions';
 import { createMintLimiter, type MintLimiter } from '../score/rateLimit';
 import { liveItem } from '../score/ttl';
-import { requireDate, withinWindow } from '../score/window';
+import { isCurrentPuzzle, requireDate } from '../score/window';
 import { deriveStreak } from '../stats/streak';
 
 export interface FriendsDeps extends BaseDeps {
@@ -232,9 +232,9 @@ export function registerFriendRoutes(router: Router<FriendsDeps>): void {
     const session = await requireSession(ctx);
     const date = requireDate(ctx.query['date']);
     const nowMs = ctx.now();
-    // Only a date currently valid somewhere on Earth can show results at all
-    // (R27 window semantics); official (late:false) rows only, never archive.
-    const dateInWindow = withinWindow(date, nowMs);
+    // Only the live puzzle can show results at all (R27 window semantics);
+    // official (late:false) rows only, never archive.
+    const dateInWindow = isCurrentPuzzle(date, nowMs);
 
     const rows = await partitionRows(ctx, session.userId);
     const friendIds = rows

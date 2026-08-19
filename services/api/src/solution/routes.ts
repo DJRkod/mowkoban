@@ -3,11 +3,11 @@
  *   GET /solution?date=YYYY-MM-DD -> { date, directions } | 404
  *
  * Two gates, global THEN per-identity (hidden-optimal rule):
- *   1. GLOBAL: the date must be archived — no identity anywhere can still
- *      record an official (late:false) result for it (window.ts isArchived:
- *      strictly past the KTD7 window end plus the 24h in-window-start
- *      extension). A per-identity-only gate is forbidden: a same-day finisher
- *      must never pull the live date's route.
+ *   1. GLOBAL: the date's route must be revealed — no identity anywhere can
+ *      still record an official (late:false) result for it (window.ts
+ *      isRouteRevealed: the successor date has been released). A
+ *      per-identity-only gate is forbidden: a same-day finisher must never
+ *      pull the live date's route and hand it to players still mid-window.
  *   2. PER-IDENTITY: the requesting identity — resolved exactly like
  *      GET /result (session cookie wins, else the x-anon-id header) — holds a
  *      recorded result for the date. Beta rows satisfy this.
@@ -23,7 +23,7 @@ import type { Direction } from '@mowkoban/game-core';
 import { ApiFailure, type BaseDeps, type RequestContext, type Router } from '../lib/http';
 import { resolveIdentity, type DocClientLike } from '../auth/sessions';
 import { liveItem } from '../score/ttl';
-import { isArchived, requireDate } from '../score/window';
+import { isRouteRevealed, requireDate } from '../score/window';
 
 export interface SolutionDeps extends BaseDeps {
   ddb: DocClientLike;
@@ -49,9 +49,9 @@ export function registerSolutionRoutes(router: Router<SolutionDeps>): void {
   router.register('GET', '/solution', async (ctx: Ctx) => {
     const date = requireDate(ctx.query['date']);
 
-    // Gate 1 (GLOBAL) before any read: pre-archival dates are hidden from
-    // everyone, including identities that already finished them.
-    if (!isArchived(date, ctx.now())) throw notFound();
+    // Gate 1 (GLOBAL) before any read: an unrevealed date is hidden from
+    // everyone, including identities that already finished it.
+    if (!isRouteRevealed(date, ctx.now())) throw notFound();
 
     // Gate 2 (PER-IDENTITY): the identity must hold a recorded result.
     const identityId = await resolveIdentity(ctx);

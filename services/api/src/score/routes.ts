@@ -33,7 +33,7 @@ import { CLAIM_MARKER_DATE } from '../claim/routes';
 import { deriveStreak } from '../stats/streak';
 import { createMintLimiter, type MintLimiter } from './rateLimit';
 import { ANON_TTL_SECONDS, liveItem } from './ttl';
-import { dateWindow, isPuzzleDate, requireDate, withinWindow, IN_WINDOW_START_EXTENSION_MS } from './window';
+import { isLateSubmission, isPuzzleDate, requireDate } from './window';
 
 export interface ScoreDeps extends BaseDeps {
   ddb: DocClientLike;
@@ -126,16 +126,17 @@ async function loadDay(ctx: Ctx, date: string): Promise<DayItem> {
   return item;
 }
 
-async function loadAttempt(
-  ctx: Ctx,
-  identityId: string,
-  date: string,
-): Promise<AttemptItem | undefined> {
-  const res = await ctx.ddb.send(
-    new GetCommand({ TableName: ctx.config.tables.attempts, Key: { identityId, date } }),
-  );
-  return liveItem(res.Item as AttemptItem | undefined, ctx.now());
-}
+/* `loadAttempt` lived here and was read by exactly one caller: the retired
+ * in-window-start lateness exception. With that gone, nothing reads a persisted
+ * attempt back, so the attempts table is now WRITE-ONLY — /attempt/start and
+ * /attempt/moves still write, claim/routes.ts re-keys the rows on sign-in, and
+ * auth/deleteAccount.ts purges them.
+ *
+ * The write path is deliberately left in place. Whether those rows still earn
+ * their keep (referee evidence, anti-cheat, cross-device resume) is a separate
+ * question with its own migration and privacy review; retiring them as a
+ * drive-by in a scheduling change would be the wrong way to answer it.
+ */
 
 async function loadResult(
   ctx: Ctx,
@@ -149,19 +150,19 @@ async function loadResult(
 }
 
 /**
- * KTD7 lateness: official (late:false) when the claimed date is in-window now,
- * or when a server-persisted attempt start fell inside the window and we are
- * within 24h of the window's end (the R26-honoring exception). Anonymous
- * players have no persisted starts, so out-of-window always records late.
+ * Lateness: official (late:false) when the submission arrives while the date is
+ * the current puzzle, or within the skew grace after its window closed.
+ *
+ * Identity-independent by design. The previous rule kept a signed-in player
+ * official for 24h past window close when a server-persisted attempt start fell
+ * inside the window; that existed to protect stragglers inside the ~26-hour
+ * local-date window and gave anonymous players strictly worse treatment. With
+ * the window collapsed to a single release instant and the date's route public
+ * the moment it closes, there is no honest way to keep an official path open
+ * past the boundary, so the exception is gone and everyone gets the same rule.
  */
-async function isLate(ctx: Ctx, identityId: string, date: string, signedIn: boolean): Promise<boolean> {
-  const nowMs = ctx.now();
-  if (withinWindow(date, nowMs)) return false;
-  if (!signedIn) return true;
-  const w = dateWindow(date);
-  if (nowMs > w.endMs + IN_WINDOW_START_EXTENSION_MS) return true;
-  const attempt = await loadAttempt(ctx, identityId, date);
-  return !(attempt && attempt.startedAt >= w.startMs && attempt.startedAt <= w.endMs);
+function isLate(date: string, nowMs: number): boolean {
+  return isLateSubmission(date, nowMs);
 }
 
 function toSubmitResponse(row: ResultItem, streak: number | undefined, mintedAnonId?: string): ScoreSubmitResponse {
@@ -348,8 +349,8 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
       throw new ApiFailure(422, 'incomplete-route', 'board is not fully mowed', false);
     }
 
-    // 4. Date window (KTD7).
-    const late = await isLate(ctx, identityId, date, !anonymous);
+    // 4. Release window.
+    const late = isLate(date, ctx.now());
 
     // 6. Plausibility flag: implausibly fast play is marked, never rejected.
     const flagThreshold = ctx.config.flagMsPerMove ?? DEFAULT_FLAG_MS_PER_MOVE;
