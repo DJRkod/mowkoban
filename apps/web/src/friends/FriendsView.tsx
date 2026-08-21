@@ -22,7 +22,7 @@ import { Component, For, Match, Show, Switch, createSignal, onMount } from 'soli
 import type { FriendTodayEntry } from '@mowkoban/api-contract';
 import { currentPuzzleDate } from '../attempt/date';
 import { formatTime } from '../attempt/share';
-import { useCurrentRoute } from '../router';
+import { useCurrentRoute, viewHref } from '../router';
 import {
   FriendsApiError,
   confirmFriend,
@@ -91,10 +91,17 @@ const InviteBlock: Component<{ token: string; onToken: (token: string) => void }
   );
 };
 
-/** One friend row: name, today's result or unplayed marker, streak, remove. */
-const FriendRow: Component<{ entry: FriendTodayEntry; onRemoved: (friendId: string) => void }> = (
-  props,
-) => {
+/** One friend row: name, today's result or unplayed marker, streak, remove.
+ *
+ * `gated` means the viewer has not played this date, so the server withheld
+ * every board field. The row then shows name, streak, and remove — and NOT the
+ * unplayed marker, which asserts "this friend hasn't played" and would be a
+ * false claim about a friend who has. */
+const FriendRow: Component<{
+  entry: FriendTodayEntry;
+  gated: boolean;
+  onRemoved: (friendId: string) => void;
+}> = (props) => {
   const [confirming, setConfirming] = createSignal(false);
 
   async function remove() {
@@ -111,15 +118,17 @@ const FriendRow: Component<{ entry: FriendTodayEntry; onRemoved: (friendId: stri
       <span data-testid="friend-name" class="friends__name">
         {props.entry.displayName}
       </span>
-      <Show
-        when={props.entry.result}
-        fallback={<span class="friends__unplayed">Not played yet</span>}
-      >
-        {(result) => (
-          <span class="friends__result">
-            {result().moves} moves (best {result().optimalMoves}) · {formatTime(result().timeMs)}
-          </span>
-        )}
+      <Show when={!props.gated}>
+        <Show
+          when={props.entry.result}
+          fallback={<span class="friends__unplayed">Not played yet</span>}
+        >
+          {(result) => (
+            <span class="friends__result">
+              {result().moves} moves (best {result().optimalMoves}) · {formatTime(result().timeMs)}
+            </span>
+          )}
+        </Show>
       </Show>
       <span class="friends__streak">🔥 {props.entry.streak}</span>
       <Show
@@ -148,6 +157,15 @@ const FriendsHome: Component = () => {
   const [state, setState] = createSignal<'loading' | 'signed-out' | 'signed-in'>('loading');
   const [token, setToken] = createSignal<string | undefined>();
   const [friends, setFriends] = createSignal<FriendTodayEntry[] | undefined>();
+  /**
+   * Tri-state on purpose. `undefined` means the server never told us — the
+   * request failed or has not landed — and the gated notice renders ONLY on an
+   * explicit `false`. Defaulting to `false` would tell a player who just
+   * finished that they have not played; defaulting to `true` would risk
+   * rendering board fields the server never actually gated.
+   */
+  const [viewerPlayed, setViewerPlayed] = createSignal<boolean | undefined>();
+  const [failed, setFailed] = createSignal(false);
 
   onMount(() => {
     void (async () => {
@@ -163,11 +181,16 @@ const FriendsHome: Component = () => {
         ]);
         setToken(invite.token);
         setFriends(today.friends);
+        setViewerPlayed(today.viewerPlayed);
       } catch {
+        setFailed(true);
         setFriends((prev) => prev ?? []);
       }
     })();
   });
+
+  /** The gate is closed and we know it — not merely absent (see viewerPlayed). */
+  const gated = () => viewerPlayed() === false;
 
   return (
     <Switch>
@@ -178,7 +201,15 @@ const FriendsHome: Component = () => {
           <SignInPrompt />
         </Match>
         <Match when={state() === 'signed-in'}>
-          <Show when={friends()}>
+          {/* A failed load renders its own line and nothing else: the empty
+              list it leaves behind would otherwise read as "No friends yet"
+              to someone who has friends. */}
+          <Show when={failed()}>
+            <p class="friends__error" role="alert">
+              Could not load your friends just now. Try again in a moment.
+            </p>
+          </Show>
+          <Show when={!failed() && friends()}>
             {(list) => (
               <Show
                 when={list().length > 0}
@@ -188,11 +219,21 @@ const FriendsHome: Component = () => {
                   </p>
                 }
               >
+                {/* Suppressed when there is nobody whose results could unlock
+                    — the notice would be false copy competing with onboarding
+                    for the primary slot (AE4). */}
+                <Show when={gated()}>
+                  <p data-testid="gated-notice" class="friends__gated" role="status">
+                    Today's results unlock once you've played.{' '}
+                    <a href={viewHref('today')}>Play the current puzzle</a>
+                  </p>
+                </Show>
                 <ul class="friends__list">
                   <For each={list()}>
                     {(entry) => (
                       <FriendRow
                         entry={entry}
+                        gated={gated()}
                         onRemoved={(friendId) =>
                           setFriends((prev) => prev?.filter((f) => f.friendId !== friendId))
                         }
