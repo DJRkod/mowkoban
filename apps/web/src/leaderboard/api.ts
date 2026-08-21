@@ -5,7 +5,7 @@
 import type {
   ApiError,
   ConfirmFriendResponse,
-  FriendsTodayResponse,
+  LeaderboardResponse,
   InviteInfoResponse,
   InviteLinkResponse,
   MeResponse,
@@ -83,7 +83,7 @@ export function removeFriend(friendId: string): Promise<RemoveFriendResponse> {
   return postJson<RemoveFriendResponse>('/friends/remove', { friendId });
 }
 
-/** Each friend's official result + streak for a date. */
-export function fetchFriendsToday(date: string): Promise<FriendsTodayResponse> {
-  return getJson<FriendsTodayResponse>(`/friends/today?date=${date}`);
+/** The ranked leaderboard for a date: friends plus the viewer. */
+export function fetchLeaderboard(date: string): Promise<LeaderboardResponse> {
+  return getJson<LeaderboardResponse>(`/leaderboard?date=${date}`);
 }

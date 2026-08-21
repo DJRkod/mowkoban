@@ -160,9 +160,13 @@ export const AccountView: Component<{
                 <button type="button" onClick={() => void saveName()}>
                   Save
                 </button>
+                {/* The one place the app states what is shared, so it has to
+                    track what the leaderboard actually sends. Friends' streaks
+                    left the payload with R8; leaving this line stale would
+                    ship a false privacy claim. */}
                 <p class="account__note">
-                  What friends see: only your display name, your daily results (moves and time),
-                  and your streak. Nothing else. No email is ever stored.
+                  What friends see: only your display name and your daily results (moves and time).
+                  Nothing else. No email is ever stored.
                 </p>
                 <button type="button" onClick={() => void signOut()}>
                   Sign out

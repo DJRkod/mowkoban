@@ -381,3 +381,26 @@ describe('AccountView signed in', () => {
     expect(deleteCalls()).toHaveLength(0);
   });
 });
+
+describe('AccountView privacy note (R8)', () => {
+  beforeEach(() => {
+    meResponse = { signedIn: true, user: { displayName: 'Mo Ward' } };
+  });
+
+  it('no longer claims friends see your streak', async () => {
+    // The one screen where the app states what is shared. Friends' streaks
+    // left the leaderboard payload with R8, so leaving this line stale would
+    // ship a false privacy claim — and a leaderboard-container /streak/i check
+    // cannot see this surface, which is why the assertion lives here.
+    const { container, findByText } = render(() => <AccountView />);
+    await findByText(/what friends see/i);
+    const note = [...container.querySelectorAll('.account__note')].find((p) =>
+      /what friends see/i.test(p.textContent ?? ''),
+    )!;
+    expect(note.textContent).toContain('your display name');
+    expect(note.textContent).toContain('moves and time');
+    expect(note.textContent).not.toMatch(/streak/i);
+    // The adjacent standing promise must survive the edit.
+    expect(note.textContent).toContain('No email is ever stored');
+  });
+});

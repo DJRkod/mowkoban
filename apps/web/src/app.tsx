@@ -18,7 +18,7 @@ import { AccountView } from './account/AccountView';
 import { AboutView } from './about/AboutView';
 import { PrivacyView } from './legal/PrivacyView';
 import { ArchiveView } from './archive/ArchiveView';
-import { FriendsView } from './friends/FriendsView';
+import { LeaderboardView } from './leaderboard/LeaderboardView';
 import { TodayView } from './attempt/TodayView';
 import { StatsView } from './stats/StatsView';
 import { ThemeSwitcher } from './layout/ThemeSwitcher';
@@ -45,10 +45,10 @@ export const DEFAULT_VIEWS: Record<ViewName, Component> = {
   today: TodayView,
   stats: StatsView,
   archive: ArchiveView,
-  leaderboard: FriendsView,
+  leaderboard: LeaderboardView,
   // Same component behind the alias, so `#/friends` and
   // `#/friends/invite/<token>` keep resolving forever (router.ts KTD1).
-  friends: FriendsView,
+  friends: LeaderboardView,
   account: AccountView,
   about: AboutView,
   privacy: PrivacyView,

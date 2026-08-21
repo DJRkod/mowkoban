@@ -7,7 +7,7 @@
  * WHY NOT A CONTAINER ASSERTION INSIDE EACH VIEW'S OWN SUITE. That is exactly
  * the shape of apps/web/test/attempt.test.tsx's hidden-par test: correct,
  * scoped to the attempt flow's own container, and structurally unable to see
- * FriendsView — which is where the optimal was being published. A per-view
+ * LeaderboardView — which is where the optimal was being published. A per-view
  * assertion cannot catch the view nobody thought to write one for.
  *
  * WHY THE CORPUS COMES FROM THE SHELL'S OWN REGISTRY. A hand-written list only
@@ -100,15 +100,15 @@ function stubFriends(viewerPlayed: boolean) {
 
       if (url.endsWith('/me')) return json({ signedIn: true, user: { displayName: 'Mo' } });
       if (url.endsWith('/friends/invite')) return json({ token: 'ab'.repeat(16) });
-      if (url.includes('/friends/today')) {
+      if (url.includes('/leaderboard')) {
         return json({
           date: D,
           viewerPlayed,
-          friends: [
+          entries: [
             {
               friendId: 'sub-a',
               displayName: 'Alice',
-              streak: 3,
+              you: false,
               result: { moves: MOVES, optimalMoves: OPTIMAL, timeMs: TIME_MS },
             },
           ],
