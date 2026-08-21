@@ -77,7 +77,10 @@ describe('LeaderboardView signed out', () => {
     await findByText(/sign in/i);
     const link = container.querySelector('a[href="#/account"]');
     expect(link).toBeTruthy();
-    expect(calls('/friends/today')).toHaveLength(0);
+    // The URL the view ACTUALLY calls. This asserted '/friends/today' after
+    // the rename, so it was permanently empty and passed regardless of what
+    // the component did.
+    expect(calls('/leaderboard')).toHaveLength(0);
   });
 });
 
@@ -86,7 +89,11 @@ describe('LeaderboardView zero-friends state', () => {
     const { findByTestId, queryAllByTestId, getByRole } = render(() => <LeaderboardView />);
     const link = await findByTestId('invite-link');
     expect(link.textContent).toContain(TOKEN);
-    expect(link.textContent).toContain('#/friends/invite/');
+    // The CANONICAL path. Old `#/friends/invite/` links still resolve — that is
+    // the alias's job — but minting new ones there kept refilling the
+    // population the alias exists to serve, so it could never be retired.
+    expect(link.textContent).toContain('#/leaderboard/invite/');
+    expect(link.textContent).not.toContain('#/friends/');
     expect(getByRole('button', { name: /copy/i })).toBeTruthy();
     const explainer = await findByTestId('invite-explainer');
     expect(explainer.textContent).toMatch(/friend/i); // short explainer present
@@ -394,6 +401,14 @@ describe('LeaderboardView ranking', () => {
     const marked = items.filter((i) => i.className.includes('friends__row--you'));
     expect(marked).toHaveLength(1);
     expect(marked[0]!.textContent).toContain('You');
+    // The class alone proved nothing: leaderboard.css had no `--you` rule at
+    // all, so R7 rendered identically to every other row while this test was
+    // green. Assert a marker that exists in the DOM regardless of styling.
+    expect(marked[0]!.querySelector('[data-testid="you-marker"]')).toBeTruthy();
+    expect(marked[0]!.textContent).toContain('(you)');
+    for (const other of items.filter((i) => i !== marked[0])) {
+      expect(other.querySelector('[data-testid="you-marker"]')).toBeNull();
+    }
   });
 
   it('does not re-sort: a deliberately out-of-rank payload renders as sent (KTD2)', async () => {

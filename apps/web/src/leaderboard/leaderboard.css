@@ -27,9 +27,19 @@
   overflow-wrap: anywhere;
 }
 
-.friends__result,
-.friends__streak {
+.friends__result {
   font-variant-numeric: tabular-nums;
+}
+
+/* The viewer's own row (R7). Putting the player in the list is the point of
+   the leaderboard, so the row has to be findable at a glance — an accent rule
+   plus weight, not colour alone, so it survives a monochrome or high-contrast
+   rendering. The `(you)` suffix in the markup carries the same information for
+   screen readers, which a CSS-only marker would leave out. */
+.friends__row--you {
+  background: var(--color-surface);
+  box-shadow: inset 3px 0 0 var(--color-accent);
+  font-weight: 600;
 }
 
 .friends__unplayed {

@@ -387,11 +387,17 @@ describe('AccountView privacy note (R8)', () => {
     meResponse = { signedIn: true, user: { displayName: 'Mo Ward' } };
   });
 
-  it('no longer claims friends see your streak', async () => {
-    // The one screen where the app states what is shared. Friends' streaks
-    // left the leaderboard payload with R8, so leaving this line stale would
-    // ship a false privacy claim — and a leaderboard-container /streak/i check
-    // cannot see this surface, which is why the assertion lives here.
+  it('states what friends can actually see right now, streak included', async () => {
+    // The one screen where the app states what is shared, so it must match the
+    // API as deployed rather than the API we are heading toward. The new
+    // leaderboard omits streaks (R8), but `GET /friends/today` is still
+    // registered and still returns them for the deploy-skew window, so a note
+    // saying "display name and results, nothing else" would be false for every
+    // client still on the old route.
+    //
+    // This assertion is deliberately the INVERSE of the U4 one. When U4 retires
+    // /friends/today, flip it to `.not.toMatch(/streak/i)` in the same commit —
+    // the pairing is what stops the copy and the payload drifting apart.
     const { container, findByText } = render(() => <AccountView />);
     await findByText(/what friends see/i);
     const note = [...container.querySelectorAll('.account__note')].find((p) =>
@@ -399,8 +405,8 @@ describe('AccountView privacy note (R8)', () => {
     )!;
     expect(note.textContent).toContain('your display name');
     expect(note.textContent).toContain('moves and time');
-    expect(note.textContent).not.toMatch(/streak/i);
-    // The adjacent standing promise must survive the edit.
+    expect(note.textContent).toMatch(/streak/i);
+    // The adjacent standing promise must survive every edit to this note.
     expect(note.textContent).toContain('No email is ever stored');
   });
 });

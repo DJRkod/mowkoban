@@ -31,7 +31,6 @@ import { randomBytes } from 'node:crypto';
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import {
   INVITE_TOKEN_PATTERN,
-  isBetaDate,
   type ConfirmFriendRequest,
   type ConfirmFriendResponse,
   type FriendTodayEntry,
@@ -49,7 +48,7 @@ import { hashId } from '../lib/log';
 import { requireSession, type DocClientLike } from '../auth/sessions';
 import { createMintLimiter, type MintLimiter } from '../score/rateLimit';
 import { holdsLiveResult } from '../score/holdsLiveResult';
-import { liveItem } from '../score/ttl';
+import { fetchBoardResult } from '../score/boardResult';
 import { isCurrentPuzzle, requireDate } from '../score/window';
 import { deriveStreak } from '../stats/streak';
 
@@ -80,14 +79,9 @@ interface UserRow {
   displayName: string;
 }
 
-/** Result-row fields the today list reads. */
-interface ResultRow {
-  moves: number;
-  optimalMoves: number;
-  timeMs: number;
-  late: boolean;
-  expiresAt?: number;
-}
+/* The result-row shape both board routes read now lives with the rule that
+ * reads it, as score/boardResult's BoardResultRow. Neither route interprets a
+ * stored result directly any more. */
 
 /** The ONE not-found failure every dead-token path shares (no oracle). */
 function inviteNotFound(): ApiFailure {
@@ -272,32 +266,22 @@ export function registerFriendRoutes(router: Router<FriendsDeps>): void {
     const entries = await Promise.all(
       friendIds.map(async (friendId): Promise<FriendTodayEntry | undefined> => {
         // The user row, the result row, and the streak are independent reads.
-        const [user, row, streak] = await Promise.all([
+        // The late/beta/TTL rule is score/boardResult's, shared with the
+        // superseding GET /leaderboard so the two live routes cannot disagree
+        // about what a stored row displays as (streaks stay beta-aware
+        // separately, via deriveStreak).
+        const [user, result, streak] = await Promise.all([
           ctx.ddb.send(
             new GetCommand({ TableName: ctx.config.tables.users, Key: { userId: friendId } }),
           ),
           showResults
-            ? ctx.ddb
-                .send(
-                  new GetCommand({
-                    TableName: ctx.config.tables.results,
-                    Key: { identityId: friendId, date },
-                  }),
-                )
-                .then((res) => liveItem(res.Item as ResultRow | undefined, nowMs))
-            : undefined,
+            ? fetchBoardResult(ctx.ddb, ctx.config.tables.results, friendId, date, nowMs)
+            : null,
           deriveStreak(ctx.ddb, ctx.config.tables.results, friendId, nowMs),
         ]);
         const friend = user.Item as UserRow | undefined;
         // An edge referencing a mid-deletion account renders as absent.
         if (!friend) return undefined;
-        // Official (late:false) rows display; during Open Beta the day's rows
-        // display too — beta results are visible EVERYWHERE, they are only
-        // excluded from counting (streaks stay beta-aware via deriveStreak).
-        const result: FriendTodayEntry['result'] =
-          row && (!row.late || isBetaDate(date))
-            ? { moves: row.moves, optimalMoves: row.optimalMoves, timeMs: row.timeMs }
-            : null;
         return { friendId, displayName: friend.displayName, streak, result };
       }),
     );
@@ -334,19 +318,16 @@ export function registerFriendRoutes(router: Router<FriendsDeps>): void {
     const rows = await partitionRows(ctx, session.userId);
     const friendIds = rows.map((r) => r.friendId).filter((id) => !id.startsWith(INVITE_PREFIX));
 
-    /** The board result for one identity, or null when gated/unplayed/late. */
+    /** The board result for one identity, or null when gated/unplayed/late.
+     *
+     * The late/beta/TTL rule itself lives in score/boardResult so this route
+     * and GET /friends/today cannot disagree about what a stored row displays
+     * as — they are live at the same time during the compatibility window, so
+     * a divergence would mean two clients shown different results for the same
+     * day. score/boardResult.test.ts pins them together. */
     const resultFor = async (identityId: string): Promise<LeaderboardResult | null> => {
       if (!showResults) return null;
-      const res = await ctx.ddb.send(
-        new GetCommand({ TableName: ctx.config.tables.results, Key: { identityId, date } }),
-      );
-      const row = liveItem(res.Item as ResultRow | undefined, nowMs);
-      // Official (late:false) rows display; during Open Beta the day's rows
-      // display too — beta results are visible everywhere, only excluded from
-      // counting. Unchanged from the route this supersedes.
-      return row && (!row.late || isBetaDate(date))
-        ? { moves: row.moves, optimalMoves: row.optimalMoves, timeMs: row.timeMs }
-        : null;
+      return fetchBoardResult(ctx.ddb, ctx.config.tables.results, identityId, date, nowMs);
     };
 
     const displayNameFor = async (userId: string): Promise<string | undefined> => {

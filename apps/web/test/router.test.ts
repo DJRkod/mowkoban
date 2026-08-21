@@ -98,11 +98,27 @@ describe('no surface names this destination "Friends"', () => {
     expect(shell.DEFAULT_VIEWS.friends).toBe(shell.DEFAULT_VIEWS.leaderboard);
   });
 
-  it('no source file renders a hardcoded #/friends href', () => {
+  /** Source with block and line comments removed.
+   *
+   * The alias is discussed in several doc comments, and prose describing a
+   * route does not mint a link. Stripping comments is what lets the search
+   * itself be broad — see the offender scan.
+   */
+  function stripComments(src: string): string {
+    return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+  }
+
+  it('no source file mints a #/friends link in any form', () => {
     // Source-level rather than a render assertion: the point is to catch the
     // link nobody thought to write a test for, which is exactly the shape that
-    // survived on the recap screen. Matches href attributes only — a doc
-    // comment naming the alias route describes it, it does not mint a link.
+    // survived on the recap screen.
+    //
+    // The scan is for the PATH, not for `href=`. The earlier version matched
+    // `href=["']#\/friends` only, and the single real offender in the codebase
+    // was `inviteUrlFor`'s template literal — the invite-link minter, the one
+    // place whose output is pasted into other people's message histories and
+    // outlives every deploy. The narrow pattern could not see it, so the guard
+    // read as enforcing a rule the codebase was actively breaking.
     const sources = import.meta.glob('../src/**/*.{ts,tsx}', {
       query: '?raw',
       import: 'default',
@@ -112,9 +128,26 @@ describe('no surface names this destination "Friends"', () => {
     // Guards the guard: an empty glob would make this pass trivially.
     expect(Object.keys(sources).length).toBeGreaterThan(10);
 
+    // Positive control. A pattern that matches nothing anywhere passes this
+    // test for the wrong reason; asserting the scan CAN fire proves the
+    // stripComments + regex path actually reaches source text.
+    const canFire = Object.values(sources).some((src) =>
+      /#\/leaderboard/.test(stripComments(src)),
+    );
+    expect(canFire, 'the scan never matched any hash path — it is not reading source').toBe(true);
+
+    // router.ts owns the alias: it is the one file that must name `#/friends`
+    // in code, because matching it is its job. Anywhere else is a mint.
+    const ALLOWED = ['../src/router.ts'];
+
     const offenders = Object.entries(sources)
-      .filter(([, src]) => /href=["']#\/friends/.test(src))
+      .filter(([path]) => !ALLOWED.includes(path))
+      .filter(([, src]) => /#\/friends/.test(stripComments(src)))
       .map(([path]) => path);
-    expect(offenders, 'hardcoded #/friends hrefs — use viewHref("leaderboard")').toEqual([]);
+    expect(
+      offenders,
+      'these mint a deprecated #/friends link — use viewHref("leaderboard") or the ' +
+        'canonical #/leaderboard/invite/ form, so the alias population stops growing',
+    ).toEqual([]);
   });
 });

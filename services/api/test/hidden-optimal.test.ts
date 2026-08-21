@@ -48,6 +48,26 @@ const MOVES = 139;
 const TIME_MS = 443_000;
 
 /**
+ * The viewer's own numbers in the positive control, deliberately DIFFERENT
+ * from the friend's.
+ *
+ * Both fan-out routes return the viewer's own row alongside their friends'. If
+ * the viewer were seeded at MOVES/TIME_MS, their own row would satisfy the
+ * control on its own: the friend fan-out could be entirely dead — a broken
+ * edge, a dropped Promise.all, a route that stopped reading other identities —
+ * and the control would still find the values it was looking for. It would then
+ * be asserting "the route echoes what I seeded for me", not "the route reveals
+ * a friend's board once I have played".
+ *
+ * `optimalMoves` is NOT split: the optimal belongs to the DATE, so every player
+ * on D legitimately records the same one, and forcing them apart would encode a
+ * state the product cannot produce. The friend's TIME_MS carries the
+ * distinguishing weight instead — see the friend-fan-out assertion below.
+ */
+const VIEWER_MOVES = 151;
+const VIEWER_TIME_MS = 271_000;
+
+/**
  * Routes swept for a leak. Every route the app registers must appear in
  * exactly one of SWEPT / EXEMPT.
  *
@@ -83,6 +103,14 @@ const REVEALS_WHEN_PLAYED = [
   'GET /friends/today',
   'GET /leaderboard',
 ] as const;
+
+/**
+ * Of those, the routes that fan out over OTHER identities. These are the two
+ * that can pass the optimal-reveal control using only the viewer's own row, so
+ * they get the extra friend-fan-out assertion. `/result` and `/results` are
+ * about the viewer alone and correctly carry no friend data at all.
+ */
+const FANS_OUT_TO_FRIENDS = ['GET /friends/today', 'GET /leaderboard'] as const;
 
 /**
  * Routes that cannot carry a date's optimal count, with the reason. A route
@@ -247,7 +275,12 @@ describe('hidden-optimal invariant: no surface reveals an optimal pre-result', (
     // Without this, the suite passes whenever the fixture has no optimal to
     // leak — the vacuous-guard failure mode this whole file is aimed at.
     const { h, viewer } = await fixture();
-    seedResult(h.ddb, 'sub-viewer', D, { moves: MOVES, optimalMoves: OPTIMAL });
+    // The viewer's own numbers, distinct from the friend's — see VIEWER_MOVES.
+    seedResult(h.ddb, 'sub-viewer', D, {
+      moves: VIEWER_MOVES,
+      optimalMoves: OPTIMAL,
+      timeMs: VIEWER_TIME_MS,
+    });
     const bodies = await sweep(h, viewer);
 
     const revealing = Object.entries(bodies)
@@ -263,5 +296,18 @@ describe('hidden-optimal invariant: no surface reveals an optimal pre-result', (
       'a route that should reveal the optimal to a played identity did not — it is ' +
         'no longer being exercised, so its entry in the negative sweep proves nothing',
     ).toEqual([...REVEALS_WHEN_PLAYED].sort());
+
+    // The optimal alone does not prove the FRIEND's row was reached: the
+    // viewer's own row carries the same date optimal, so the check above is
+    // satisfiable with the fan-out entirely dead. The friend's move count and
+    // time are seeded nowhere else, so they can only have come from the
+    // friend's row — which is the row the negative sweep claims to be gating.
+    for (const route of FANS_OUT_TO_FRIENDS) {
+      const raw = bodies[route] ?? '';
+      expect(raw, `${route} revealed the optimal but never reached the friend's row`).toContain(
+        String(MOVES),
+      );
+      expect(raw, `${route} did not carry the friend's time`).toContain(String(TIME_MS));
+    }
   });
 });

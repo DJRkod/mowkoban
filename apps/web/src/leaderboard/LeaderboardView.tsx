@@ -44,8 +44,13 @@ import {
 } from './api';
 import './leaderboard.css';
 
+/* Newly minted links use the CANONICAL path. The alias exists for links
+ * already in circulation (KTD1) — minting fresh ones on the deprecated path
+ * keeps refilling the population the alias has to serve, so `#/friends` could
+ * never be retired no matter how long anyone waited. Both forms resolve here,
+ * so this changes nothing a user can see. */
 function inviteUrlFor(token: string): string {
-  return `${window.location.origin}/#/friends/invite/${token}`;
+  return `${window.location.origin}/#/leaderboard/invite/${token}`;
 }
 
 const SignInPrompt: Component = () => (
@@ -135,10 +140,29 @@ const LeaderboardRow: Component<{
       <span data-testid="friend-name" class="friends__name">
         {props.entry.displayName}
       </span>
+      {/* Beside the name, not inside it: `friend-name` means the display name
+          the server sent, and folding a marker into it makes every assertion
+          about that testid read a value no server ever produced.
+          Not decoration either — a CSS-only marker is invisible to a screen
+          reader, and finding yourself on the board is the feature. */}
+      <Show when={props.entry.you}>
+        <span data-testid="you-marker" class="friends__you">
+          (you)
+        </span>
+      </Show>
       <Show when={!props.gated}>
         <Show
           when={props.entry.result}
-          fallback={<span class="friends__unplayed">Not played yet</span>}
+          fallback={
+            /* Never on the viewer's own row. `gated` is false only when the
+               server said viewerPlayed, so a missing result here is a server
+               inconsistency — and "Not played yet" about the person reading it
+               is the one wrong claim worth suppressing rather than surfacing.
+               For a friend the same marker is a true, useful statement. */
+            <Show when={!props.entry.you}>
+              <span class="friends__unplayed">Not played yet</span>
+            </Show>
+          }
         >
           {(result) => (
             <span class="friends__result">
@@ -179,11 +203,16 @@ const LeaderboardRow: Component<{
 /**
  * "Nobody to rank against" — the onboarding state.
  *
- * NOT `entries.length === 0`. A successful response always carries at least
- * the viewer's own row, so a zero-length list can only mean the request
- * failed; keying the invite state on it would show "No friends yet" to a
- * player who has friends, on a network error (KTD14). It also stops a
- * one-row board rendering as a ranking of one (KTD6).
+ * Not JUST `entries.length === 0` — that was the bug this replaced. A
+ * successful response always carries at least the viewer's own row, so
+ * length-1-and-`you` is the real onboarding state, and keying only on zero
+ * would render a one-row board as a ranking of one (KTD6).
+ *
+ * Zero stays in the disjunction as a floor, not as the primary signal. A
+ * network failure is already caught upstream by `failed()`, which renders its
+ * own line instead of this one (KTD14); reaching here with zero entries means
+ * a response arrived without even the viewer, and onboarding copy is the least
+ * wrong thing to show for it.
  */
 function aloneOnBoard(entries: LeaderboardEntry[]): boolean {
   return entries.length === 0 || (entries.length === 1 && entries[0]!.you);

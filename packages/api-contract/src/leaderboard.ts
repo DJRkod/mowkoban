@@ -31,6 +31,16 @@ export interface LeaderboardResult {
   timeMs: number;
 }
 
+/* NOT a discriminated union on `you`, though the invariant would justify one:
+ * `you: true` implies no `friendId` and `you: false` implies one, and a union
+ * would make that hold by construction instead of by convention.
+ *
+ * It stays a single interface because the sole consumer is a Solid component,
+ * where `props.entry` is a reactive getter. Narrowing through a getter does not
+ * reliably survive into JSX children, so the union's guarantee would be spent
+ * on non-null assertions at the exact call sites it was meant to protect —
+ * trading a documented invariant for `!` operators. Revisit if a non-reactive
+ * consumer appears. */
 export interface LeaderboardEntry {
   displayName: string;
   /** True on exactly one entry: the requesting identity's own row. */
@@ -63,11 +73,18 @@ export interface LeaderboardResponse {
    * current-puzzle window, so a viewer who HAS played an out-of-window date
    * reads `true` even though every `result` is null.
    *
-   * An API build predating this gate omits it. Clients MUST treat absence as
-   * unknown — render neither a gated notice nor any board field — never coerce
-   * it to `false` (which would tell a player who just finished that they have
-   * not played) or to `true` (which would render fields the server never
-   * gated).
+   * Always present on a 200 from THIS route. The identical field on
+   * FriendsTodayResponse documents absence as "an API build predating the
+   * gate omits it"; that reasoning does not transfer here, because no
+   * deployed API has ever served /leaderboard without it — an API old enough
+   * to lack the gate 404s this path entirely.
+   *
+   * Clients still model it as `boolean | undefined`, for a different and local
+   * reason: before the response lands, and after one fails, the client holds no
+   * answer. Absence there means UNKNOWN and must render neither a gated notice
+   * (which would tell a player who just finished that they have not played) nor
+   * any board field (which would show fields no server gated). Absence is not
+   * permission, and it is not evidence either.
    */
   viewerPlayed: boolean;
   /**

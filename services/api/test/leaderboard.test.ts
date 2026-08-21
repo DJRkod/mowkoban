@@ -60,12 +60,18 @@ describe('GET /leaderboard ordering', () => {
   });
 
   it('breaks a moves tie on elapsed time (AE2)', async () => {
+    // The faster time is given to the LATER id on purpose. With the obvious
+    // seeding (faster time to sub-a) the id tiebreak produces the same order,
+    // so deleting `|| am.timeMs - bm.timeMs` from the comparator left this
+    // test green — it could not distinguish a time-aware implementation from
+    // a time-blind one. Now the two keys disagree and only the correct one
+    // yields this order.
     const h = makeHarness();
     const c = await friends(h, ['sub-b', 'Bo']);
-    seedResult(h.ddb, 'sub-a', TODAY, { moves: 11, timeMs: 40_000 });
-    seedResult(h.ddb, 'sub-b', TODAY, { moves: 11, timeMs: 55_000 });
+    seedResult(h.ddb, 'sub-a', TODAY, { moves: 11, timeMs: 55_000 });
+    seedResult(h.ddb, 'sub-b', TODAY, { moves: 11, timeMs: 40_000 });
 
-    expect(order((await board(h, c['sub-a']!)).body)).toEqual(['Alice', 'Bo']);
+    expect(order((await board(h, c['sub-a']!)).body)).toEqual(['Bo', 'Alice']);
   });
 
   it('is stable across repeated calls on identical data (AE3)', async () => {
@@ -112,8 +118,14 @@ describe('GET /leaderboard ordering', () => {
     seedResult(h.ddb, 'sub-a', TODAY, { moves: 11, timeMs: 40_000 });
     seedResult(h.ddb, 'sub-b', TODAY, { moves: 11, timeMs: 40_000 });
 
+    // Asserts the CONCRETE order, not just self-consistency. Under an
+    // entry-derived key the viewer's row has `friendId: undefined`, both
+    // `undefined < 'sub-b'` and `undefined > 'sub-b'` are false, the
+    // comparator returns 0, and a stable sort preserves input order — which
+    // is identical on every call. Self-consistency cannot see that; the
+    // expected order can.
     const first = order((await board(h, c['sub-a']!)).body);
-    expect(first).toHaveLength(2);
+    expect(first).toEqual(['Alice', 'Bo']); // sub-a < sub-b on the internal key
     expect(order((await board(h, c['sub-a']!)).body)).toEqual(first);
   });
 });
