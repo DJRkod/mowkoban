@@ -42,6 +42,42 @@ Run in order; every step is idempotent.
    | `/mowkoban/owner-sub` | SSM Parameter Store (must exist before the first deploy — CFN resolves it at deploy time) | comma-separated allowlist of Google `sub` values; feeds the API Lambda's `OWNER_SUB` env — the only identities allowed on `GET /api/v1/owner/stats` (unset = endpoint always 403s). To add an owner, see [Granting owner access](#8-granting-owner-access) |
    | `googleClientId` | CDK context (`-c googleClientId=...`) AND `VITE_GOOGLE_CLIENT_ID` at web build time | the production OAuth client ID; the GIS credential audience must match on both sides (`apps/web/src/config.ts`, `services/api/src/lib/config.ts`). Create the OAuth client with authorized origin `https://mowkoban.com` only — the CloudFront origin is added after step 3 reveals the domain |
    | `siteOrigin` | CDK context (`-c siteOrigin=...`) → API Lambda `SITE_ORIGIN` env | comma-separated allowlist of origins every state-changing request's Origin must be in; the first entry is the canonical origin. At go-live: `https://mowkoban.com,https://<distribution-domain>` (the CloudFront entry is retired after DNS stabilizes) |
+   | `alarmEmails` | CDK context (`-c alarmEmails=a@x,b@y`) → SNS subscriptions on `MowkobanJobs`'s alarm topic | comma-separated operator emails that receive every CloudWatch alarm and OK notification. Ops-only, nothing user-facing. Each subscriber confirms once via SNS's email. **Omitting this on a redeploy DELETES the existing subscriptions — see the warning below.** |
+
+   > **Context is not remembered between deploys.** CDK context lives on the
+   > command line, not in the stack. Every value in the table above must be
+   > passed on EVERY deploy that touches its stack — omitting one does not
+   > preserve the deployed value, it removes it.
+   >
+   > This bites hardest with `alarmEmails`, because the loss is silent and the
+   > thing you lose is the notification that something else broke. Before any
+   > `--all` deploy, recover the live values rather than trusting memory:
+   >
+   > ```sh
+   > # Alarm subscribers (the emails to pass back via -c alarmEmails=)
+   > TOPIC=$(aws sns list-topics --region us-east-1 \
+   >   --query "Topics[?contains(TopicArn,'AlarmTopic')].TopicArn" --output text)
+   > aws sns list-subscriptions-by-topic --region us-east-1 --topic-arn "$TOPIC" \
+   >   --query "Subscriptions[].Endpoint" --output text
+   >
+   > # googleClientId and siteOrigin, recovered from the running API Lambda
+   > FN=$(aws lambda list-functions --region us-east-1 \
+   >   --query "Functions[?starts_with(FunctionName,'MowkobanApi')].FunctionName" --output text)
+   > aws lambda get-function-configuration --region us-east-1 --function-name "$FN" \
+   >   --query "{clientId: Environment.Variables.GOOGLE_CLIENT_ID, \
+   >             siteOrigin: Environment.Variables.SITE_ORIGIN}"
+   > ```
+   >
+   > Never dump the Lambda's whole environment — `ORIGIN_VERIFY_SECRET` lives
+   > there, and it must not appear in a terminal, a log, or this document.
+   > Query the two keys by name, as above.
+   >
+   > **Always `cdk diff` before `cdk deploy`, and read it for destroys.** A
+   > context value you forgot shows up there as a `[-] ... destroy` line before
+   > it shows up as a missing alert at 3am. If the change you intend only
+   > touches one stack, deploy that stack by name instead of `--all`; that is
+   > the narrowest way to keep an unrelated stack's context out of the blast
+   > radius.
 
 3. **Deploy — two phases; the domain flag never gates the first deploy.**
 
@@ -49,7 +85,7 @@ Run in order; every step is idempotent.
    with no DNS/ACM dependency):
 
    ```sh
-   pnpm --filter @mowkoban/infra exec cdk deploy --all -c googleClientId=... -c siteOrigin=...
+   pnpm --filter @mowkoban/infra exec cdk deploy --all -c googleClientId=... -c siteOrigin=... -c alarmEmails=...
    ```
 
    Read the `DistributionDomain` output, then: add it to the OAuth client's
@@ -62,7 +98,7 @@ Run in order; every step is idempotent.
    DNS validation, which cannot complete until delegation is live):
 
    ```sh
-   pnpm --filter @mowkoban/infra exec cdk deploy --all --context domainEnabled=true -c googleClientId=... -c siteOrigin=...
+   pnpm --filter @mowkoban/infra exec cdk deploy --all --context domainEnabled=true -c googleClientId=... -c siteOrigin=... -c alarmEmails=...
    ```
 
    This is an in-place update adding the certificate and alias; the
@@ -251,6 +287,70 @@ previous commit; no data is involved.
 | D19 | Publish automation works: the daily publish Lambda's next scheduled run (03:00 UTC) completes without error and tops up the 7-day horizon; `PublishFailureAlarm` stays OK | CloudWatch logs + `verify` after the first scheduled run | PENDING-DEPLOY |
 | D20 | Weekday sizes on live puzzle files: Saturday 2026-08-15 serves 11x11, Sunday 12x12, Monday 2026-08-17 serves 6x6 | `curl` the published `/puzzles/*.json` and check rows/cols | PENDING-DEPLOY |
 | D21 | Full state-changing flow from the CloudFront URL during the propagation window: GIS sign-in succeeds and a score submission records (origin allowlist covers the CloudFront domain); a third origin still 403s | manual sign-in + submit from `https://<DistributionDomain>`, scripted third-origin POST | PENDING-DEPLOY |
+
+### Hidden-optimal fix + Leaderboard — 2026-08-21 (plans 2026-08-20-001, -002)
+
+Two changes in one deploy: the friends-list information leak (#28/PR #32) and
+the Leaderboard that replaces the friends list (#29/PR #33). They shipped
+together because #33 merged before the deploy, so `main` carried both.
+
+**The leak had been live for the whole preceding session.** `GET /friends/today`
+published the day's `optimalMoves` — and each friend's `moves`, which bounds it —
+to any signed-in viewer who had not yet played, defeating the hidden-optimal
+rule (CONCEPTS.md "Optimal"). The fix is a per-identity gate shared with
+`GET /solution` (`services/api/src/score/holdsLiveResult.ts`), so the two
+surfaces cannot drift again.
+
+Order was **API first, then web** — the reverse of the 2026-08-19 entry above,
+and deliberately so. The API deploy both closes the leak for every existing
+client immediately (the gate is server-side, so stale bundles are covered) and
+registers `GET /leaderboard` before any bundle asks for it. Shipping web first
+would have handed clients a bundle calling a route that did not exist yet.
+
+1. **Diff before deploy** — `cdk diff --all` showed the API as a Lambda code
+   hash change only (no env, no resources: the recovered context matched
+   production), `MowkobanEdge` with no differences, and `MowkobanJobs`
+   destroying both alarm-email subscriptions. That last one was context loss,
+   not an intended change; see step 2 of the deploy sequence, which this deploy
+   is the reason for.
+2. **API** — `cdk deploy MowkobanApi` **by name, not `--all`**, so Jobs was
+   never touched. Subscriptions verified intact afterward via
+   `sns list-subscriptions-by-topic`.
+3. **Web** — built with the production `VITE_GOOGLE_CLIENT_ID` recovered from
+   the running Lambda; bundle guard OK (25.4 kB gzip against a 50 kB budget).
+   Bucket-vs-dist diff before `--delete` showed exactly three hashed assets
+   swapping, 25 objects to 25. Post-sync inventory matched `dist/` exactly.
+   CloudFront invalidation `/*` waited to `Completed`.
+4. **Edge** — not deployed; no diff. (Had it needed one, `--context
+   domainEnabled=true` is mandatory or CDK strips the `mowkoban.com` alias.)
+
+Verified live:
+
+- Served `main-*.js` **byte-identical** to local `dist/`; correct client ID, no
+  dev placeholder.
+- `GET /api/v1/leaderboard` -> 401 (registered, auth-gated) against 404 for an
+  unregistered path — the route exists.
+- `GET /api/v1/friends/today` -> 401, still serving. The compatibility window
+  (KTD8/KTD9) is real: the old route stays until U4 retires it.
+- `.friends__row--you` present in the served CSS — R7 renders, having shipped
+  in PR #33 as a requirement with a passing test and no implementation.
+- Account privacy note still names the streak, which is TRUE while
+  `/friends/today` serves streaks. It becomes false the moment U4 lands, and
+  `account.test.tsx` asserts the streak IS mentioned so U4 must flip both
+  together.
+- D4 held: raw `execute-api` without `x-origin-verify` -> 403; via CloudFront
+  -> 401. `/api` responses carry `Cache-Control: no-store`.
+- Site 200 at mowkoban.com; `/puzzles/2026-08-21.json` 200.
+
+**Soak clock for U4 starts here.** This is the first build in which any client
+calls `GET /leaderboard`. `/friends/today` cannot be retired until the
+service-worker cache has turned over for clients that loaded before this
+deploy — measure from 2026-08-21T23:34Z, not from when PR #33 merged.
+
+`SITE_ORIGIN` still carries the CloudFront entry alongside `https://mowkoban.com`.
+Retiring it remains open from the 2026-08-16 go-live and was deliberately NOT
+folded into this deploy — it is a posture change, not a side effect of shipping
+a feature.
 
 ---
 

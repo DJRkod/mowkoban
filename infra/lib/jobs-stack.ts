@@ -88,6 +88,19 @@ export class JobsStack extends Stack {
     // but every alarm still gets the topic action, so wiring emails later is
     // a config-only redeploy. Each subscriber must click SNS's confirmation
     // email once.
+    //
+    // ⚠️ "No context value creates no subscription" is true of a FRESH synth
+    // and dangerous on a REDEPLOY: context is not stored in the stack, so a
+    // deploy that omits `-c alarmEmails=` renders a template with no
+    // subscriptions and CloudFormation DESTROYS the live ones. The failure is
+    // silent and self-concealing — what you lose is the notification that
+    // something else broke, so the next alarm simply never arrives.
+    //
+    // This was caught by `cdk diff` on 2026-08-21, which showed both
+    // subscriptions as `[-] ... destroy` before a `--all` deploy; the deploy
+    // was narrowed to the one stack that needed it. The runbook's documented
+    // command omitted the flag entirely — see docs/runbook.md section 1 step 2
+    // for the recovery commands and the diff-before-deploy rule.
     const alarmTopic = new sns.Topic(this, "AlarmTopic", {
       displayName: "Mowkoban operational alarms",
     });
