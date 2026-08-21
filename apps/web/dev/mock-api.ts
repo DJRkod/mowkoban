@@ -20,6 +20,7 @@ import fixture from './fixture.json';
  * the vite config loader bundles relative TS with esbuild, but bare workspace
  * imports resolve at plain-Node runtime, which can't load the package's .ts
  * entry (same constraint as the game-core note above). */
+import type { FriendsTodayResponse } from '../../../packages/api-contract/src/friends';
 import { isBetaDate } from '../../../packages/api-contract/src/beta';
 import { currentPuzzleDate, isRouteRevealed } from '../../../packages/api-contract/src/release';
 
@@ -133,7 +134,16 @@ export function mockApi(): Plugin {
           return send(200, { date, directions: generated.directions });
         }
         if (endpoint === '/friends/today' && req.method === 'GET') {
-          return send(200, { date: url.searchParams.get('date') ?? '', friends: [] });
+          const date = url.searchParams.get('date') ?? '';
+          // `viewerPlayed` mirrors the real per-identity gate off the same
+          // `submitted` map the /solution gate above consults, so local dev
+          // can actually reach the gated state instead of never seeing it.
+          const body: FriendsTodayResponse = {
+            date,
+            viewerPlayed: submitted.has(date),
+            friends: [],
+          };
+          return send(200, body);
         }
         if (endpoint === '/beacon' && req.method === 'POST') {
           return send(204);

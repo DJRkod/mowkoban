@@ -114,6 +114,15 @@ export function clientIp(ctx: { headers: Record<string, string> }): string {
 export interface Router<TDeps extends BaseDeps> {
   register(method: string, path: string, handler: RouteHandler<TDeps>): void;
   handle(event: ApiEventV2, deps: TDeps): Promise<ApiResponseV2>;
+  /**
+   * Every registered route as `"<METHOD> <path>"`, registration order.
+   *
+   * Exists so the hidden-optimal invariant (test/hidden-optimal.test.ts) can
+   * derive its corpus from the router rather than a hand-written list: a route
+   * added later fails that suite until it is classified as swept or exempt.
+   * A hand-maintained list would silently exempt whatever nobody remembered.
+   */
+  routeKeys(): string[];
 }
 
 function parseCookies(cookies: string[] | undefined): Record<string, string> {
@@ -169,6 +178,10 @@ export function createRouter<TDeps extends BaseDeps>(): Router<TDeps> {
       const key = `${method.toUpperCase()} ${path}`;
       if (routes.has(key)) throw new Error(`duplicate route: ${key}`);
       routes.set(key, handler);
+    },
+
+    routeKeys() {
+      return [...routes.keys()];
     },
 
     async handle(event, deps) {

@@ -61,3 +61,17 @@
 .friends__explainer {
   color: var(--color-text-muted);
 }
+
+/* Pre-result state: the viewer has not played today, so the server withheld
+   every board field. The notice explains why the rows are bare. */
+.friends__gated {
+  margin: 0 0 0.75rem;
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+}
+
+.friends__error {
+  margin: 0 0 0.75rem;
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+}

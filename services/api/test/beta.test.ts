@@ -273,6 +273,11 @@ describe('friends during beta (scenario 5)', () => {
     expect(confirm.status).toBe(200);
 
     seedResult(h.ddb, 'sub-b', TODAY); // beta-date official-window play
+    // Alice's own beta row opens the per-identity gate. A beta result IS a
+    // recorded result — the hidden-optimal rule asks whether you played, not
+    // whether it counted. This test is about beta STREAK semantics, so the
+    // gate has to be open for it to reach them.
+    seedResult(h.ddb, 'sub-a', TODAY);
     const res = await call(h.app, 'GET', '/friends/today', { cookie: alice, query: { date: TODAY } });
     expect(res.status).toBe(200);
     expect(res.body.friends).toEqual([
@@ -298,6 +303,7 @@ describe('friends during beta (scenario 5)', () => {
     // Open Beta results display everywhere (KTD2) — beta only excludes from
     // counting, never from display.
     seedResult(h.ddb, 'sub-b', TODAY, { late: true, moves: 15, optimalMoves: 10 });
+    seedResult(h.ddb, 'sub-a', TODAY); // opens the per-identity gate (see above)
     const res = await call(h.app, 'GET', '/friends/today', { cookie: alice, query: { date: TODAY } });
     expect(res.status).toBe(200);
     expect(res.body.friends).toEqual([
