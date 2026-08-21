@@ -189,13 +189,52 @@ mowkoban.com resolves with a validated certificate (phase B complete).
 - Remaining user-side spot checks (second device, phone feel/offline,
   deletion e2e, walkthrough) are optional hardening, not launch gates.
 
+### Fixed-release-time cutover — 2026-08-19 (plan 2026-08-18-001)
+
+Deployed inside the 05:00Z-09:00Z clear window (see section 8: it is the only
+daily window where no date sits between the old gate opening and the new
+release instant, so nothing the old edge was serving got revoked).
+
+Order and verification, web -> API -> edge:
+
+1. **Web** — built with the production `VITE_GOOGLE_CLIENT_ID` recovered from
+   the running Lambda and cross-checked against the served bundle. Bucket-vs-dist
+   diff before `--delete` showed exactly three hashed assets swapping. Post-sync
+   inventory matched `dist/` exactly; invalidation completed. Served bundle
+   verified: correct client ID, no dev placeholder, no em-dash, new copy present.
+2. **API** — `cdk deploy MowkobanApi`; diff was the Lambda code hash alone, no
+   env or resource changes, confirming the recovered context matched production.
+3. **Edge** — `cdk deploy MowkobanEdge --context domainEnabled=true`. The flag is
+   mandatory: without it CDK strips the `mowkoban.com` alias. Diff was the
+   `DateGate` function alone; alias confirmed intact afterward.
+
+Verified live:
+
+- `GET /solution?date=2026-08-17` -> **200**. Under the old rule that date's
+  route stayed hidden until 2026-08-19T13:00Z; this is the archive-with-no-route
+  defect the change exists to fix, confirmed gone in production.
+- `GET /solution?date=2026-08-19` (the live puzzle) -> 404. Reveal gate holding.
+- `GET /solution?date=9999-12-31` -> 400, not the 500 it returned before.
+- D5 PASS — `/puzzles/2026-08-19.json` 200 (released 05:00Z), `2026-08-20` and
+  `2026-08-21` 404, `2026-08-17` 200 for the archive.
+- Site 200 at mowkoban.com; alias intact.
+
+**Known exposure, time-boxed.** Web and edge shipped ~15 minutes apart rather
+than with the soak this runbook recommends, because the clear window is
+00:00-04:00 Central and waiting a day meant deploying at that hour. A client
+loaded before the web deploy that never navigates again will ask for
+`/puzzles/2026-08-20.json` from 2026-08-19T09:00Z and get 404 until
+2026-08-20T05:00Z. `sw.ts` is network-first on navigations, so any ordinary
+return to the site clears it. Rollback if it bites: redeploy the edge from the
+previous commit; no data is involved.
+
 | # | Check | How | Status |
 |---|---|---|---|
 | D1 | Response headers on every route (site + API): CSP exactly as in `infra/lib/edge-stack.ts` (`default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/; frame-ancestors 'none'`), HSTS with preload + includeSubdomains, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`; no inline script anywhere in the served HTML | `curl -sI` against `/`, an asset, and an `/api/v1/*` route; assert each header value | PENDING-DEPLOY |
 | D2 | GIS sign-in works UNDER that CSP (script, frame, and credential POST all allowed; nothing else is) | manual sign-in on the deployed stage with the browser console open — zero CSP violations | PENDING-DEPLOY |
 | D3 | Direct-bucket access denied: both S3 bucket URLs (site, puzzles) return AccessDenied (Block Public Access + OAC-only reads) | `curl` the raw `s3.amazonaws.com` URLs | PENDING-DEPLOY |
 | D4 | Raw `execute-api` endpoint rejected: calling the API's default URL without the `x-origin-verify` header fails; the same call through CloudFront succeeds | `curl` both URLs | PENDING-DEPLOY |
-| D5 | Date gate (KTD6/R27): day-after-tomorrow's `/puzzles/*.json` returns 404 always; tomorrow's returns 404 exactly until its release instant (midnight US Central; see section 8 and `packages/api-contract/src/release.ts`) | `curl` either side of the release instant | PENDING-DEPLOY |
+| D5 | Date gate (KTD6/R27): day-after-tomorrow's `/puzzles/*.json` returns 404 always; tomorrow's returns 404 exactly until its release instant (midnight US Central; see section 8 and `packages/api-contract/src/release.ts`) | `curl` either side of the release instant | **PASS 2026-08-19** |
 | D6 | `/api/*` never cached at the edge: responses carry `Cache-Control: no-store`; two signed-in sessions never receive each other's `/api` responses (KTD15 two-session cache-isolation e2e) | run the e2e claim/two-session suite against the stage | PENDING-DEPLOY |
 | D7 | Cross-device claim walkthrough (AE1/AE2): play anonymously on device A, sign in — history and streak claimed; sign in on device B — same account state appears | manual, one phone + one desktop | PENDING-DEPLOY |
 | D8 | Friends flow e2e: sign-in claims the result and Friends shows it to a confirmed friend | e2e against the stage | PENDING-DEPLOY |
