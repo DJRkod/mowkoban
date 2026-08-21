@@ -1,0 +1,205 @@
+/* The hidden-optimal invariant, swept across every API surface.
+ *
+ * The rule (CONCEPTS.md "Optimal", api-contract/src/score.ts:16): a date's
+ * optimal move count appears ONLY in responses to an identity that already
+ * holds a recorded result for that date.
+ *
+ * WHY THIS FILE EXISTS RATHER THAN A PER-ROUTE ASSERTION. The rule was already
+ * tested — apps/web/test/attempt.test.tsx asserts the attempt flow's own
+ * container never shows an optimal pre-result. That test was correct and could
+ * not see GET /friends/today, which returned every friend's `optimalMoves` with
+ * no check on the *requesting* identity. One surface enforced the rule, another
+ * read the same field without it, and nothing evaluated the relationship. See
+ * docs/solutions/best-practices/paired-boundaries-need-an-invariant-test.md.
+ *
+ * WHY THE CORPUS COMES FROM THE ROUTER. A hand-written endpoint list is the
+ * failure mode docs/solutions/best-practices/falsifiable-verification-guards.md
+ * names directly: a guard "enforced only over the files someone remembered to
+ * list." Every route the app registers must be classified here as SWEPT or
+ * EXEMPT-with-a-reason, so adding a route fails this suite until someone
+ * decides which it is. Asserting the list is non-empty would guard against the
+ * table being emptied, not against it being incomplete — a different thing.
+ */
+import { describe, expect, it } from 'vitest';
+import { generateLevel } from '@mowkoban/game-core/generate';
+import { isCurrentPuzzle } from '../src/score/window';
+import { appRouteKeys } from '../src/app';
+import { NOW, TODAY, call, makeHarness, seedResult, signIn, type Harness } from './fakes/harness';
+
+/**
+ * D is the date under test. It MUST be the current puzzle under the harness
+ * clock: GET /friends/today returns `result: null` for every friend whenever
+ * `isCurrentPuzzle` is false, so a D outside the window would make the friends
+ * sweep pass green with the gate entirely absent. Asserted below, not assumed.
+ */
+const D = TODAY;
+
+/**
+ * Deliberately distinctive three-digit values. The sweep asserts on the raw
+ * serialized body, and a small optimal like 10 collides with digits inside the
+ * date string ("2026-09-14") and the streak integer — which would make the
+ * guard fail for the wrong reason, or pass by luck. The precedent this
+ * generalizes (solution.test.ts expectHiddenNotFound) works because
+ * JSON.stringify(SOLUTION) is a long distinctive array; a two-digit number is
+ * not. See AE1.
+ */
+const OPTIMAL = 137;
+const MOVES = 139;
+
+/** Every route the app registers must appear in exactly one of these lists. */
+const SWEPT = [
+  'GET /result',
+  'GET /results',
+  'GET /friends/today',
+  'GET /solution',
+  'GET /stats',
+  'POST /score/submit',
+] as const;
+
+/**
+ * Routes that cannot carry a date's optimal count, with the reason. A route
+ * here is a decision, not an oversight — that is the whole point of forcing
+ * classification.
+ */
+const EXEMPT: Record<string, string> = {
+  'GET /me': 'session presence and display name only; no per-date data',
+  'GET /streak': 'a streak integer derived from which dates were played, never a move count',
+  'GET /owner/stats': 'owner-allowlisted aggregate; carries mean over-optimal, never a date optimal',
+  'GET /friends/invite-info': 'inviter display name only, by contract',
+  'POST /auth/google': 'session establishment',
+  'POST /auth/logout': 'session teardown',
+  'POST /account/name': 'display name write',
+  'POST /account/delete': 'account teardown',
+  'POST /claim': 're-keys existing rows; returns counts, not board data',
+  'POST /beacon': 'fire-and-forget counter; returns { ok: true }',
+  'POST /attempt/start': 'returns { ok: true }',
+  'POST /attempt/moves': 'returns { ok: true }',
+  'POST /friends/invite': 'invite token only',
+  'POST /friends/invite/regenerate': 'invite token only',
+  'POST /friends/confirm': 'friend id and display name only',
+  'POST /friends/remove': 'returns { removed: true }',
+};
+
+const gen = generateLevel(5, 5, 0.85, 0, { seed: 4242 });
+
+/**
+ * Viewer holds NO result for D. Friend holds one, at the distinctive values.
+ * This is the exact configuration that produced the production bug: the leak
+ * only appeared when somebody else had played and you had not.
+ */
+async function fixture(): Promise<{ h: Harness; viewer: string }> {
+  const h = makeHarness();
+  const viewer = await signIn(h, 'ok:sub-viewer:Viewer');
+  const friend = await signIn(h, 'ok:sub-friend:Friend');
+
+  // Mutual edge, created the only way it can be — the explicit confirm POST.
+  const invite = await call(h.app, 'POST', '/friends/invite', { cookie: friend });
+  await call(h.app, 'POST', '/friends/confirm', {
+    cookie: viewer,
+    body: { token: invite.body.token },
+  });
+
+  seedResult(h.ddb, 'sub-friend', D, { moves: MOVES, optimalMoves: OPTIMAL });
+  h.ddb.seed('bank', {
+    date: D,
+    kind: 'day',
+    level: gen.level,
+    solution: { cells: gen.solution.cells, directions: gen.solution.directions },
+    moves: OPTIMAL,
+    optimalMoves: OPTIMAL,
+  });
+  return { h, viewer };
+}
+
+/** Call every swept endpoint as `cookie`, returning raw bodies by route key. */
+async function sweep(h: Harness, cookie: string): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  const get = async (key: string, path: string, query?: Record<string, string>) => {
+    const res = await call(h.app, 'GET', path, { cookie, ...(query ? { query } : {}) });
+    out[key] = res.rawBody ?? '';
+  };
+  await get('GET /result', '/result', { date: D });
+  await get('GET /results', '/results');
+  await get('GET /friends/today', '/friends/today', { date: D });
+  await get('GET /solution', '/solution', { date: D });
+  await get('GET /stats', '/stats');
+  // A submit that fails validation must not leak the optimal on its way out.
+  // A submit that SUCCEEDS is the moment the identity gains a result for D, so
+  // revealing par there is the contract, not a leak — hence the failing shape.
+  const bad = await call(h.app, 'POST', '/score/submit', {
+    cookie,
+    body: { date: D, attemptId: 'nope', directions: ['U'], clientElapsedMs: 1000 },
+  });
+  out['POST /score/submit'] = bad.rawBody ?? '';
+  return out;
+}
+
+describe('hidden-optimal invariant: corpus completeness', () => {
+  it('every registered route is classified as swept or exempt', () => {
+    const classified = new Set<string>([...SWEPT, ...Object.keys(EXEMPT)]);
+    const unclassified = appRouteKeys().filter((k) => !classified.has(k));
+    expect(
+      unclassified,
+      'New route(s) registered with no hidden-optimal classification. Add each to ' +
+        'SWEPT (if it can carry a date optimal) or to EXEMPT with a reason. ' +
+        'Silently omitting a route is how the original bug survived.',
+    ).toEqual([]);
+  });
+
+  it('no exempt route is exempt without a stated reason', () => {
+    for (const [route, reason] of Object.entries(EXEMPT)) {
+      expect(reason.trim().length, `${route} has an empty exemption reason`).toBeGreaterThan(0);
+    }
+  });
+
+  it('classification does not drift from the router', () => {
+    // A route removed from the app but left in a list is stale bookkeeping that
+    // would quietly shrink the sweep.
+    const registered = new Set(appRouteKeys());
+    const stale = [...SWEPT, ...Object.keys(EXEMPT)].filter((k) => !registered.has(k));
+    expect(stale, 'classified routes that no longer exist on the router').toEqual([]);
+  });
+});
+
+describe('hidden-optimal invariant: no surface reveals an optimal pre-result', () => {
+  it('D is the current puzzle under the harness clock', () => {
+    // Guards the guard: outside the window /friends/today hides everything
+    // anyway, so the friends assertion would pass with no gate at all.
+    expect(isCurrentPuzzle(D, NOW)).toBe(true);
+  });
+
+  it('the fixture optimal cannot collide with incidental digits', () => {
+    // If OPTIMAL appeared inside the date or a plausible streak/time value,
+    // a clean body could fail and the natural repair — reverting to a parsed
+    // field check — would discard the property this suite exists to hold.
+    expect(D).not.toContain(String(OPTIMAL));
+    expect(String(MOVES)).not.toBe(String(OPTIMAL));
+  });
+
+  it('withholds the optimal from every swept endpoint when the viewer has no result', async () => {
+    const { h, viewer } = await fixture();
+    const bodies = await sweep(h, viewer);
+
+    expect(Object.keys(bodies).sort()).toEqual([...SWEPT].sort());
+    for (const [route, raw] of Object.entries(bodies)) {
+      expect(raw, `${route} leaked D's optimal count to an identity with no result for D`).not.toContain(
+        String(OPTIMAL),
+      );
+    }
+  });
+
+  it('positive control: the same sweep reveals it once the viewer holds a result', async () => {
+    // Without this, the suite passes whenever the fixture has no optimal to
+    // leak — the vacuous-guard failure mode this whole file is aimed at.
+    const { h, viewer } = await fixture();
+    seedResult(h.ddb, 'sub-viewer', D, { moves: MOVES, optimalMoves: OPTIMAL });
+    const bodies = await sweep(h, viewer);
+
+    const revealing = Object.entries(bodies).filter(([, raw]) => raw.includes(String(OPTIMAL)));
+    expect(
+      revealing.map(([route]) => route),
+      'no endpoint revealed the optimal even to an identity holding a result — ' +
+        'the sweep is not actually exercising anything',
+    ).not.toEqual([]);
+  });
+});
