@@ -10,52 +10,64 @@
  * FriendsView — which is where the optimal was being published. A per-view
  * assertion cannot catch the view nobody thought to write one for.
  *
- * WHY THE CORPUS COMES FROM VIEW_NAMES. Same reason the API half reads the
- * router: a hand-written list only covers what someone remembered. Every view
- * the app can route to must be classified here as MOUNTED or EXEMPT-with-a-
- * reason, so adding one fails this suite until somebody decides which it is.
+ * WHY THE CORPUS COMES FROM THE SHELL'S OWN REGISTRY. A hand-written list only
+ * covers what someone remembered. `DEFAULT_VIEWS` in app.tsx is the map the
+ * shell actually mounts and is exhaustive by type over ViewName, so this file
+ * reads components from there rather than re-associating names to components
+ * by hand. Classifying a view is a decision recorded here; which component a
+ * name resolves to is not this file's to restate. 2026-08-20-002 points two
+ * names at one component — exactly when a hand table drifts unnoticed.
  *
- * WHY EACH MOUNTED VIEW DECLARES A `ready` MARKER. The first version of this
- * file waited only for the container to be non-empty, which a "Loading…"
- * placeholder satisfies immediately — so it asserted against a spinner and
- * passed with BOTH gates reverted. Waiting for the view's own loaded marker is
- * what makes the sweep capable of failing at all.
+ * TWO EARLIER VERSIONS OF THIS FILE COULD NOT FAIL, IN DIFFERENT WAYS.
+ *   1. It waited only for a non-empty container, which "Loading…" satisfies,
+ *      so it asserted against a spinner.
+ *   2. Its fixture returned `result: null`, so the payload held no optimal to
+ *      leak — deleting the client gate left it green anyway.
+ * The second matters most: this half guards the CLIENT, so its fixture must
+ * carry board fields the client is responsible for suppressing. Hence the
+ * deliberately un-gated payload below, and the positive control.
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup } from '@solidjs/testing-library';
-import type { Component } from 'solid-js';
 import { VIEW_NAMES, type ViewName } from '../src/router';
-import { ArchiveView } from '../src/archive/ArchiveView';
-import { FriendsView } from '../src/friends/FriendsView';
-import { TodayView } from '../src/attempt/TodayView';
+import { DEFAULT_VIEWS } from '../src/app';
 
 /** The date under test. The viewing identity holds NO result for it. */
 const D = '2026-08-14';
 
 /**
- * Distinctive three-digit values, same reasoning as the API half: the sweep
- * asserts on serialized DOM, and a small optimal collides with incidental
- * digits (dates, streaks, times) — which makes the guard fail for the wrong
- * reason, and the natural repair is to weaken it.
+ * Distinctive three-digit values: the sweep asserts on serialized DOM, and a
+ * small optimal collides with incidental digits (dates, streaks, times), which
+ * makes the guard fail for the wrong reason — and the natural repair to a
+ * wrong-reason failure is to weaken the guard.
  */
 const OPTIMAL = 137;
 const MOVES = 139;
+const TIME_MS = 443_000;
 
 /**
- * Views that can render a date's board result, so they must be swept. `ready`
- * is the testid proving the view finished loading — see the header note.
+ * Views swept by this file, with the testid proving the view finished loading.
+ * A static wrapper testid is NOT a valid marker — each is asserted absent on
+ * first synchronous render below.
  */
-const MOUNTED: Partial<Record<ViewName, { view: Component; ready: string }>> = {
-  today: { view: TodayView, ready: 'view-today' },
-  archive: { view: ArchiveView, ready: 'view-archive' },
-  friends: { view: FriendsView, ready: 'friend-item' },
+const MOUNTED: Partial<Record<ViewName, { ready: string }>> = {
+  friends: { ready: 'friend-item' },
 };
 
 /**
- * Views excluded from the sweep, with the reason. A view here is a decision,
+ * Views excluded from the sweep, with the reason. An exemption is a decision,
  * not an omission — that is the point of forcing classification.
  */
 const EXEMPT: Partial<Record<ViewName, string>> = {
+  today:
+    "renders AttemptFlow, which shows only the VIEWER'S OWN attempt — it never " +
+    "receives another identity's board data, and its pre-result optimal-hiding " +
+    'is covered by attempt.test.tsx "hidden par before the result". Mounting it ' +
+    'here against a stub that 404s /result and /puzzles would assert on an error ' +
+    'state and prove nothing.',
+  archive:
+    'same as today — the day view mounts that same AttemptFlow over the viewer\'s ' +
+    'own result, and the list view renders dates, not board fields.',
   tutorial:
     'the tutorial board belongs to no date and carries no result to spoil, so ' +
     'CONCEPTS.md permits it to show its optimal freely',
@@ -66,11 +78,12 @@ const EXEMPT: Partial<Record<ViewName, string>> = {
 };
 
 /**
- * Every network call answers as "this identity has played nothing". The
- * friends payload carries a friend who HAS played with the board fields
- * withheld — the exact configuration that produced the production bug.
+ * The friends payload is deliberately UN-GATED when `viewerPlayed` is false:
+ * that combination is what a pre-fix server sent, and the API half proves the
+ * current server never sends it. Here it makes the client's own suppression
+ * the only thing between the fixture and the DOM.
  */
-function stubEmptyIdentity() {
+function stubFriends(viewerPlayed: boolean) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
@@ -82,19 +95,21 @@ function stubEmptyIdentity() {
         }) as unknown as Response;
 
       if (url.endsWith('/me')) return json({ signedIn: true, user: { displayName: 'Mo' } });
-      if (url.includes('/result?')) return json({ code: 'not-found', retryable: false }, 404);
-      if (url.endsWith('/results')) return json([]);
-      if (url.includes('/solution')) return json({ code: 'not-found', retryable: false }, 404);
-      if (url.includes('/streak')) return json({ streak: 0 });
+      if (url.endsWith('/friends/invite')) return json({ token: 'ab'.repeat(16) });
       if (url.includes('/friends/today')) {
         return json({
           date: D,
-          viewerPlayed: false,
-          friends: [{ friendId: 'sub-a', displayName: 'Alice', streak: 3, result: null }],
+          viewerPlayed,
+          friends: [
+            {
+              friendId: 'sub-a',
+              displayName: 'Alice',
+              streak: 3,
+              result: { moves: MOVES, optimalMoves: OPTIMAL, timeMs: TIME_MS },
+            },
+          ],
         });
       }
-      if (url.endsWith('/friends/invite')) return json({ token: 'ab'.repeat(16) });
-      if (url.includes('/puzzles/')) return json({ code: 'not-found' }, 404);
       return json({}, 404);
     }),
   );
@@ -106,7 +121,6 @@ function serialized(container: HTMLElement): string {
 }
 
 beforeEach(() => {
-  stubEmptyIdentity();
   window.location.hash = '#/';
 });
 
@@ -117,13 +131,13 @@ afterEach(() => {
 });
 
 describe('hidden-optimal (views): corpus completeness', () => {
-  it('every routable view is classified as mounted or exempt', () => {
+  it('every routable view is classified as swept or exempt', () => {
     const classified = new Set<string>([...Object.keys(MOUNTED), ...Object.keys(EXEMPT)]);
     const unclassified = VIEW_NAMES.filter((v) => !classified.has(v));
     expect(
       unclassified,
-      'New view(s) in VIEW_NAMES with no hidden-optimal classification. Add each ' +
-        'to MOUNTED (if it can render a date optimal) or to EXEMPT with a reason.',
+      'New view(s) in VIEW_NAMES with no hidden-optimal classification. Add each to ' +
+        "MOUNTED (if it can render another identity's board data) or to EXEMPT with a reason.",
     ).toEqual([]);
   });
 
@@ -138,15 +152,33 @@ describe('hidden-optimal (views): corpus completeness', () => {
     const stale = [...Object.keys(MOUNTED), ...Object.keys(EXEMPT)].filter((v) => !routable.has(v));
     expect(stale, 'classified views that are no longer routable').toEqual([]);
   });
+
+  it('every swept view resolves through the shell registry', () => {
+    for (const name of Object.keys(MOUNTED) as ViewName[]) {
+      expect(DEFAULT_VIEWS[name], `${name} has no component in DEFAULT_VIEWS`).toBeTruthy();
+    }
+  });
 });
 
 describe('hidden-optimal (views): no view reveals an optimal pre-result', () => {
   for (const [name, entry] of Object.entries(MOUNTED)) {
-    const View = entry.view;
-    it(`${name} shows no optimal to an identity with no result`, async () => {
+    const View = DEFAULT_VIEWS[name as ViewName]!;
+
+    it(`${name}'s ready marker is genuinely post-load`, () => {
+      // Guards the guard: a static wrapper testid resolves on first render, so
+      // the sweep below would assert against an unsettled DOM.
+      stubFriends(false);
       const r = render(() => <View />);
-      // Wait for the view's OWN loaded marker. Asserting before this is how a
-      // sweep like this goes vacuous — a spinner contains no optimal either.
+      expect(
+        r.queryByTestId(entry.ready),
+        `${entry.ready} is present on first synchronous render — it is a wrapper, not a ` +
+          'loaded-state marker, so the sweep would assert against a spinner',
+      ).toBeNull();
+    });
+
+    it(`${name} suppresses board fields when the viewer has not played`, async () => {
+      stubFriends(false);
+      const r = render(() => <View />);
       expect(await r.findByTestId(entry.ready), `${name} never loaded`).toBeTruthy();
 
       const dom = serialized(r.container);
@@ -154,10 +186,25 @@ describe('hidden-optimal (views): no view reveals an optimal pre-result', () => 
       expect(dom, `${name} rendered a move count for an unplayed board`).not.toContain(
         String(MOVES),
       );
+      expect(dom, `${name} rendered a time for an unplayed board`).not.toContain(String(TIME_MS));
       // The friends surface labels the optimal "best", not "optimal" — an
       // /optimal/i check alone would have missed the original bug entirely.
       expect(dom).not.toMatch(/\boptimal\b/i);
       expect(dom).not.toMatch(/\bbest\b/i);
+    });
+
+    it(`${name} DOES render them once the viewer has played (positive control)`, async () => {
+      // Without this, a fixture that stops carrying an optimal makes the test
+      // above unfalsifiable and nothing notices.
+      stubFriends(true);
+      const r = render(() => <View />);
+      expect(await r.findByTestId(entry.ready)).toBeTruthy();
+
+      const dom = serialized(r.container);
+      expect(dom, `${name} withheld the optimal from an identity that HAS played`).toContain(
+        String(OPTIMAL),
+      );
+      expect(dom).toContain(String(MOVES));
     });
   }
 });

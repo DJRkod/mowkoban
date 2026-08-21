@@ -37,7 +37,11 @@ const NAV_ITEMS: { name: ViewName; label: string }[] = [
   { name: 'about', label: 'About' },
 ];
 
-const DEFAULT_VIEWS: Record<ViewName, Component> = {
+/** The name -> component map the shell mounts. Exported so the hidden-optimal
+ * view sweep reads components from the same registry rather than keeping its
+ * own hand-written copy, which would drift the moment two names share one
+ * component. */
+export const DEFAULT_VIEWS: Record<ViewName, Component> = {
   today: TodayView,
   stats: StatsView,
   archive: ArchiveView,

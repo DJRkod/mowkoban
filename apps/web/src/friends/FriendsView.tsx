@@ -91,10 +91,13 @@ const InviteBlock: Component<{ token: string; onToken: (token: string) => void }
   );
 };
 
-/** One friend row: name, today's result or unplayed marker, streak, remove.
+/** One friend row: name, the result or the unplayed marker, streak, remove.
  *
- * `gated` means the viewer has not played this date, so the server withheld
- * every board field. The row then shows name, streak, and remove — and NOT the
+ * `gated` means "board fields are not confirmed safe to show" — either the
+ * server withheld them because the viewer has not played, or the response
+ * never said (an old API, a failed load). It is deliberately NOT the negation
+ * of the notice's condition: absence must hide the board while leaving the
+ * notice silent. The row then shows name, streak, and remove — and NOT the
  * unplayed marker, which asserts "this friend hasn't played" and would be a
  * false claim about a friend who has. */
 const FriendRow: Component<{
@@ -189,8 +192,21 @@ const FriendsHome: Component = () => {
     })();
   });
 
-  /** The gate is closed and we know it — not merely absent (see viewerPlayed). */
+  /**
+   * Two derived signals, deliberately NOT one, because the safe default differs.
+   *
+   * `gated` drives the NOTICE and fails open: only an explicit `false` claims
+   * the viewer has not played, so a failed or absent response never asserts
+   * something false about them (F5/KTD10).
+   *
+   * `showBoard` drives the BOARD FIELDS and fails closed: they render only on
+   * an explicit `true`. An earlier version used `!gated()` for both, which made
+   * an absent `viewerPlayed` render moves and optimal — so an old API paired
+   * with this build reinstated the exact leak this change closes. Absence is
+   * not permission.
+   */
   const gated = () => viewerPlayed() === false;
+  const showBoard = () => viewerPlayed() === true;
 
   return (
     <Switch>
@@ -224,7 +240,7 @@ const FriendsHome: Component = () => {
                     for the primary slot (AE4). */}
                 <Show when={gated()}>
                   <p data-testid="gated-notice" class="friends__gated" role="status">
-                    Today's results unlock once you've played.{' '}
+                    Results for the current puzzle unlock once you've played.{' '}
                     <a href={viewHref('today')}>Play the current puzzle</a>
                   </p>
                 </Show>
@@ -233,7 +249,7 @@ const FriendsHome: Component = () => {
                     {(entry) => (
                       <FriendRow
                         entry={entry}
-                        gated={gated()}
+                        gated={!showBoard()}
                         onRemoved={(friendId) =>
                           setFriends((prev) => prev?.filter((f) => f.friendId !== friendId))
                         }

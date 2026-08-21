@@ -17,7 +17,7 @@ execution: code
 - **Product authority:** This plan owns the per-identity gate on the friends daily list and the client's pre-result state for that surface. It does not own the leaderboard reshape or the removal of streaks — those are [2026-08-20-002](2026-08-20-002-feat-leaderboard-replaces-friends-plan.md), which builds on the gate this plan establishes.
 - **Authority hierarchy:** Product Contract > Planning Contract > Implementation Units. If implementation contradicts a KTD, stop and surface rather than improvise.
 - **Stop conditions:** Stop and surface if closing the gate would make the invite/onboarding flow unreachable for a player who has not yet played, or if the same leak is found on a third surface not named here.
-- **Rollback:** Redeploy, **web before API**. No data migration and no contract field removed, but U1 *adds* the `viewerPlayed` boolean — so rolling the API back while the new web build is live leaves that build reading `undefined`, treating every viewer as un-played, and hiding friends' results permanently. Roll the client back first.
+- **Rollback:** Redeploy, **API before web**. No data migration and no contract field removed; U1 *adds* the `viewerPlayed` boolean, and the client fails **closed** on its absence — board fields render only on an explicit `true`. So rolling the API back first leaves the new web build hiding friends' results: degraded, but it neither leaks nor asserts anything false. Rolling the *web* back first is the worse order — it pairs the old client, which has no gate, with the gating API, so every friend renders "Not played yet" including friends who have played, which is exactly the false claim F1 forbids. **This line said the opposite until the 2026-08-21 code review.** Its original reasoning assumed absence would hide results; the first implementation actually rendered them, which would have reinstated the leak on an API-first rollback. Both the code and the order are corrected.
 - **Tracking:** [#28](https://github.com/DJRkod/mowkoban/issues/28). Blocks [#29](https://github.com/DJRkod/mowkoban/issues/29).
 - **Open blockers:** None. (The Summary's citation of `docs/solutions/best-practices/paired-boundaries-need-an-invariant-test.md` was briefly dead on this branch; PR #27 merged 2026-08-21 and the file is readable.)
 
@@ -266,7 +266,7 @@ Two things the diagram is drawn to make unmissable. `viewerPlayed` is read *befo
 ## Definition of Done
 
 - `GET /friends/today` returns no `moves`, `optimalMoves`, or `timeMs` for any friend when the requesting identity holds no live result for the requested date.
-- The gate is the `/solution` per-identity gate in shape and behavior, including beta-row acceptance, and runs before the per-friend fan-out.
+- The gate is the `/solution` per-identity gate in shape and behavior, including beta-row acceptance, and is the **same function** (`holdsLiveResult`), not a matching copy. It gates the per-friend **result read**; per KTD7 it does not and cannot eliminate the fan-out, because the user-row reads and `deriveStreak` must still run for R3.
 - Friend names, ids, the remove action, and the invite/onboarding path all work unchanged in the gated state.
 - The friends view distinguishes "you have not played" from "your friend has not played" and links to the puzzle.
 - `streak` is present and correct on every gated entry — retained, not zeroed or dropped.

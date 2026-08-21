@@ -330,6 +330,12 @@ describe('GET /friends/today', () => {
     const { alice, bob } = await twoUsers(h);
     await befriend(h, alice, bob);
     seedResult(h.ddb, 'sub-b', TODAY, { late: true, moves: 33, optimalMoves: 10 });
+    // Alice's own result opens the per-identity gate, so the LATE filter is the
+    // only thing left producing `result: null`. Without it this test passes
+    // with `!row.late` deleted from routes.ts — the gate hides the row before
+    // lateness is ever consulted, and this is the only post-launch coverage of
+    // late/archive hiding.
+    seedResult(h.ddb, 'sub-a', TODAY);
 
     const res = await call(h.app, 'GET', '/friends/today', {
       cookie: alice,
@@ -516,6 +522,25 @@ describe('GET /friends/today per-identity gate', () => {
     expect(res.body.viewerPlayed).toBe(false);
     expect(res.body.friends).toEqual([
       { friendId: 'sub-b', displayName: 'Bob', streak: 1, result: null },
+    ]);
+  });
+
+  it('an unplayed friend still reads as unplayed once the gate is open', async () => {
+    // The most common real state, and it lost its coverage when the
+    // mutual-visibility test was reconciled by giving Bob a result. With the
+    // gate open, `result: null` must come from Bob genuinely not having played
+    // — a phantom or partial result object here would otherwise ship unseen.
+    const h = makeHarness();
+    const { alice, bob } = await twoUsers(h);
+    await befriend(h, alice, bob);
+    seedResult(h.ddb, 'sub-a', TODAY); // viewer only; Bob unseeded
+    const res = await call(h.app, 'GET', '/friends/today', {
+      cookie: alice,
+      query: { date: TODAY },
+    });
+    expect(res.body.viewerPlayed).toBe(true);
+    expect(res.body.friends).toEqual([
+      { friendId: 'sub-b', displayName: 'Bob', streak: 0, result: null },
     ]);
   });
 

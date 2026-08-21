@@ -239,7 +239,10 @@ describe('FriendsView pre-result (gated) state', () => {
   it('renders the notice with the committed copy and a link to the puzzle', async () => {
     const r = await renderGated();
     const notice = await r.findByTestId('gated-notice');
-    expect(notice.textContent).toContain("Today's results unlock once you've played.");
+    // "Current puzzle", not "Today": CONCEPTS.md retires unqualified "Today"
+    // because west of Central the puzzle arrives during the previous evening,
+    // and AGENTS.md makes those terms binding on user-facing wording.
+    expect(notice.textContent).toContain("Results for the current puzzle unlock once you've played.");
     const link = notice.querySelector('a')!;
     expect(link.textContent).toBe('Play the current puzzle');
     expect(link.getAttribute('href')).toBe('#/');
@@ -316,6 +319,30 @@ describe('FriendsView pre-result (gated) state', () => {
     await r.findByTestId('friend-item');
     expect(r.queryByTestId('gated-notice')).toBeNull();
     expect(r.container.textContent).toMatch(/not played yet/i);
+  });
+
+  it('an absent viewerPlayed hides board fields and stays silent', async () => {
+    // The old-API / new-web skew, and the case that decides which rollback
+    // order is safe. Absence must fail CLOSED for board fields (or the leak
+    // returns) and fail OPEN for the notice (or a player who just finished is
+    // told they have not played). One derived signal cannot do both.
+    todayResponse = {
+      date: '2026-08-14',
+      friends: [
+        {
+          friendId: 'sub-a',
+          displayName: 'Alice',
+          streak: 4,
+          result: { moves: 139, optimalMoves: 137, timeMs: 44_000 },
+        },
+      ],
+    } as unknown as FriendsTodayResponse; // deliberately omits viewerPlayed
+    const r = render(() => <FriendsView />);
+    await r.findByTestId('friend-item');
+
+    expect(r.container.innerHTML).not.toContain('137');
+    expect(r.container.innerHTML).not.toContain('139');
+    expect(r.queryByTestId('gated-notice')).toBeNull();
   });
 
   it('a failed load shows an error line, not the notice and not onboarding (F5)', async () => {

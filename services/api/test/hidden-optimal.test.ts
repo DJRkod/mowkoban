@@ -45,16 +45,38 @@ const D = TODAY;
  */
 const OPTIMAL = 137;
 const MOVES = 139;
+const TIME_MS = 443_000;
 
-/** Every route the app registers must appear in exactly one of these lists. */
+/**
+ * Routes swept for a leak. Every route the app registers must appear in
+ * exactly one of SWEPT / EXEMPT.
+ *
+ * `GET /stats` is NOT here despite carrying optimal-DERIVED values: it emits
+ * `averageOverOptimal` and `best` over the viewer's own games and can never
+ * contain a specific date's optimal, so sweeping it was coverage theatre. The
+ * view half reached the same conclusion about the stats view; the two halves
+ * now agree.
+ */
 const SWEPT = [
   'GET /result',
   'GET /results',
   'GET /friends/today',
   'GET /solution',
-  'GET /stats',
   'POST /score/submit',
 ] as const;
+
+/**
+ * Of the swept routes, those that MUST reveal the optimal once the viewer
+ * holds a result. Asserted per-route: an aggregate "at least one revealed it"
+ * check lets a route silently stop participating while another covers for it —
+ * which is the same not-empty-vs-not-incomplete distinction this file's header
+ * makes about the corpus.
+ *
+ * `GET /solution` is absent because D is the current puzzle under the harness
+ * clock, so `isRouteRevealed` is false for everyone and it 404s in both
+ * directions. It stays SWEPT (it must not leak) but cannot be a control.
+ */
+const REVEALS_WHEN_PLAYED = ['GET /result', 'GET /results', 'GET /friends/today'] as const;
 
 /**
  * Routes that cannot carry a date's optimal count, with the reason. A route
@@ -63,6 +85,9 @@ const SWEPT = [
  */
 const EXEMPT: Record<string, string> = {
   'GET /me': 'session presence and display name only; no per-date data',
+  'GET /stats':
+    "aggregates over the viewer's OWN games (averageOverOptimal, best); a derived " +
+    "deviation, never a specific date's optimal",
   'GET /streak': 'a streak integer derived from which dates were played, never a move count',
   'GET /owner/stats': 'owner-allowlisted aggregate; carries mean over-optimal, never a date optimal',
   'GET /friends/invite-info': 'inviter display name only, by contract',
@@ -94,12 +119,21 @@ async function fixture(): Promise<{ h: Harness; viewer: string }> {
 
   // Mutual edge, created the only way it can be — the explicit confirm POST.
   const invite = await call(h.app, 'POST', '/friends/invite', { cookie: friend });
-  await call(h.app, 'POST', '/friends/confirm', {
+  const confirm = await call(h.app, 'POST', '/friends/confirm', {
     cookie: viewer,
     body: { token: invite.body.token },
   });
+  // Assert the edge exists. Without this, a change to the invite shape or the
+  // rate limiter leaves an empty friends list whose body trivially lacks 137,
+  // and the sweep reports the friends surface as covered while exercising
+  // nothing.
+  if (confirm.status !== 200) throw new Error(`fixture: confirm failed (${confirm.status})`);
 
-  seedResult(h.ddb, 'sub-friend', D, { moves: MOVES, optimalMoves: OPTIMAL });
+  seedResult(h.ddb, 'sub-friend', D, {
+    moves: MOVES,
+    optimalMoves: OPTIMAL,
+    timeMs: TIME_MS,
+  });
   h.ddb.seed('bank', {
     date: D,
     kind: 'day',
@@ -122,13 +156,22 @@ async function sweep(h: Harness, cookie: string): Promise<Record<string, string>
   await get('GET /results', '/results');
   await get('GET /friends/today', '/friends/today', { date: D });
   await get('GET /solution', '/solution', { date: D });
-  await get('GET /stats', '/stats');
   // A submit that fails validation must not leak the optimal on its way out.
   // A submit that SUCCEEDS is the moment the identity gains a result for D, so
   // revealing par there is the contract, not a leak — hence the failing shape.
+  //
+  // The directions are a legal-but-incomplete route rather than garbage: with
+  // an illegal move the referee rejects at the legality check, several steps
+  // before `day.optimalMoves` is ever read, so the call would exercise a path
+  // that structurally cannot leak and read as covered anyway.
   const bad = await call(h.app, 'POST', '/score/submit', {
     cookie,
-    body: { date: D, attemptId: 'nope', directions: ['U'], clientElapsedMs: 1000 },
+    body: {
+      date: D,
+      attemptId: 'incomplete-attempt',
+      directions: gen.solution.directions.slice(0, 1),
+      clientElapsedMs: 1000,
+    },
   });
   out['POST /score/submit'] = bad.rawBody ?? '';
   return out;
@@ -182,9 +225,14 @@ describe('hidden-optimal invariant: no surface reveals an optimal pre-result', (
 
     expect(Object.keys(bodies).sort()).toEqual([...SWEPT].sort());
     for (const [route, raw] of Object.entries(bodies)) {
-      expect(raw, `${route} leaked D's optimal count to an identity with no result for D`).not.toContain(
-        String(OPTIMAL),
-      );
+      // All three board fields, not just the optimal. KTD1: a friend's move
+      // count bounds par on its own, so a regression that strips optimalMoves
+      // and keeps moves is still the leak. The view half already asserted all
+      // three; asserting fewer here made the two halves disagree about what
+      // the shared invariant is.
+      expect(raw, `${route} leaked D's optimal count`).not.toContain(String(OPTIMAL));
+      expect(raw, `${route} leaked D's move count`).not.toContain(String(MOVES));
+      expect(raw, `${route} leaked the friend's time`).not.toContain(String(TIME_MS));
     }
   });
 
@@ -195,11 +243,18 @@ describe('hidden-optimal invariant: no surface reveals an optimal pre-result', (
     seedResult(h.ddb, 'sub-viewer', D, { moves: MOVES, optimalMoves: OPTIMAL });
     const bodies = await sweep(h, viewer);
 
-    const revealing = Object.entries(bodies).filter(([, raw]) => raw.includes(String(OPTIMAL)));
+    const revealing = Object.entries(bodies)
+      .filter(([, raw]) => raw.includes(String(OPTIMAL)))
+      .map(([route]) => route)
+      .sort();
+    // Per-route, not "at least one". An aggregate check lets a route stop
+    // participating — a renamed query param, a 400, a broken fixture edge —
+    // while another route keeps the control green, which is the same
+    // not-empty-vs-not-incomplete mistake the corpus check exists to avoid.
     expect(
-      revealing.map(([route]) => route),
-      'no endpoint revealed the optimal even to an identity holding a result — ' +
-        'the sweep is not actually exercising anything',
-    ).not.toEqual([]);
+      revealing,
+      'a route that should reveal the optimal to a played identity did not — it is ' +
+        'no longer being exercised, so its entry in the negative sweep proves nothing',
+    ).toEqual([...REVEALS_WHEN_PLAYED].sort());
   });
 });
