@@ -8,6 +8,14 @@
  *   POST /friends/remove             unfriend, both directions, idempotent
  *   GET  /friends/today              each friend's official result + streak for a date
  *
+ * The today list applies TWO gates before it will show any board field: the
+ * date must be the current puzzle, AND the requesting identity must hold a
+ * recorded result for it (score/holdsLiveResult, shared with GET /solution).
+ * Without the second gate the list published the day's optimal count to a
+ * player who had not played — the hidden-optimal rule broken by a surface that
+ * never checked the viewer. Name, id, and streak are not board-derived and
+ * survive both gates so the list stays usable.
+ *
  * Table shapes MATCH the deletion sweep in auth/deleteAccount.ts (R31):
  *   edge:         { userId: A, friendId: B } + mirror { userId: B, friendId: A }
  *   invite token: { userId: A, friendId: 'invite#<tok>' }
@@ -37,6 +45,7 @@ import { ApiFailure, clientIp, type BaseDeps, type RequestContext, type Router }
 import { hashId } from '../lib/log';
 import { requireSession, type DocClientLike } from '../auth/sessions';
 import { createMintLimiter, type MintLimiter } from '../score/rateLimit';
+import { holdsLiveResult } from '../score/holdsLiveResult';
 import { liveItem } from '../score/ttl';
 import { isCurrentPuzzle, requireDate } from '../score/window';
 import { deriveStreak } from '../stats/streak';
@@ -235,6 +244,22 @@ export function registerFriendRoutes(router: Router<FriendsDeps>): void {
     // Only the live puzzle can show results at all (R27 window semantics);
     // official (late:false) rows only, never archive.
     const dateInWindow = isCurrentPuzzle(date, nowMs);
+    // PER-IDENTITY GATE: the same one GET /solution applies, shared so the two
+    // cannot drift (KTD2). Computed from the viewer's own row alone and
+    // deliberately NOT from `dateInWindow`, so it stays true for a viewer who
+    // played an out-of-window date — the client renders different copy for
+    // "you haven't played" than for "nobody has played yet".
+    const viewerPlayed = await holdsLiveResult(
+      ctx.ddb,
+      ctx.config.tables.results,
+      session.userId,
+      date,
+      nowMs,
+    );
+    // Board fields need BOTH gates. Friend name, id, and streak need neither:
+    // they carry nothing about this date's board, and the list has to stay
+    // usable (remove, onboarding) before the viewer has played.
+    const showResults = dateInWindow && viewerPlayed;
 
     const rows = await partitionRows(ctx, session.userId);
     const friendIds = rows
@@ -248,7 +273,7 @@ export function registerFriendRoutes(router: Router<FriendsDeps>): void {
           ctx.ddb.send(
             new GetCommand({ TableName: ctx.config.tables.users, Key: { userId: friendId } }),
           ),
-          dateInWindow
+          showResults
             ? ctx.ddb
                 .send(
                   new GetCommand({
@@ -276,6 +301,7 @@ export function registerFriendRoutes(router: Router<FriendsDeps>): void {
 
     const response: FriendsTodayResponse = {
       date,
+      viewerPlayed,
       friends: entries.filter((e): e is FriendTodayEntry => e !== undefined),
     };
     return { status: 200, body: response };

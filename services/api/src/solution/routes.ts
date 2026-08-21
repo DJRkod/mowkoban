@@ -22,7 +22,7 @@ import { GetCommand } from '@aws-sdk/lib-dynamodb';
 import type { Direction } from '@mowkoban/game-core';
 import { ApiFailure, type BaseDeps, type RequestContext, type Router } from '../lib/http';
 import { resolveIdentity, type DocClientLike } from '../auth/sessions';
-import { liveItem } from '../score/ttl';
+import { holdsLiveResult } from '../score/holdsLiveResult';
 import { isRouteRevealed, requireDate } from '../score/window';
 
 export interface SolutionDeps extends BaseDeps {
@@ -53,13 +53,12 @@ export function registerSolutionRoutes(router: Router<SolutionDeps>): void {
     // everyone, including identities that already finished it.
     if (!isRouteRevealed(date, ctx.now())) throw notFound();
 
-    // Gate 2 (PER-IDENTITY): the identity must hold a recorded result.
+    // Gate 2 (PER-IDENTITY): the identity must hold a recorded result. Shared
+    // with GET /friends/today via holdsLiveResult — one implementation, so the
+    // two surfaces cannot drift apart (KTD2).
     const identityId = await resolveIdentity(ctx);
     if (!identityId) throw notFound();
-    const resultRes = await ctx.ddb.send(
-      new GetCommand({ TableName: ctx.config.tables.results, Key: { identityId, date } }),
-    );
-    if (!liveItem(resultRes.Item as { expiresAt?: number } | undefined, ctx.now())) {
+    if (!(await holdsLiveResult(ctx.ddb, ctx.config.tables.results, identityId, date, ctx.now()))) {
       throw notFound();
     }
 

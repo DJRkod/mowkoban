@@ -95,6 +95,9 @@ describe('happy path: invite -> confirm -> mutual visibility', () => {
     const h = makeHarness();
     const { alice, bob } = await twoUsers(h);
     seedResult(h.ddb, 'sub-a', TODAY, { moves: 11, optimalMoves: 10, timeMs: 42_000 });
+    // Bob must have played too, or the per-identity gate withholds Alice's
+    // result from him and this stops being a test of MUTUAL visibility.
+    seedResult(h.ddb, 'sub-b', TODAY, { moves: 15, optimalMoves: 10, timeMs: 51_000 });
     await befriend(h, alice, bob);
 
     const forAlice = await call(h.app, 'GET', '/friends/today', {
@@ -103,8 +106,14 @@ describe('happy path: invite -> confirm -> mutual visibility', () => {
     });
     expect(forAlice.status).toBe(200);
     expect(forAlice.body.date).toBe(TODAY);
+    expect(forAlice.body.viewerPlayed).toBe(true);
     expect(forAlice.body.friends).toEqual([
-      { friendId: 'sub-b', displayName: 'Bob', streak: 0, result: null },
+      {
+        friendId: 'sub-b',
+        displayName: 'Bob',
+        streak: 1,
+        result: { moves: 15, optimalMoves: 10, timeMs: 51_000 },
+      },
     ]);
 
     const forBob = await call(h.app, 'GET', '/friends/today', {
@@ -295,6 +304,10 @@ describe('GET /friends/today', () => {
     const { alice, bob } = await twoUsers(h);
     await befriend(h, alice, bob);
     seedResult(h.ddb, 'sub-b', TODAY, { moves: 12, optimalMoves: 10 });
+    // Alice must hold her own result so the per-identity gate is open; this
+    // test isolates the WINDOW boundary, and without it both reads would be
+    // null for the other reason and the boundary would go unexercised.
+    seedResult(h.ddb, 'sub-a', TODAY);
 
     // One millisecond before 2026-09-15 releases, TODAY is still current.
     h.clock.now = Date.parse('2026-09-15T05:00:00Z') - 1;
@@ -336,6 +349,10 @@ describe('GET /friends/today', () => {
     seedResult(h.ddb, 'sub-b', '2026-09-12');
     seedResult(h.ddb, 'sub-b', '2026-09-13');
     seedResult(h.ddb, 'sub-b', TODAY);
+    // Alice's own result opens the per-identity gate so the `result` half of
+    // this assertion still exercises something. The `streak` half deliberately
+    // does not depend on it — see the gated-streak test below.
+    seedResult(h.ddb, 'sub-a', TODAY);
     const res = await call(h.app, 'GET', '/friends/today', {
       cookie: alice,
       query: { date: TODAY },
@@ -369,5 +386,148 @@ describe('GET /friends/today', () => {
       query: { date: 'nope' },
     });
     expect(res.status).toBe(400);
+  });
+});
+
+/* The per-identity gate (U1 / R1-R3).
+ *
+ * This is the coverage the suite never had. Before it, two assertions here
+ * encoded the leak as the specification — they asserted `optimalMoves` came
+ * back for a viewer with no result of their own, and they were correct about
+ * the payload and wrong about what it should be.
+ */
+describe('GET /friends/today per-identity gate', () => {
+  /** Alice and Bob are friends; Bob has played D at distinctive values. */
+  async function gated(date = TODAY) {
+    const h = makeHarness();
+    const { alice, bob } = await twoUsers(h);
+    await befriend(h, alice, bob);
+    seedResult(h.ddb, 'sub-b', date, { moves: 139, optimalMoves: 137, timeMs: 44_000 });
+    return { h, alice, bob };
+  }
+
+  it('withholds every board field while the viewer holds no result (AE1)', async () => {
+    const { h, alice } = await gated();
+    const res = await call(h.app, 'GET', '/friends/today', {
+      cookie: alice,
+      query: { date: TODAY },
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.viewerPlayed).toBe(false);
+    expect(res.body.friends).toEqual([
+      { friendId: 'sub-b', displayName: 'Bob', streak: 1, result: null },
+    ]);
+    // Raw-body check, not a field check: a rename or a nested addition would
+    // slip past a parsed assertion.
+    expect(res.rawBody).not.toContain('137');
+    expect(res.rawBody).not.toContain('139');
+    expect(res.rawBody).not.toContain('44000');
+  });
+
+  it('opens once the viewer records their own result (AE2)', async () => {
+    const { h, alice } = await gated();
+    seedResult(h.ddb, 'sub-a', TODAY);
+    const res = await call(h.app, 'GET', '/friends/today', {
+      cookie: alice,
+      query: { date: TODAY },
+    });
+    expect(res.body.viewerPlayed).toBe(true);
+    expect(res.body.friends[0].result).toEqual({
+      moves: 139,
+      optimalMoves: 137,
+      timeMs: 44_000,
+    });
+  });
+
+  it('keeps streak on every gated entry — it is not board-derived (R3)', async () => {
+    const { h, alice } = await gated();
+    seedResult(h.ddb, 'sub-b', '2026-09-13');
+    const res = await call(h.app, 'GET', '/friends/today', {
+      cookie: alice,
+      query: { date: TODAY },
+    });
+    expect(res.body.viewerPlayed).toBe(false);
+    expect(res.body.friends[0].streak).toBe(2);
+    expect(res.body.friends[0].result).toBeNull();
+  });
+
+  it('a beta row satisfies the gate (AE3)', async () => {
+    // Beta results never count, but they ARE recorded results — the rule is
+    // about whether you have played, not whether it counted.
+    const h = makeHarness();
+    const { alice, bob } = await twoUsers(h);
+    await befriend(h, alice, bob);
+    h.clock.now = Date.parse('2026-08-15T12:00:00Z');
+    seedResult(h.ddb, 'sub-b', '2026-08-15', { moves: 139, optimalMoves: 137 });
+    seedResult(h.ddb, 'sub-a', '2026-08-15');
+    const res = await call(h.app, 'GET', '/friends/today', {
+      cookie: alice,
+      query: { date: '2026-08-15' },
+    });
+    expect(res.body.viewerPlayed).toBe(true);
+    expect(res.body.friends[0].result).not.toBeNull();
+  });
+
+  it('viewerPlayed reports the viewer alone, independent of the window (KTD6)', async () => {
+    // The scenario that fails if viewerPlayed is derived from the combined
+    // gate: a viewer who HAS played an out-of-window date must still read
+    // true, or the client tells them to go play something they finished.
+    const { h, alice } = await gated();
+    seedResult(h.ddb, 'sub-a', TODAY);
+    h.clock.now = Date.parse('2026-09-15T05:00:00Z'); // TODAY is now archive
+    const res = await call(h.app, 'GET', '/friends/today', {
+      cookie: alice,
+      query: { date: TODAY },
+    });
+    expect(res.body.viewerPlayed).toBe(true);
+    expect(res.body.friends[0].result).toBeNull();
+  });
+
+  it('a TTL-expired viewer row does not open the gate', async () => {
+    const { h, alice } = await gated();
+    seedResult(h.ddb, 'sub-a', TODAY, { expiresAt: Math.floor(NOW / 1000) - 1 });
+    const res = await call(h.app, 'GET', '/friends/today', {
+      cookie: alice,
+      query: { date: TODAY },
+    });
+    expect(res.body.viewerPlayed).toBe(false);
+    expect(res.body.friends[0].result).toBeNull();
+  });
+
+  it('a result for a different date does not open the gate', async () => {
+    const { h, alice } = await gated();
+    seedResult(h.ddb, 'sub-a', '2026-09-13');
+    const res = await call(h.app, 'GET', '/friends/today', {
+      cookie: alice,
+      query: { date: TODAY },
+    });
+    expect(res.body.viewerPlayed).toBe(false);
+    expect(res.body.friends[0].result).toBeNull();
+  });
+
+  it('both gates closed produces the ordinary shape, no double-gating artifact', async () => {
+    const { h, alice } = await gated();
+    h.clock.now = Date.parse('2026-09-15T05:00:00Z');
+    const res = await call(h.app, 'GET', '/friends/today', {
+      cookie: alice,
+      query: { date: TODAY },
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.viewerPlayed).toBe(false);
+    expect(res.body.friends).toEqual([
+      { friendId: 'sub-b', displayName: 'Bob', streak: 1, result: null },
+    ]);
+  });
+
+  it('changes nothing for a viewer with no friends (AE4)', async () => {
+    const h = makeHarness();
+    const { alice } = await twoUsers(h);
+    const res = await call(h.app, 'GET', '/friends/today', {
+      cookie: alice,
+      query: { date: TODAY },
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.viewerPlayed).toBe(false);
+    expect(res.body.friends).toEqual([]);
   });
 });

@@ -56,7 +56,7 @@ beforeEach(() => {
   stubFetch();
   window.location.hash = '#/friends';
   meResponse = { signedIn: true, user: { displayName: 'Mo Ward' } };
-  todayResponse = { date: '2026-08-14', friends: [] };
+  todayResponse = { date: '2026-08-14', viewerPlayed: true, friends: [] };
   inviteInfoStatus = 200;
 });
 
@@ -98,6 +98,8 @@ describe('FriendsView populated state', () => {
   beforeEach(() => {
     todayResponse = {
       date: '2026-08-14',
+      // The existing suite asserts the ungated view; U2 adds gated coverage.
+      viewerPlayed: true,
       friends: [
         {
           friendId: 'sub-a',
