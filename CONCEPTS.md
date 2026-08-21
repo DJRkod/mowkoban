@@ -50,6 +50,24 @@ An Identity permitted to read the private operational statistics: site-wide aggr
 
 Because no email address is ever stored, an Owner cannot be named by email. The grant is a deploy-time allowlist of the opaque provider identifiers established at sign-in, and a signed-in visitor who is not on it is told their own identifier so that being added is self-service. Adding or removing an Owner takes effect only once the API is redeployed.
 
+### Friend
+A mutual, symmetric connection between two accounts, created only by an authenticated confirmation of a personal invite link — never by following a link alone. Either side can remove it, and removal is immediate and mutual. A Friend connection grants exactly one thing: appearing on each other's Leaderboard.
+
+There is no friend directory, no friend-of-friend discovery, and no way to learn whether an invite token was ever valid — unknown, expired, and regenerated tokens are indistinguishable.
+
+### Leaderboard
+The ranked list of the **current puzzle**'s results among the viewer and their Friends, best first. It is the answer to "how did I do against the people I play with", and it replaced the earlier friends list, which showed each friend's streak instead of a ranking.
+
+Three properties define it:
+
+- **Friend-scoped, not global.** A Leaderboard only ever contains the viewer and their Friends. There is no site-wide ranking.
+- **One day at a time.** Only the current puzzle. Archive dates have no Leaderboard — a ranking over a puzzle people played on different days is not a comparison.
+- **The viewer is on it.** The player's own row is always present and marked, because the point is the comparison, not the roster. The viewer's row carries no unfriend control, and a board holding only the viewer is not a ranking of one — it is the state where there is nobody to rank against, and it presents as onboarding.
+
+Board fields are subject to the Optimal rule: a Leaderboard shows no one's moves, time, or optimal until the viewer holds a recorded result for that date. Before then the list still renders — names, the invite link, the ability to unfriend — because those carry nothing about the day's board. Streaks are not on the Leaderboard at all; a streak is a property of a player's history, not of one day's play.
+
+Ordering is the server's, not the client's: moves ascending, then elapsed time, then a stable internal tiebreak, with everyone who has not played last. Two clients cannot disagree about a tie. Ranks are not numbered — the order conveys the ranking, and a numeral invites "1st of 3" read as an achievement.
+
 ## Presentation
 
 ### Theme
@@ -99,4 +117,5 @@ A result recorded for a puzzle date before 2026-08-17. It submits and stores thr
 
 - "par" and "optimal" had both been used for the known-minimal move count — the settled term is **Optimal**; "par" is retired from all user-facing surfaces.
 - The player avatar is **the mower** in all product copy: unnamed and ungendered. "Mowrio" survives only as an internal identifier (sprite slot names, CSS classes, art filenames) and is not a term to use in anything a player reads.
+- The surface is **the Leaderboard** in all product copy; the earlier name "Friends" is retired from anything a player reads. "Friend" survives as a product term for the *connection* (adding a friend, removing a friend) — it is only the destination that was renamed. `friends` survives as an internal identifier: the `#/friends` route alias, the `/friends/*` API paths, the `friends__*` CSS classes, and the `friend-item` test ids. The route alias is permanent by design — invite links live in other people's message histories indefinitely — so this is not a rename left half-finished.
 - "Today" is ambiguous now that puzzles Release on a fixed schedule and must not be used unqualified in code or docs. **Current puzzle** is the date everyone is playing; **local calendar date** is the viewer's own date. They differ every evening west of Central. The two client helpers are named for which question they answer, and a handful of ambient surfaces (the Open Beta badge, the account claim note) genuinely want the local date.

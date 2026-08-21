@@ -10,8 +10,8 @@
  */
 import type { Page } from '@playwright/test';
 import type {
-  FriendTodayEntry,
-  FriendsTodayResponse,
+  LeaderboardEntry,
+  LeaderboardResponse,
   ResultListEntry,
   ResultResponse,
   ScoreSubmitRequest,
@@ -26,7 +26,7 @@ export interface MockOptions {
   /** Rows GET /results returns (archive list). Default: empty. */
   resultsList?: ResultListEntry[];
   /** Rows GET /friends/today returns. Default: empty. */
-  friendsToday?: FriendTodayEntry[];
+  leaderboardEntries?: LeaderboardEntry[];
   /** Whether the viewer holds a result for the date; gates board fields. */
   viewerPlayed?: boolean;
   /** Streak returned by a recorded submit. Default: 1. */
@@ -105,16 +105,16 @@ export async function installMocks(
         })),
       });
     }
-    if (endpoint === '/friends/today' && method === 'GET') {
+    if (endpoint === '/leaderboard' && method === 'GET') {
       // Annotated, not a bare literal: `viewerPlayed` is required on the
       // contract, and an un-annotated object literal passed straight to
       // `route.fulfill` gives tsc nothing to check — so the required field
       // bought no protection here and the mock silently served a shape the
       // real server cannot produce.
-      const body: FriendsTodayResponse = {
+      const body: LeaderboardResponse = {
         date: url.searchParams.get('date') ?? currentPuzzleDate(),
         viewerPlayed: opts.viewerPlayed ?? true,
-        friends: opts.friendsToday ?? [],
+        entries: opts.leaderboardEntries ?? [],
       };
       return route.fulfill({ json: body });
     }

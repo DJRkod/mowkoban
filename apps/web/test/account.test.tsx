@@ -381,3 +381,32 @@ describe('AccountView signed in', () => {
     expect(deleteCalls()).toHaveLength(0);
   });
 });
+
+describe('AccountView privacy note (R8)', () => {
+  beforeEach(() => {
+    meResponse = { signedIn: true, user: { displayName: 'Mo Ward' } };
+  });
+
+  it('states what friends can actually see right now, streak included', async () => {
+    // The one screen where the app states what is shared, so it must match the
+    // API as deployed rather than the API we are heading toward. The new
+    // leaderboard omits streaks (R8), but `GET /friends/today` is still
+    // registered and still returns them for the deploy-skew window, so a note
+    // saying "display name and results, nothing else" would be false for every
+    // client still on the old route.
+    //
+    // This assertion is deliberately the INVERSE of the U4 one. When U4 retires
+    // /friends/today, flip it to `.not.toMatch(/streak/i)` in the same commit —
+    // the pairing is what stops the copy and the payload drifting apart.
+    const { container, findByText } = render(() => <AccountView />);
+    await findByText(/what friends see/i);
+    const note = [...container.querySelectorAll('.account__note')].find((p) =>
+      /what friends see/i.test(p.textContent ?? ''),
+    )!;
+    expect(note.textContent).toContain('your display name');
+    expect(note.textContent).toContain('moves and time');
+    expect(note.textContent).toMatch(/streak/i);
+    // The adjacent standing promise must survive every edit to this note.
+    expect(note.textContent).toContain('No email is ever stored');
+  });
+});

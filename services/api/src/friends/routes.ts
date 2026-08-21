@@ -31,12 +31,14 @@ import { randomBytes } from 'node:crypto';
 import { DeleteCommand, GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import {
   INVITE_TOKEN_PATTERN,
-  isBetaDate,
   type ConfirmFriendRequest,
   type ConfirmFriendResponse,
   type FriendTodayEntry,
   type FriendsTodayResponse,
   type InviteInfoResponse,
+  type LeaderboardEntry,
+  type LeaderboardResponse,
+  type LeaderboardResult,
   type InviteLinkResponse,
   type RemoveFriendRequest,
   type RemoveFriendResponse,
@@ -46,7 +48,7 @@ import { hashId } from '../lib/log';
 import { requireSession, type DocClientLike } from '../auth/sessions';
 import { createMintLimiter, type MintLimiter } from '../score/rateLimit';
 import { holdsLiveResult } from '../score/holdsLiveResult';
-import { liveItem } from '../score/ttl';
+import { fetchBoardResult } from '../score/boardResult';
 import { isCurrentPuzzle, requireDate } from '../score/window';
 import { deriveStreak } from '../stats/streak';
 
@@ -77,14 +79,9 @@ interface UserRow {
   displayName: string;
 }
 
-/** Result-row fields the today list reads. */
-interface ResultRow {
-  moves: number;
-  optimalMoves: number;
-  timeMs: number;
-  late: boolean;
-  expiresAt?: number;
-}
+/* The result-row shape both board routes read now lives with the rule that
+ * reads it, as score/boardResult's BoardResultRow. Neither route interprets a
+ * stored result directly any more. */
 
 /** The ONE not-found failure every dead-token path shares (no oracle). */
 function inviteNotFound(): ApiFailure {
@@ -269,32 +266,22 @@ export function registerFriendRoutes(router: Router<FriendsDeps>): void {
     const entries = await Promise.all(
       friendIds.map(async (friendId): Promise<FriendTodayEntry | undefined> => {
         // The user row, the result row, and the streak are independent reads.
-        const [user, row, streak] = await Promise.all([
+        // The late/beta/TTL rule is score/boardResult's, shared with the
+        // superseding GET /leaderboard so the two live routes cannot disagree
+        // about what a stored row displays as (streaks stay beta-aware
+        // separately, via deriveStreak).
+        const [user, result, streak] = await Promise.all([
           ctx.ddb.send(
             new GetCommand({ TableName: ctx.config.tables.users, Key: { userId: friendId } }),
           ),
           showResults
-            ? ctx.ddb
-                .send(
-                  new GetCommand({
-                    TableName: ctx.config.tables.results,
-                    Key: { identityId: friendId, date },
-                  }),
-                )
-                .then((res) => liveItem(res.Item as ResultRow | undefined, nowMs))
-            : undefined,
+            ? fetchBoardResult(ctx.ddb, ctx.config.tables.results, friendId, date, nowMs)
+            : null,
           deriveStreak(ctx.ddb, ctx.config.tables.results, friendId, nowMs),
         ]);
         const friend = user.Item as UserRow | undefined;
         // An edge referencing a mid-deletion account renders as absent.
         if (!friend) return undefined;
-        // Official (late:false) rows display; during Open Beta the day's rows
-        // display too — beta results are visible EVERYWHERE, they are only
-        // excluded from counting (streaks stay beta-aware via deriveStreak).
-        const result: FriendTodayEntry['result'] =
-          row && (!row.late || isBetaDate(date))
-            ? { moves: row.moves, optimalMoves: row.optimalMoves, timeMs: row.timeMs }
-            : null;
         return { friendId, displayName: friend.displayName, streak, result };
       }),
     );
@@ -303,6 +290,103 @@ export function registerFriendRoutes(router: Router<FriendsDeps>): void {
       date,
       viewerPlayed,
       friends: entries.filter((e): e is FriendTodayEntry => e !== undefined),
+    };
+    return { status: 200, body: response };
+  });
+
+  /* GET /leaderboard — the daily list, ranked, with the viewer in it.
+   *
+   * Supersedes GET /friends/today. Both stay live for one release: the API and
+   * the web bundle deploy separately, so reshaping the old response in place
+   * would leave the live client reading a `friends` array that stopped
+   * existing. The old route is retired in a later release (KTD8/KTD9), which
+   * is what makes that compatibility window real rather than nominal. */
+  router.register('GET', '/leaderboard', async (ctx: Ctx) => {
+    const session = await requireSession(ctx);
+    const date = requireDate(ctx.query['date']);
+    const nowMs = ctx.now();
+    const dateInWindow = isCurrentPuzzle(date, nowMs);
+    const viewerPlayed = await holdsLiveResult(
+      ctx.ddb,
+      ctx.config.tables.results,
+      session.userId,
+      date,
+      nowMs,
+    );
+    const showResults = dateInWindow && viewerPlayed;
+
+    const rows = await partitionRows(ctx, session.userId);
+    const friendIds = rows.map((r) => r.friendId).filter((id) => !id.startsWith(INVITE_PREFIX));
+
+    /** The board result for one identity, or null when gated/unplayed/late.
+     *
+     * The late/beta/TTL rule itself lives in score/boardResult so this route
+     * and GET /friends/today cannot disagree about what a stored row displays
+     * as — they are live at the same time during the compatibility window, so
+     * a divergence would mean two clients shown different results for the same
+     * day. score/boardResult.test.ts pins them together. */
+    const resultFor = async (identityId: string): Promise<LeaderboardResult | null> => {
+      if (!showResults) return null;
+      return fetchBoardResult(ctx.ddb, ctx.config.tables.results, identityId, date, nowMs);
+    };
+
+    const displayNameFor = async (userId: string): Promise<string | undefined> => {
+      const res = await ctx.ddb.send(
+        new GetCommand({ TableName: ctx.config.tables.users, Key: { userId } }),
+      );
+      return (res.Item as UserRow | undefined)?.displayName;
+    };
+
+    /* Sorted over internal { userId, entry } pairs, NOT over the wire entries:
+     * the viewer's row deliberately carries no `friendId` (KTD11), so reading
+     * the tiebreak off the entry would leave exactly one row with no sort key.
+     * The id is never serialized. Sorting on the display name instead would
+     * make ranking a user-controlled input — rename yourself to a leading
+     * character and move up among tied players. */
+    type Ranked = { userId: string; entry: LeaderboardEntry };
+
+    const friendPairs = await Promise.all(
+      friendIds.map(async (friendId): Promise<Ranked | undefined> => {
+        const [displayName, result] = await Promise.all([
+          displayNameFor(friendId),
+          resultFor(friendId),
+        ]);
+        // An edge referencing a mid-deletion account renders as absent.
+        if (displayName === undefined) return undefined;
+        return { userId: friendId, entry: { displayName, you: false, friendId, result } };
+      }),
+    );
+
+    const [viewerName, viewerResult] = await Promise.all([
+      displayNameFor(session.userId),
+      resultFor(session.userId),
+    ]);
+    // The mid-deletion drop applies to FRIEND edges only. Silently dropping the
+    // viewer would leave them absent from their own leaderboard and, with one
+    // friend, render that friend as a one-row ranking.
+    if (viewerName === undefined) {
+      throw new ApiFailure(404, 'not-found', 'no account for this session', false);
+    }
+
+    const pairs: Ranked[] = [
+      ...friendPairs.filter((p): p is Ranked => p !== undefined),
+      { userId: session.userId, entry: { displayName: viewerName, you: true, result: viewerResult } },
+    ];
+
+    const byId = (a: Ranked, b: Ranked) => (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0);
+    const ranked = pairs
+      .filter((p) => p.entry.result !== null)
+      .sort((a, b) => {
+        const am = a.entry.result!;
+        const bm = b.entry.result!;
+        return am.moves - bm.moves || am.timeMs - bm.timeMs || byId(a, b);
+      });
+    const unplayed = pairs.filter((p) => p.entry.result === null).sort(byId);
+
+    const response: LeaderboardResponse = {
+      date,
+      viewerPlayed,
+      entries: [...ranked, ...unplayed].map((p) => p.entry),
     };
     return { status: 200, body: response };
   });

@@ -1,9 +1,18 @@
-/* Friends view (U15), registered as the 'friends' view.
+/* Leaderboard view, registered as both 'leaderboard' and the 'friends' alias.
  *
  * Two faces, both behind the same route:
- *   - '#/friends'                      the daily comparison list + invite link
- *   - '#/friends/invite/<token>'       the invite landing (display name +
+ *   - '#/leaderboard'                  the ranked daily list + invite link
+ *   - '#/leaderboard/invite/<token>'   the invite landing (display name +
  *                                      explicit "Add friend" confirm button)
+ *
+ * Every '#/friends...' form still resolves here and always will: invite links
+ * live in other people's message history indefinitely, and an unrecognized
+ * hash falls through to Today rather than erroring (router.ts KTD1).
+ *
+ * The list is rendered in the order the server sends — ordering is what a
+ * leaderboard IS, and deriving it per-client invites two clients to disagree
+ * about the tie rule (KTD2). Friends' streaks are deliberately absent: a
+ * leaderboard ranks one day's play (R8).
  *
  * Posture (KTD5 / R14):
  *   - The connection is only ever created by the explicit confirm POST —
@@ -19,24 +28,29 @@
  *     renders the player's invite link + explainer as the PRIMARY content.
  */
 import { Component, For, Match, Show, Switch, createSignal, onMount } from 'solid-js';
-import type { FriendTodayEntry } from '@mowkoban/api-contract';
+import type { LeaderboardEntry } from '@mowkoban/api-contract';
 import { currentPuzzleDate } from '../attempt/date';
 import { formatTime } from '../attempt/share';
 import { useCurrentRoute, viewHref } from '../router';
 import {
   FriendsApiError,
   confirmFriend,
-  fetchFriendsToday,
+  fetchLeaderboard,
   fetchInviteInfo,
   fetchInviteLink,
   fetchSignedIn,
   regenerateInviteLink,
   removeFriend,
 } from './api';
-import './friends.css';
+import './leaderboard.css';
 
+/* Newly minted links use the CANONICAL path. The alias exists for links
+ * already in circulation (KTD1) — minting fresh ones on the deprecated path
+ * keeps refilling the population the alias has to serve, so `#/friends` could
+ * never be retired no matter how long anyone waited. Both forms resolve here,
+ * so this changes nothing a user can see. */
 function inviteUrlFor(token: string): string {
-  return `${window.location.origin}/#/friends/invite/${token}`;
+  return `${window.location.origin}/#/leaderboard/invite/${token}`;
 }
 
 const SignInPrompt: Component = () => (
@@ -73,7 +87,7 @@ const InviteBlock: Component<{ token: string; onToken: (token: string) => void }
     <div class="friends__invite">
       <p data-testid="invite-explainer" class="friends__explainer">
         Share your personal invite link to add a friend. When they open it and confirm, you both
-        see each other's daily result and streak. Nothing more.
+        appear on each other's daily leaderboard. Nothing more.
       </p>
       <code data-testid="invite-link" class="friends__link">
         {inviteUrlFor(props.token)}
@@ -100,31 +114,55 @@ const InviteBlock: Component<{ token: string; onToken: (token: string) => void }
  * notice silent. The row then shows name, streak, and remove — and NOT the
  * unplayed marker, which asserts "this friend hasn't played" and would be a
  * false claim about a friend who has. */
-const FriendRow: Component<{
-  entry: FriendTodayEntry;
+const LeaderboardRow: Component<{
+  entry: LeaderboardEntry;
   gated: boolean;
   onRemoved: (friendId: string) => void;
 }> = (props) => {
   const [confirming, setConfirming] = createSignal(false);
 
   async function remove() {
+    const friendId = props.entry.friendId;
+    if (friendId === undefined) return; // the viewer's own row; nothing to remove
     try {
-      await removeFriend(props.entry.friendId);
-      props.onRemoved(props.entry.friendId);
+      await removeFriend(friendId);
+      props.onRemoved(friendId);
     } catch {
       setConfirming(false);
     }
   }
 
   return (
-    <li data-testid="friend-item" class="friends__row">
+    <li
+      data-testid="friend-item"
+      classList={{ friends__row: true, 'friends__row--you': props.entry.you }}
+    >
       <span data-testid="friend-name" class="friends__name">
         {props.entry.displayName}
       </span>
+      {/* Beside the name, not inside it: `friend-name` means the display name
+          the server sent, and folding a marker into it makes every assertion
+          about that testid read a value no server ever produced.
+          Not decoration either — a CSS-only marker is invisible to a screen
+          reader, and finding yourself on the board is the feature. */}
+      <Show when={props.entry.you}>
+        <span data-testid="you-marker" class="friends__you">
+          (you)
+        </span>
+      </Show>
       <Show when={!props.gated}>
         <Show
           when={props.entry.result}
-          fallback={<span class="friends__unplayed">Not played yet</span>}
+          fallback={
+            /* Never on the viewer's own row. `gated` is false only when the
+               server said viewerPlayed, so a missing result here is a server
+               inconsistency — and "Not played yet" about the person reading it
+               is the one wrong claim worth suppressing rather than surfacing.
+               For a friend the same marker is a true, useful statement. */
+            <Show when={!props.entry.you}>
+              <span class="friends__unplayed">Not played yet</span>
+            </Show>
+          }
         >
           {(result) => (
             <span class="friends__result">
@@ -133,33 +171,58 @@ const FriendRow: Component<{
           )}
         </Show>
       </Show>
-      <span class="friends__streak">🔥 {props.entry.streak}</span>
-      <Show
-        when={confirming()}
-        fallback={
-          <button type="button" class="friends__remove" onClick={() => setConfirming(true)}>
-            Remove
-          </button>
-        }
-      >
-        <span class="friends__remove">
-          <button type="button" onClick={() => void remove()}>
-            Confirm remove
-          </button>
-          <button type="button" onClick={() => setConfirming(false)}>
-            Cancel
-          </button>
-        </span>
+      {/* No rank numeral (KTD5): ordering conveys the ranking, while a numeral
+          invites "1st of 3" screenshots that read as an achievement when the
+          pool is a handful of friends. */}
+      {/* The remove control exists for friends only — the viewer's entry
+          carries no `friendId`, so the absence falls out of the type rather
+          than depending on an `you` check a caller might forget (KTD11). */}
+      <Show when={props.entry.friendId !== undefined}>
+        <Show
+          when={confirming()}
+          fallback={
+            <button type="button" class="friends__remove" onClick={() => setConfirming(true)}>
+              Remove
+            </button>
+          }
+        >
+          <span class="friends__remove">
+            <button type="button" onClick={() => void remove()}>
+              Confirm remove
+            </button>
+            <button type="button" onClick={() => setConfirming(false)}>
+              Cancel
+            </button>
+          </span>
+        </Show>
       </Show>
     </li>
   );
 };
 
-/** The main friends surface: today's comparison list + the invite link. */
+/**
+ * "Nobody to rank against" — the onboarding state.
+ *
+ * Not JUST `entries.length === 0` — that was the bug this replaced. A
+ * successful response always carries at least the viewer's own row, so
+ * length-1-and-`you` is the real onboarding state, and keying only on zero
+ * would render a one-row board as a ranking of one (KTD6).
+ *
+ * Zero stays in the disjunction as a floor, not as the primary signal. A
+ * network failure is already caught upstream by `failed()`, which renders its
+ * own line instead of this one (KTD14); reaching here with zero entries means
+ * a response arrived without even the viewer, and onboarding copy is the least
+ * wrong thing to show for it.
+ */
+function aloneOnBoard(entries: LeaderboardEntry[]): boolean {
+  return entries.length === 0 || (entries.length === 1 && entries[0]!.you);
+}
+
+/** The main leaderboard surface: the ranked list + the invite link. */
 const FriendsHome: Component = () => {
   const [state, setState] = createSignal<'loading' | 'signed-out' | 'signed-in'>('loading');
   const [token, setToken] = createSignal<string | undefined>();
-  const [friends, setFriends] = createSignal<FriendTodayEntry[] | undefined>();
+  const [entries, setEntries] = createSignal<LeaderboardEntry[] | undefined>();
   /**
    * Tri-state on purpose. `undefined` means the server never told us — the
    * request failed or has not landed — and the gated notice renders ONLY on an
@@ -178,16 +241,16 @@ const FriendsHome: Component = () => {
       }
       setState('signed-in');
       try {
-        const [invite, today] = await Promise.all([
+        const [invite, board] = await Promise.all([
           fetchInviteLink(),
-          fetchFriendsToday(currentPuzzleDate()),
+          fetchLeaderboard(currentPuzzleDate()),
         ]);
         setToken(invite.token);
-        setFriends(today.friends);
-        setViewerPlayed(today.viewerPlayed);
+        setEntries(board.entries);
+        setViewerPlayed(board.viewerPlayed);
       } catch {
         setFailed(true);
-        setFriends((prev) => prev ?? []);
+        setEntries((prev) => prev ?? []);
       }
     })();
   });
@@ -222,13 +285,13 @@ const FriendsHome: Component = () => {
               to someone who has friends. */}
           <Show when={failed()}>
             <p class="friends__error" role="alert">
-              Could not load your friends just now. Try again in a moment.
+              Could not load the leaderboard just now. Try again in a moment.
             </p>
           </Show>
-          <Show when={!failed() && friends()}>
+          <Show when={!failed() && entries()}>
             {(list) => (
               <Show
-                when={list().length > 0}
+                when={!aloneOnBoard(list())}
                 fallback={
                   <p class="friends__explainer">
                     No friends yet. Your invite link below is how it starts.
@@ -244,14 +307,16 @@ const FriendsHome: Component = () => {
                     <a href={viewHref('today')}>Play the current puzzle</a>
                   </p>
                 </Show>
+                {/* Rendered in the order received — the server sorts, so two
+                    clients cannot disagree about the tie rule (KTD2). */}
                 <ul class="friends__list">
                   <For each={list()}>
                     {(entry) => (
-                      <FriendRow
+                      <LeaderboardRow
                         entry={entry}
                         gated={!showBoard()}
                         onRemoved={(friendId) =>
-                          setFriends((prev) => prev?.filter((f) => f.friendId !== friendId))
+                          setEntries((prev) => prev?.filter((e) => e.friendId !== friendId))
                         }
                       />
                     )}
@@ -328,20 +393,20 @@ const InviteLanding: Component<{ token: string }> = (props) => {
           <span data-testid="inviter-name" class="friends__name">
             {(state() as { displayName: string }).displayName}
           </span>{' '}
-          invited you to be friends on Mowkoban. You will see each other's daily result and streak.
+          invited you to be friends on Mowkoban. You will appear on each other's daily leaderboard.
         </p>
         <div class="actions">
           <button type="button" onClick={() => void confirm()}>
             Add friend
           </button>
-          <a href="#/friends">Not now</a>
+          <a href={viewHref('leaderboard')}>Not now</a>
         </div>
       </Match>
       <Match when={state().status === 'confirmed'}>
         <p>
           You are now friends with{' '}
           <span class="friends__name">{(state() as { displayName: string }).displayName}</span>.{' '}
-          <a href="#/friends">See your friends</a>
+          <a href={viewHref('leaderboard')}>See the leaderboard</a>
         </p>
       </Match>
       <Match when={state().status === 'error'}>
@@ -351,15 +416,15 @@ const InviteLanding: Component<{ token: string }> = (props) => {
   );
 };
 
-export const FriendsView: Component = () => {
+export const LeaderboardView: Component = () => {
   const route = useCurrentRoute();
   const inviteToken = () => {
     const param = route().param;
     return param?.startsWith('invite/') ? param.slice('invite/'.length) : undefined;
   };
   return (
-    <section data-testid="view-friends" class="friends">
-      <h2>Friends</h2>
+    <section data-testid="view-leaderboard" class="friends">
+      <h2>Leaderboard</h2>
       <Show when={inviteToken()} fallback={<FriendsHome />} keyed>
         {(token) => <InviteLanding token={token} />}
       </Show>

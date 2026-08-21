@@ -2,8 +2,8 @@
  * fetch is stubbed; the hash drives the route (list vs. invite landing). */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@solidjs/testing-library';
-import type { FriendsTodayResponse, MeResponse } from '@mowkoban/api-contract';
-import { FriendsView } from '../src/friends/FriendsView';
+import type { LeaderboardResponse, MeResponse } from '@mowkoban/api-contract';
+import { LeaderboardView } from '../src/leaderboard/LeaderboardView';
 
 type FetchCall = { url: string; init?: RequestInit };
 
@@ -11,7 +11,7 @@ const TOKEN = 'ab'.repeat(16);
 
 let fetchCalls: FetchCall[];
 let meResponse: MeResponse;
-let todayResponse: FriendsTodayResponse;
+let boardResponse: LeaderboardResponse;
 let inviteInfoStatus: number;
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -42,7 +42,7 @@ function stubFetch() {
         }
         return jsonResponse({ displayName: 'Alice' });
       }
-      if (url.includes('/friends/today')) return jsonResponse(todayResponse);
+      if (url.includes('/leaderboard')) return jsonResponse(boardResponse);
       if (url.endsWith('/friends/confirm')) {
         return jsonResponse({ friend: { friendId: 'sub-a', displayName: 'Alice' } });
       }
@@ -56,7 +56,7 @@ beforeEach(() => {
   stubFetch();
   window.location.hash = '#/friends';
   meResponse = { signedIn: true, user: { displayName: 'Mo Ward' } };
-  todayResponse = { date: '2026-08-14', viewerPlayed: true, friends: [] };
+  boardResponse = { date: '2026-08-14', viewerPlayed: true, entries: [] };
   inviteInfoStatus = 200;
 });
 
@@ -70,23 +70,30 @@ function calls(suffix: string): FetchCall[] {
   return fetchCalls.filter((c) => c.url.includes(suffix));
 }
 
-describe('FriendsView signed out', () => {
+describe('LeaderboardView signed out', () => {
   it('prompts sign-in with a link to the account view', async () => {
     meResponse = { signedIn: false };
-    const { findByText, container } = render(() => <FriendsView />);
+    const { findByText, container } = render(() => <LeaderboardView />);
     await findByText(/sign in/i);
     const link = container.querySelector('a[href="#/account"]');
     expect(link).toBeTruthy();
-    expect(calls('/friends/today')).toHaveLength(0);
+    // The URL the view ACTUALLY calls. This asserted '/friends/today' after
+    // the rename, so it was permanently empty and passed regardless of what
+    // the component did.
+    expect(calls('/leaderboard')).toHaveLength(0);
   });
 });
 
-describe('FriendsView zero-friends state', () => {
+describe('LeaderboardView zero-friends state', () => {
   it('renders the invite link with a copy button and explainer as primary content, never an empty list', async () => {
-    const { findByTestId, queryAllByTestId, getByRole } = render(() => <FriendsView />);
+    const { findByTestId, queryAllByTestId, getByRole } = render(() => <LeaderboardView />);
     const link = await findByTestId('invite-link');
     expect(link.textContent).toContain(TOKEN);
-    expect(link.textContent).toContain('#/friends/invite/');
+    // The CANONICAL path. Old `#/friends/invite/` links still resolve — that is
+    // the alias's job — but minting new ones there kept refilling the
+    // population the alias exists to serve, so it could never be retired.
+    expect(link.textContent).toContain('#/leaderboard/invite/');
+    expect(link.textContent).not.toContain('#/friends/');
     expect(getByRole('button', { name: /copy/i })).toBeTruthy();
     const explainer = await findByTestId('invite-explainer');
     expect(explainer.textContent).toMatch(/friend/i); // short explainer present
@@ -94,26 +101,26 @@ describe('FriendsView zero-friends state', () => {
   });
 });
 
-describe('FriendsView populated state', () => {
+describe('LeaderboardView populated state', () => {
   beforeEach(() => {
-    todayResponse = {
+    boardResponse = {
       date: '2026-08-14',
       // The existing suite asserts the ungated view; U2 adds gated coverage.
       viewerPlayed: true,
-      friends: [
+      entries: [
         {
           friendId: 'sub-a',
           displayName: '<img src=x onerror="window.pwned=1">',
-          streak: 2,
+          you: false,
           result: { moves: 12, optimalMoves: 10, timeMs: 65_000 },
         },
-        { friendId: 'sub-b', displayName: 'Bob', streak: 0, result: null },
+        { friendId: 'sub-b', displayName: 'Bob', you: false, result: null },
       ],
     };
   });
 
   it('renders an HTML-looking display name inert (text, not markup)', async () => {
-    const { findAllByTestId, container } = render(() => <FriendsView />);
+    const { findAllByTestId, container } = render(() => <LeaderboardView />);
     const items = await findAllByTestId('friend-item');
     expect(items).toHaveLength(2);
     const name = items[0]!.querySelector('[data-testid="friend-name"]')!;
@@ -122,17 +129,20 @@ describe('FriendsView populated state', () => {
     expect((window as unknown as Record<string, unknown>).pwned).toBeUndefined();
   });
 
-  it('shows the played result, the unplayed marker, and the streak flame', async () => {
-    const { findAllByTestId } = render(() => <FriendsView />);
+  it('shows the played result and the unplayed marker, and no streak', async () => {
+    // The streak flame assertion this test used to carry is superseded by R8,
+    // not lost: a leaderboard ranks one day's play. Its absence is now pinned
+    // below rather than merely un-asserted.
+    const { findAllByTestId, container } = render(() => <LeaderboardView />);
     const items = await findAllByTestId('friend-item');
     expect(items[0]!.textContent).toContain('12');
     expect(items[0]!.textContent).toContain('10');
-    expect(items[0]!.textContent).toContain('🔥 2');
     expect(items[1]!.textContent).toContain('Not played yet');
+    expect(container.textContent).not.toContain('🔥');
   });
 
   it('unfriend requires the confirm tap: no request on the first activation', async () => {
-    const { findAllByTestId, findByRole } = render(() => <FriendsView />);
+    const { findAllByTestId, findByRole } = render(() => <LeaderboardView />);
     const items = await findAllByTestId('friend-item');
     const removeBtn = items[1]!.querySelector('button')!;
     fireEvent.click(removeBtn);
@@ -147,7 +157,7 @@ describe('FriendsView populated state', () => {
   });
 
   it('still offers the invite link and a regenerate action at the bottom', async () => {
-    const { findByTestId, findByRole } = render(() => <FriendsView />);
+    const { findByTestId, findByRole } = render(() => <LeaderboardView />);
     await findByTestId('invite-link');
     const regen = await findByRole('button', { name: /regenerate/i });
     fireEvent.click(regen);
@@ -163,7 +173,7 @@ describe('invite landing (#/friends/invite/<token>)', () => {
   });
 
   it('shows the inviter display name and only confirms on the explicit button press', async () => {
-    const { findByText, findByRole } = render(() => <FriendsView />);
+    const { findByText, findByRole } = render(() => <LeaderboardView />);
     await findByText('Alice');
     expect(calls('/friends/confirm')).toHaveLength(0); // never a GET side effect
 
@@ -186,7 +196,7 @@ describe('invite landing (#/friends/invite/<token>)', () => {
         throw new Error(`unexpected fetch: ${url}`);
       }),
     );
-    const { findByTestId, container } = render(() => <FriendsView />);
+    const { findByTestId, container } = render(() => <LeaderboardView />);
     const name = await findByTestId('inviter-name');
     expect(name.textContent).toContain('<b>Evil</b>');
     expect(container.querySelector('b')).toBeNull();
@@ -194,7 +204,7 @@ describe('invite landing (#/friends/invite/<token>)', () => {
 
   it('prompts sign-in first for a signed-out visitor and never fetches invite-info', async () => {
     meResponse = { signedIn: false };
-    const { findByText, container } = render(() => <FriendsView />);
+    const { findByText, container } = render(() => <LeaderboardView />);
     await findByText(/sign in/i);
     expect(container.querySelector('a[href="#/account"]')).toBeTruthy();
     expect(calls('/friends/invite-info')).toHaveLength(0);
@@ -203,7 +213,7 @@ describe('invite landing (#/friends/invite/<token>)', () => {
 
   it('shows a friendly error for an invalid or regenerated token', async () => {
     inviteInfoStatus = 404;
-    const { findByText } = render(() => <FriendsView />);
+    const { findByText } = render(() => <LeaderboardView />);
     await findByText(/no longer valid|not valid|invalid/i);
     expect(calls('/friends/confirm')).toHaveLength(0);
   });
@@ -216,22 +226,22 @@ describe('invite landing (#/friends/invite/<token>)', () => {
  * that apart from "your friends haven't played" — the two want different copy,
  * and `result: null` alone cannot distinguish them.
  */
-describe('FriendsView pre-result (gated) state', () => {
+describe('LeaderboardView pre-result (gated) state', () => {
   const PLAYED_FRIEND = {
     friendId: 'sub-a',
     displayName: 'Alice',
-    streak: 4,
+    you: false,
     result: null, // the server gated it; the client never sees the numbers
   };
 
-  async function renderGated(over: Partial<FriendsTodayResponse> = {}) {
-    todayResponse = {
+  async function renderGated(over: Partial<LeaderboardResponse> = {}) {
+    boardResponse = {
       date: '2026-08-14',
       viewerPlayed: false,
-      friends: [PLAYED_FRIEND],
+      entries: [PLAYED_FRIEND],
       ...over,
     };
-    const r = render(() => <FriendsView />);
+    const r = render(() => <LeaderboardView />);
     await r.findByTestId('friend-item');
     return r;
   }
@@ -253,11 +263,10 @@ describe('FriendsView pre-result (gated) state', () => {
     expect((await r.findByTestId('gated-notice')).getAttribute('role')).toBe('status');
   });
 
-  it('shows the friend by name and streak, with no board fields (F1)', async () => {
+  it('shows the friend by name, with no board fields (F1)', async () => {
     const r = await renderGated();
     const row = (await r.findByTestId('friend-item')).textContent ?? '';
     expect(row).toContain('Alice');
-    expect(row).toContain('4'); // streak survives the gate
 
     // Word-bounded on purpose: textContent concatenates across elements, so a
     // bare /moves/i matches "Remove" + "Share" -> "RemoveShare". A guard that
@@ -281,26 +290,26 @@ describe('FriendsView pre-result (gated) state', () => {
   });
 
   it('suppresses the notice when there are no friends at all (AE4)', async () => {
-    todayResponse = { date: '2026-08-14', viewerPlayed: false, friends: [] };
-    const r = render(() => <FriendsView />);
+    boardResponse = { date: '2026-08-14', viewerPlayed: false, entries: [] };
+    const r = render(() => <LeaderboardView />);
     await r.findByTestId('invite-explainer');
     expect(r.queryByTestId('gated-notice')).toBeNull();
   });
 
   it('renders normally once the viewer has played (F2)', async () => {
-    todayResponse = {
+    boardResponse = {
       date: '2026-08-14',
       viewerPlayed: true,
-      friends: [
+      entries: [
         {
           friendId: 'sub-a',
           displayName: 'Alice',
-          streak: 4,
+          you: false,
           result: { moves: 12, optimalMoves: 10, timeMs: 60_000 },
         },
       ],
     };
-    const r = render(() => <FriendsView />);
+    const r = render(() => <LeaderboardView />);
     await r.findByTestId('friend-item');
     expect(r.queryByTestId('gated-notice')).toBeNull();
     expect(r.container.textContent).toContain('12 moves');
@@ -310,12 +319,12 @@ describe('FriendsView pre-result (gated) state', () => {
   it('shows unplayed markers, not the notice, when the viewer HAS played (F3)', async () => {
     // Out-of-window: viewerPlayed is true (it reports the viewer alone) while
     // every result is null. The friends genuinely have no result to show.
-    todayResponse = {
+    boardResponse = {
       date: '2026-08-14',
       viewerPlayed: true,
-      friends: [PLAYED_FRIEND],
+      entries: [PLAYED_FRIEND],
     };
-    const r = render(() => <FriendsView />);
+    const r = render(() => <LeaderboardView />);
     await r.findByTestId('friend-item');
     expect(r.queryByTestId('gated-notice')).toBeNull();
     expect(r.container.textContent).toMatch(/not played yet/i);
@@ -326,18 +335,18 @@ describe('FriendsView pre-result (gated) state', () => {
     // order is safe. Absence must fail CLOSED for board fields (or the leak
     // returns) and fail OPEN for the notice (or a player who just finished is
     // told they have not played). One derived signal cannot do both.
-    todayResponse = {
+    boardResponse = {
       date: '2026-08-14',
-      friends: [
+      entries: [
         {
           friendId: 'sub-a',
           displayName: 'Alice',
-          streak: 4,
+          you: false,
           result: { moves: 139, optimalMoves: 137, timeMs: 44_000 },
         },
       ],
-    } as unknown as FriendsTodayResponse; // deliberately omits viewerPlayed
-    const r = render(() => <FriendsView />);
+    } as unknown as LeaderboardResponse; // deliberately omits viewerPlayed
+    const r = render(() => <LeaderboardView />);
     await r.findByTestId('friend-item');
 
     expect(r.container.innerHTML).not.toContain('137');
@@ -350,17 +359,121 @@ describe('FriendsView pre-result (gated) state', () => {
       'fetch',
       vi.fn(async (url: string) => {
         if (url.endsWith('/me')) return jsonResponse(meResponse);
-        if (url.includes('/friends/today')) return jsonResponse({}, 500);
+        if (url.includes('/leaderboard')) return jsonResponse({}, 500);
         if (url.endsWith('/friends/invite')) return jsonResponse({ token: TOKEN });
         throw new Error(`unexpected fetch: ${url}`);
       }),
     );
-    const r = render(() => <FriendsView />);
+    const r = render(() => <LeaderboardView />);
     await r.findByRole('alert');
     // viewerPlayed never arrived, so the notice must not claim anything...
     expect(r.queryByTestId('gated-notice')).toBeNull();
     // ...and the empty list left behind must not read as "you have no friends".
     expect(r.container.textContent).not.toMatch(/no friends yet/i);
     expect(r.queryAllByTestId('friend-item')).toHaveLength(0);
+  });
+});
+
+/* The leaderboard reshape (U3 / R3, R7, R8; AE1, AE4; KTD2, KTD5, KTD6, KTD14). */
+describe('LeaderboardView ranking', () => {
+  const ranked = (over: Partial<LeaderboardResponse> = {}): LeaderboardResponse => ({
+    date: '2026-08-14',
+    viewerPlayed: true,
+    entries: [
+      { friendId: 'sub-b', displayName: 'Bo', you: false, result: { moves: 10, optimalMoves: 9, timeMs: 30_000 } },
+      { displayName: 'You', you: true, result: { moves: 12, optimalMoves: 9, timeMs: 40_000 } },
+      { friendId: 'sub-c', displayName: 'Cy', you: false, result: { moves: 14, optimalMoves: 9, timeMs: 50_000 } },
+      { friendId: 'sub-d', displayName: 'Di', you: false, result: null },
+    ],
+    ...over,
+  });
+
+  it('renders entries in the order received and marks the viewer (AE1 / R7)', async () => {
+    boardResponse = ranked();
+    const r = render(() => <LeaderboardView />);
+    const items = await r.findAllByTestId('friend-item');
+    expect(items.map((i) => i.querySelector('[data-testid="friend-name"]')!.textContent)).toEqual([
+      'Bo',
+      'You',
+      'Cy',
+      'Di',
+    ]);
+    const marked = items.filter((i) => i.className.includes('friends__row--you'));
+    expect(marked).toHaveLength(1);
+    expect(marked[0]!.textContent).toContain('You');
+    // The class alone proved nothing: leaderboard.css had no `--you` rule at
+    // all, so R7 rendered identically to every other row while this test was
+    // green. Assert a marker that exists in the DOM regardless of styling.
+    expect(marked[0]!.querySelector('[data-testid="you-marker"]')).toBeTruthy();
+    expect(marked[0]!.textContent).toContain('(you)');
+    for (const other of items.filter((i) => i !== marked[0])) {
+      expect(other.querySelector('[data-testid="you-marker"]')).toBeNull();
+    }
+  });
+
+  it('does not re-sort: a deliberately out-of-rank payload renders as sent (KTD2)', async () => {
+    // The server owns ordering. A client that re-sorts would disagree with
+    // another client on the tie rule, which is arbitrary and easy to
+    // implement differently twice.
+    boardResponse = ranked({
+      entries: [
+        { friendId: 'sub-c', displayName: 'Cy', you: false, result: { moves: 99, optimalMoves: 9, timeMs: 50_000 } },
+        { friendId: 'sub-b', displayName: 'Bo', you: false, result: { moves: 10, optimalMoves: 9, timeMs: 30_000 } },
+      ],
+    });
+    const r = render(() => <LeaderboardView />);
+    const items = await r.findAllByTestId('friend-item');
+    expect(items.map((i) => i.querySelector('[data-testid="friend-name"]')!.textContent)).toEqual([
+      'Cy',
+      'Bo',
+    ]);
+  });
+
+  it('renders no rank numerals (KTD5)', async () => {
+    // Position is the product. A numeral invites "1st of 3" screenshots that
+    // read as an achievement when the pool is a handful of friends.
+    boardResponse = ranked();
+    const r = render(() => <LeaderboardView />);
+    const items = await r.findAllByTestId('friend-item');
+    for (const item of items) {
+      expect(item.textContent).not.toMatch(/^\s*[1-9]\./);
+      expect(item.textContent).not.toMatch(/\b(1st|2nd|3rd|4th)\b/i);
+    }
+  });
+
+  it('gives the viewer no remove control, friends one each (KTD11)', async () => {
+    boardResponse = ranked();
+    const r = render(() => <LeaderboardView />);
+    const items = await r.findAllByTestId('friend-item');
+    const you = items.find((i) => i.className.includes('friends__row--you'))!;
+    expect(you.querySelector('button')).toBeNull();
+    for (const item of items.filter((i) => i !== you)) {
+      expect(item.querySelector('button')).toBeTruthy();
+    }
+  });
+
+  it('carries no streak anywhere on the surface (AE4 / R8)', async () => {
+    boardResponse = ranked();
+    const r = render(() => <LeaderboardView />);
+    await r.findAllByTestId('friend-item');
+    expect(r.container.textContent).not.toMatch(/streak/i);
+    expect(r.container.textContent).not.toContain('🔥');
+  });
+
+  it('renders the invite state, not a one-row ranking, when alone (KTD6 / KTD14)', async () => {
+    boardResponse = ranked({
+      entries: [{ displayName: 'You', you: true, result: { moves: 12, optimalMoves: 9, timeMs: 40_000 } }],
+    });
+    const r = render(() => <LeaderboardView />);
+    await r.findByTestId('invite-explainer');
+    expect(r.queryAllByTestId('friend-item')).toHaveLength(0);
+  });
+
+  it('exposes the renamed testid and heading, and names nothing "Friends"', async () => {
+    boardResponse = ranked();
+    const r = render(() => <LeaderboardView />);
+    await r.findAllByTestId('friend-item'); // settle before asserting on copy
+    expect(r.getByTestId('view-leaderboard')).toBeTruthy();
+    expect(r.container.querySelector('h2')!.textContent).toBe('Leaderboard');
   });
 });

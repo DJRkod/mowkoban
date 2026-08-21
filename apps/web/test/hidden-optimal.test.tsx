@@ -7,7 +7,7 @@
  * WHY NOT A CONTAINER ASSERTION INSIDE EACH VIEW'S OWN SUITE. That is exactly
  * the shape of apps/web/test/attempt.test.tsx's hidden-par test: correct,
  * scoped to the attempt flow's own container, and structurally unable to see
- * FriendsView — which is where the optimal was being published. A per-view
+ * LeaderboardView — which is where the optimal was being published. A per-view
  * assertion cannot catch the view nobody thought to write one for.
  *
  * WHY THE CORPUS COMES FROM THE SHELL'S OWN REGISTRY. A hand-written list only
@@ -45,12 +45,21 @@ const OPTIMAL = 137;
 const MOVES = 139;
 const TIME_MS = 443_000;
 
+/** The VIEWER's own numbers, distinct from the friend's above. The optimal is
+ * shared because it belongs to the date, not to a player. */
+const VIEWER_MOVES = 151;
+const VIEWER_TIME_MS = 271_000;
+
 /**
  * Views swept by this file, with the testid proving the view finished loading.
  * A static wrapper testid is NOT a valid marker — each is asserted absent on
  * first synchronous render below.
  */
 const MOUNTED: Partial<Record<ViewName, { ready: string }>> = {
+  leaderboard: { ready: 'friend-item' },
+  // The alias resolves to the same component, but it is swept in its own
+  // right: a future change could point the two names at different components,
+  // and a guard that assumes they are identical would not notice.
   friends: { ready: 'friend-item' },
 };
 
@@ -78,12 +87,22 @@ const EXEMPT: Partial<Record<ViewName, string>> = {
 };
 
 /**
- * The friends payload is deliberately UN-GATED when `viewerPlayed` is false:
- * that combination is what a pre-fix server sent, and the API half proves the
- * current server never sends it. Here it makes the client's own suppression
- * the only thing between the fixture and the DOM.
+ * The friends payload is deliberately UN-GATED whenever the viewer has not
+ * (provably) played: that combination is what a pre-fix server sent, and the
+ * API half proves the current server never sends it. Here it makes the
+ * client's own suppression the only thing between the fixture and the DOM.
+ *
+ * `viewerPlayed` is `boolean | undefined`, and ABSENT is a distinct case, not a
+ * synonym for false. The view derives two signals from it with opposite safe
+ * defaults — `gated` fails open so an absent field never tells a player who
+ * just finished that they have not played, while `showBoard` fails closed so
+ * board fields render only on an explicit `true`. An earlier version derived
+ * both from `!gated()`, which made an absent field render moves and optimal:
+ * an old API paired with a new bundle would have reinstated the exact leak
+ * this suite exists to prevent. A stub that can only send `true`/`false` never
+ * reaches that branch, so the parameter is tri-state on purpose.
  */
-function stubFriends(viewerPlayed: boolean) {
+function stubFriends(viewerPlayed: boolean | undefined) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
@@ -96,16 +115,32 @@ function stubFriends(viewerPlayed: boolean) {
 
       if (url.endsWith('/me')) return json({ signedIn: true, user: { displayName: 'Mo' } });
       if (url.endsWith('/friends/invite')) return json({ token: 'ab'.repeat(16) });
-      if (url.includes('/friends/today')) {
+      if (url.includes('/leaderboard')) {
         return json({
           date: D,
-          viewerPlayed,
-          friends: [
+          // Omitted entirely when undefined — `viewerPlayed: undefined` would
+          // survive this stub but not a real JSON round-trip, so sending the
+          // key with an undefined value would test a shape the wire cannot
+          // carry.
+          ...(viewerPlayed === undefined ? {} : { viewerPlayed }),
+          entries: [
             {
               friendId: 'sub-a',
               displayName: 'Alice',
-              streak: 3,
+              you: false,
               result: { moves: MOVES, optimalMoves: OPTIMAL, timeMs: TIME_MS },
+            },
+            // The viewer's own row. Real responses always carry it, and it is
+            // the row the client cannot get from anyone else — a fixture
+            // without it lets `aloneOnBoard`, the `--you` marker, and the
+            // self-row suppression paths go unexercised while the sweep reads
+            // as covering the surface. Its numbers are deliberately DIFFERENT
+            // from Alice's, so a leak of Alice's board cannot be mistaken for
+            // the viewer's own legitimate result.
+            {
+              displayName: 'Mo',
+              you: true,
+              result: { moves: VIEWER_MOVES, optimalMoves: OPTIMAL, timeMs: VIEWER_TIME_MS },
             },
           ],
         });
@@ -170,16 +205,16 @@ describe('hidden-optimal (views): no view reveals an optimal pre-result', () => 
       stubFriends(false);
       const r = render(() => <View />);
       expect(
-        r.queryByTestId(entry.ready),
+        r.queryAllByTestId(entry.ready),
         `${entry.ready} is present on first synchronous render — it is a wrapper, not a ` +
           'loaded-state marker, so the sweep would assert against a spinner',
-      ).toBeNull();
+      ).toHaveLength(0);
     });
 
     it(`${name} suppresses board fields when the viewer has not played`, async () => {
       stubFriends(false);
       const r = render(() => <View />);
-      expect(await r.findByTestId(entry.ready), `${name} never loaded`).toBeTruthy();
+      expect(await r.findAllByTestId(entry.ready), `${name} never loaded`).not.toHaveLength(0);
 
       const dom = serialized(r.container);
       expect(dom, `${name} rendered D's optimal count`).not.toContain(String(OPTIMAL));
@@ -193,18 +228,52 @@ describe('hidden-optimal (views): no view reveals an optimal pre-result', () => 
       expect(dom).not.toMatch(/\bbest\b/i);
     });
 
+    it(`${name} suppresses board fields when the server never said (absence is not permission)`, async () => {
+      // The branch neither other case reaches. `viewerPlayed` absent means an
+      // old API, or a response that never landed — not "the viewer played".
+      // `showBoard` fails CLOSED here while `gated` fails OPEN, so the board
+      // must be suppressed AND the "you haven't played" notice must stay
+      // silent: absence is not evidence for either claim.
+      stubFriends(undefined);
+      const r = render(() => <View />);
+      expect(await r.findAllByTestId(entry.ready), `${name} never loaded`).not.toHaveLength(0);
+
+      const dom = serialized(r.container);
+      expect(dom, `${name} rendered D's optimal on an absent viewerPlayed`).not.toContain(
+        String(OPTIMAL),
+      );
+      expect(dom, `${name} rendered a move count on an absent viewerPlayed`).not.toContain(
+        String(MOVES),
+      );
+      expect(dom, `${name} rendered a time on an absent viewerPlayed`).not.toContain(
+        String(TIME_MS),
+      );
+      // The viewer's own numbers are withheld too: the client cannot confirm
+      // the server gated anything, so it withholds the whole board.
+      expect(dom, `${name} rendered the viewer's own moves on an absent viewerPlayed`).not.toContain(
+        String(VIEWER_MOVES),
+      );
+      // ...and says nothing false about the viewer while doing it.
+      expect(r.queryByTestId('gated-notice'), 'claimed the viewer had not played').toBeNull();
+    });
+
     it(`${name} DOES render them once the viewer has played (positive control)`, async () => {
       // Without this, a fixture that stops carrying an optimal makes the test
       // above unfalsifiable and nothing notices.
       stubFriends(true);
       const r = render(() => <View />);
-      expect(await r.findByTestId(entry.ready)).toBeTruthy();
+      expect(await r.findAllByTestId(entry.ready)).not.toHaveLength(0);
 
       const dom = serialized(r.container);
       expect(dom, `${name} withheld the optimal from an identity that HAS played`).toContain(
         String(OPTIMAL),
       );
-      expect(dom).toContain(String(MOVES));
+      // Both rows, named separately. The optimal belongs to the date, so it
+      // appears on the viewer's own row too — asserting it alone would be
+      // satisfied with the friend's row never rendered, which is the half the
+      // negative sweep above claims to be suppressing.
+      expect(dom, "the friend's row was not rendered").toContain(String(MOVES));
+      expect(dom, "the viewer's own row was not rendered").toContain(String(VIEWER_MOVES));
     });
   }
 });

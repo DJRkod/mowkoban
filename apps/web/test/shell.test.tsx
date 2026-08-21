@@ -15,9 +15,9 @@ describe('app shell', () => {
     expect(getByRole('heading', { name: 'Mowkoban' })).toBeTruthy();
   });
 
-  it('renders nav placeholders for Stats, Archive, Friends, Account', () => {
+  it('renders nav placeholders for Stats, Archive, Leaderboard, Account', () => {
     const { getByRole } = render(() => <App />);
-    for (const name of ['Stats', 'Archive', 'Friends', 'Account', 'About']) {
+    for (const name of ['Stats', 'Archive', 'Leaderboard', 'Account', 'About']) {
       expect(getByRole('link', { name })).toBeTruthy();
     }
   });
