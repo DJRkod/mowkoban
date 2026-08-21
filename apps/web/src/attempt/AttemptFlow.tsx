@@ -591,7 +591,8 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
         </div>
         <Show when={p.testid === 'attempt-recap'}>
           <p class="attempt__links">
-            <a href="#/archive">Archive</a> <a href="#/friends">Friends</a>
+            <a href={viewHref('archive')}>Archive</a>{' '}
+            <a href={viewHref('leaderboard')}>Leaderboard</a>
           </p>
         </Show>
       </section>

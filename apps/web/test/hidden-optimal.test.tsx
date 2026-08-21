@@ -51,6 +51,10 @@ const TIME_MS = 443_000;
  * first synchronous render below.
  */
 const MOUNTED: Partial<Record<ViewName, { ready: string }>> = {
+  leaderboard: { ready: 'friend-item' },
+  // The alias resolves to the same component, but it is swept in its own
+  // right: a future change could point the two names at different components,
+  // and a guard that assumes they are identical would not notice.
   friends: { ready: 'friend-item' },
 };
 

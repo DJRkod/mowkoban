@@ -8,10 +8,18 @@
  * validated by the consuming view. */
 import { createSignal, onCleanup } from 'solid-js';
 
+/* `friends` is a PERMANENT alias for `leaderboard`, not a transitional one
+ * (KTD1). Invite links of the form `#/friends/invite/<token>` live in other
+ * people's message history indefinitely, and an unrecognized hash falls
+ * through to Today rather than erroring — so a missed alias would present as
+ * "clicked the link, landed on the puzzle, nothing happened": silent and
+ * unreportable. It keeps its place in VIEW_NAMES with no nav entry, exactly as
+ * `tutorial` does. */
 export const VIEW_NAMES = [
   'today',
   'stats',
   'archive',
+  'leaderboard',
   'friends',
   'account',
   'about',
@@ -50,7 +58,14 @@ export function useCurrentView(): () => ViewName {
   return () => route().view;
 }
 
-/** Href for a nav link to a view. */
+/** Href for a nav link to a view.
+ *
+ * Canonicalizes the `friends` alias here rather than at each call site: a
+ * surviving `viewHref('friends')` caller would otherwise keep minting
+ * old-path links, quietly doubling the URL forms in circulation. Existing
+ * `#/friends...` links still resolve — that is the alias's whole job — this
+ * only stops new ones being generated. */
 export function viewHref(name: ViewName): string {
-  return name === 'today' ? '#/' : `#/${name}`;
+  if (name === 'today') return '#/';
+  return `#/${name === 'friends' ? 'leaderboard' : name}`;
 }

@@ -334,14 +334,14 @@ const InviteLanding: Component<{ token: string }> = (props) => {
           <button type="button" onClick={() => void confirm()}>
             Add friend
           </button>
-          <a href="#/friends">Not now</a>
+          <a href={viewHref('leaderboard')}>Not now</a>
         </div>
       </Match>
       <Match when={state().status === 'confirmed'}>
         <p>
           You are now friends with{' '}
           <span class="friends__name">{(state() as { displayName: string }).displayName}</span>.{' '}
-          <a href="#/friends">See your friends</a>
+          <a href={viewHref('leaderboard')}>See the leaderboard</a>
         </p>
       </Match>
       <Match when={state().status === 'error'}>

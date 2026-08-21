@@ -32,7 +32,7 @@ import './styles/tiles.css';
 const NAV_ITEMS: { name: ViewName; label: string }[] = [
   { name: 'stats', label: 'Stats' },
   { name: 'archive', label: 'Archive' },
-  { name: 'friends', label: 'Friends' },
+  { name: 'leaderboard', label: 'Leaderboard' },
   { name: 'account', label: 'Account' },
   { name: 'about', label: 'About' },
 ];
@@ -45,6 +45,9 @@ export const DEFAULT_VIEWS: Record<ViewName, Component> = {
   today: TodayView,
   stats: StatsView,
   archive: ArchiveView,
+  leaderboard: FriendsView,
+  // Same component behind the alias, so `#/friends` and
+  // `#/friends/invite/<token>` keep resolving forever (router.ts KTD1).
   friends: FriendsView,
   account: AccountView,
   about: AboutView,
