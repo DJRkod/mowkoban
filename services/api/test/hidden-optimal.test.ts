@@ -61,6 +61,7 @@ const SWEPT = [
   'GET /result',
   'GET /results',
   'GET /friends/today',
+  'GET /leaderboard',
   'GET /solution',
   'POST /score/submit',
 ] as const;
@@ -76,7 +77,12 @@ const SWEPT = [
  * clock, so `isRouteRevealed` is false for everyone and it 404s in both
  * directions. It stays SWEPT (it must not leak) but cannot be a control.
  */
-const REVEALS_WHEN_PLAYED = ['GET /result', 'GET /results', 'GET /friends/today'] as const;
+const REVEALS_WHEN_PLAYED = [
+  'GET /result',
+  'GET /results',
+  'GET /friends/today',
+  'GET /leaderboard',
+] as const;
 
 /**
  * Routes that cannot carry a date's optimal count, with the reason. A route
@@ -155,6 +161,7 @@ async function sweep(h: Harness, cookie: string): Promise<Record<string, string>
   await get('GET /result', '/result', { date: D });
   await get('GET /results', '/results');
   await get('GET /friends/today', '/friends/today', { date: D });
+  await get('GET /leaderboard', '/leaderboard', { date: D });
   await get('GET /solution', '/solution', { date: D });
   // A submit that fails validation must not leak the optimal on its way out.
   // A submit that SUCCEEDS is the moment the identity gains a result for D, so

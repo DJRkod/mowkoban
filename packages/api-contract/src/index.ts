@@ -15,6 +15,7 @@ export * from './beta';
 export * from './claim';
 export * from './counters';
 export * from './friends';
+export * from './leaderboard';
 export * from './release';
 export * from './score';
 export * from './stats';

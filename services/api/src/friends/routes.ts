@@ -37,6 +37,9 @@ import {
   type FriendTodayEntry,
   type FriendsTodayResponse,
   type InviteInfoResponse,
+  type LeaderboardEntry,
+  type LeaderboardResponse,
+  type LeaderboardResult,
   type InviteLinkResponse,
   type RemoveFriendRequest,
   type RemoveFriendResponse,
@@ -303,6 +306,106 @@ export function registerFriendRoutes(router: Router<FriendsDeps>): void {
       date,
       viewerPlayed,
       friends: entries.filter((e): e is FriendTodayEntry => e !== undefined),
+    };
+    return { status: 200, body: response };
+  });
+
+  /* GET /leaderboard — the daily list, ranked, with the viewer in it.
+   *
+   * Supersedes GET /friends/today. Both stay live for one release: the API and
+   * the web bundle deploy separately, so reshaping the old response in place
+   * would leave the live client reading a `friends` array that stopped
+   * existing. The old route is retired in a later release (KTD8/KTD9), which
+   * is what makes that compatibility window real rather than nominal. */
+  router.register('GET', '/leaderboard', async (ctx: Ctx) => {
+    const session = await requireSession(ctx);
+    const date = requireDate(ctx.query['date']);
+    const nowMs = ctx.now();
+    const dateInWindow = isCurrentPuzzle(date, nowMs);
+    const viewerPlayed = await holdsLiveResult(
+      ctx.ddb,
+      ctx.config.tables.results,
+      session.userId,
+      date,
+      nowMs,
+    );
+    const showResults = dateInWindow && viewerPlayed;
+
+    const rows = await partitionRows(ctx, session.userId);
+    const friendIds = rows.map((r) => r.friendId).filter((id) => !id.startsWith(INVITE_PREFIX));
+
+    /** The board result for one identity, or null when gated/unplayed/late. */
+    const resultFor = async (identityId: string): Promise<LeaderboardResult | null> => {
+      if (!showResults) return null;
+      const res = await ctx.ddb.send(
+        new GetCommand({ TableName: ctx.config.tables.results, Key: { identityId, date } }),
+      );
+      const row = liveItem(res.Item as ResultRow | undefined, nowMs);
+      // Official (late:false) rows display; during Open Beta the day's rows
+      // display too — beta results are visible everywhere, only excluded from
+      // counting. Unchanged from the route this supersedes.
+      return row && (!row.late || isBetaDate(date))
+        ? { moves: row.moves, optimalMoves: row.optimalMoves, timeMs: row.timeMs }
+        : null;
+    };
+
+    const displayNameFor = async (userId: string): Promise<string | undefined> => {
+      const res = await ctx.ddb.send(
+        new GetCommand({ TableName: ctx.config.tables.users, Key: { userId } }),
+      );
+      return (res.Item as UserRow | undefined)?.displayName;
+    };
+
+    /* Sorted over internal { userId, entry } pairs, NOT over the wire entries:
+     * the viewer's row deliberately carries no `friendId` (KTD11), so reading
+     * the tiebreak off the entry would leave exactly one row with no sort key.
+     * The id is never serialized. Sorting on the display name instead would
+     * make ranking a user-controlled input — rename yourself to a leading
+     * character and move up among tied players. */
+    type Ranked = { userId: string; entry: LeaderboardEntry };
+
+    const friendPairs = await Promise.all(
+      friendIds.map(async (friendId): Promise<Ranked | undefined> => {
+        const [displayName, result] = await Promise.all([
+          displayNameFor(friendId),
+          resultFor(friendId),
+        ]);
+        // An edge referencing a mid-deletion account renders as absent.
+        if (displayName === undefined) return undefined;
+        return { userId: friendId, entry: { displayName, you: false, friendId, result } };
+      }),
+    );
+
+    const [viewerName, viewerResult] = await Promise.all([
+      displayNameFor(session.userId),
+      resultFor(session.userId),
+    ]);
+    // The mid-deletion drop applies to FRIEND edges only. Silently dropping the
+    // viewer would leave them absent from their own leaderboard and, with one
+    // friend, render that friend as a one-row ranking.
+    if (viewerName === undefined) {
+      throw new ApiFailure(404, 'not-found', 'no account for this session', false);
+    }
+
+    const pairs: Ranked[] = [
+      ...friendPairs.filter((p): p is Ranked => p !== undefined),
+      { userId: session.userId, entry: { displayName: viewerName, you: true, result: viewerResult } },
+    ];
+
+    const byId = (a: Ranked, b: Ranked) => (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0);
+    const ranked = pairs
+      .filter((p) => p.entry.result !== null)
+      .sort((a, b) => {
+        const am = a.entry.result!;
+        const bm = b.entry.result!;
+        return am.moves - bm.moves || am.timeMs - bm.timeMs || byId(a, b);
+      });
+    const unplayed = pairs.filter((p) => p.entry.result === null).sort(byId);
+
+    const response: LeaderboardResponse = {
+      date,
+      viewerPlayed,
+      entries: [...ranked, ...unplayed].map((p) => p.entry),
     };
     return { status: 200, body: response };
   });
