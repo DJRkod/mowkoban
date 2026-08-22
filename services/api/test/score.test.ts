@@ -937,15 +937,25 @@ describe('per-date aggregate — on-time counters (003 U1)', () => {
     // Past the row's TTL: the stored result is treated as absent and replaced,
     // which re-runs bumpAggregate for the same identity and date.
     h.clock.now = NOW + (ANON_TTL_SECONDS + 60) * 1000;
+    // The anonId travels in the BODY. The first version of this test sent it
+    // as `headers: { 'x-anon-id': anonId }`, copying the GET /result idiom —
+    // but POST /score/submit reads `body.anonId` and never calls
+    // resolveIdentity, so the header was ignored, a FRESH identity was minted,
+    // and the replacement branch was never entered. The assertions below
+    // passed anyway, because two different identities each wrote a row.
     const replaced = await call(h.app, 'POST', '/score/submit', {
-      body: submitBody(),
-      headers: { 'x-anon-id': anonId },
+      body: submitBody({ anonId }),
     });
     expect(replaced.status).toBe(200);
     expect(replaced.body.late, 'a replacement is necessarily late').toBe(true);
 
-    // resultCount advanced (a second result really was recorded); on-time did not.
-    expect(agg(h)).toMatchObject({ resultCount: 2, onTimeCount: 1 });
+    // Anti-fallback guards: prove we took the REPLACEMENT path, not the mint
+    // path. A minted identity would return a fresh anonId and leave two rows.
+    expect(replaced.body.anonId, 'minted a new identity: replacement path not taken').toBeUndefined();
+    expect(h.ddb.items('results'), 'replacement rewrites one row, never adds').toHaveLength(1);
+
+    // resultCount advanced (the bump re-ran); the on-time pair did not move.
+    expect(agg(h)).toMatchObject({ resultCount: 2, onTimeCount: 1, onTimeDeviationSum: 0 });
   });
 });
 
@@ -956,14 +966,26 @@ describe('per-date aggregate — on-time counters (003 U1)', () => {
 const AVG_DATE = TODAY;
 
 /** Seed the aggregate item directly. These tests are about the READ rule, and
- * driving n finishers through submit would need n identities per case. */
+ * driving n finishers through submit would need n identities per case.
+ *
+ * The all-inclusive pair is deliberately DIVERGENT from the on-time pair.
+ * The first version set `resultCount: onTimeCount` and
+ * `deviationSum: onTimeDeviationSum`, which made every response test run
+ * against a fixture where the two pairs were numerically identical — so
+ * reading the WRONG pair was undetectable. A reviewer proved it: repointing
+ * the fresh-submit extraction at resultCount/deviationSum left the whole API
+ * suite green. The extra late results modelled here (+9 each, per AE3) are
+ * exactly what must NOT reach the figure. */
 function seedAgg(h: Harness, onTimeCount: number, onTimeDeviationSum: number, date = AVG_DATE) {
+  const lateResults = 4;
+  const lateDeviation = 9;
   h.ddb.seed('counters', {
     counterId: `agg#${date}`,
-    resultCount: onTimeCount,
-    deviationSum: onTimeDeviationSum,
+    // All-inclusive: the on-time rows PLUS four late ones at +9.
+    resultCount: onTimeCount + lateResults,
+    deviationSum: onTimeDeviationSum + lateResults * lateDeviation,
     anonCount: 0,
-    signedInCount: onTimeCount,
+    signedInCount: onTimeCount + lateResults,
     flaggedCount: 0,
     onTimeCount,
     onTimeDeviationSum,
@@ -973,6 +995,65 @@ function seedAgg(h: Harness, onTimeCount: number, onTimeDeviationSum: number, da
 function resultFor(h: Harness, cookie: string | undefined, date = AVG_DATE) {
   return call(h.app, 'GET', '/result', { query: { date }, cookie });
 }
+
+/** A legal, COMPLETE route two moves longer than optimal (over-optimal +2).
+ *
+ * Every other fixture in this file submits SOLUTION, the optimal route, so
+ * `moves - optimalMoves` was 0 in every write-path assertion — which let the
+ * `':onTimeDev'` term be hardcoded to 0 with the whole suite green. Stepping
+ * right and back re-treads an already-mowed tile: legal, counted as wasted,
+ * and the lawn still finishes. */
+const SUBOPTIMAL: Direction[] = ['R', 'L', ...SOLUTION];
+const SUBOPTIMAL_DEVIATION = 2;
+
+describe('per-date aggregate — deviation reaches the on-time sum (003 U1)', () => {
+  it('an on-time suboptimal result adds its OVER-OPTIMAL, not 1 and not 0', async () => {
+    // The `':onTimeDev'` term's only non-zero coverage. Without this, that
+    // term could be hardcoded to 0 and nothing would fail.
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const res = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ directions: SUBOPTIMAL }),
+      cookie,
+    });
+    expect(res.status, 'the suboptimal route must be accepted as complete').toBe(200);
+    expect(res.body.late).toBe(false);
+    // Guard the fixture itself: if the route ever became optimal, the
+    // assertion below would pass trivially against 0.
+    const deviation = res.body.moves - res.body.optimalMoves;
+    expect(deviation, 'fixture is no longer suboptimal').toBe(SUBOPTIMAL_DEVIATION);
+
+    expect(agg(h)).toMatchObject({
+      onTimeCount: 1,
+      onTimeDeviationSum: SUBOPTIMAL_DEVIATION,
+      deviationSum: SUBOPTIMAL_DEVIATION,
+    });
+  });
+
+  it('AE3: a late suboptimal result moves the all-inclusive sum ONLY', async () => {
+    // The two sums now diverge, which is the state seedAgg could not express.
+    const h = makeHarness();
+    const a = await signIn(h, 'ok:sub-a:Ann');
+    const b = await signIn(h, 'ok:sub-b:Bo');
+    await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ directions: SUBOPTIMAL }),
+      cookie: a,
+    });
+    h.clock.now = Date.parse('2026-09-20T12:00:00Z'); // past the window
+    const late = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ directions: SUBOPTIMAL }),
+      cookie: b,
+    });
+    expect(late.body.late, 'second submission must be late').toBe(true);
+
+    expect(agg(h)).toMatchObject({
+      resultCount: 2,
+      deviationSum: SUBOPTIMAL_DEVIATION * 2, // both
+      onTimeCount: 1,
+      onTimeDeviationSum: SUBOPTIMAL_DEVIATION, // the on-time one only
+    });
+  });
+});
 
 describe('allPlayersAverage helper — floor, suppression, rounding (003 U2)', () => {
   it('AE1: four on-time results at 0,0,1,1 average to 0.5', () => {
@@ -1160,6 +1241,82 @@ describe('POST /score/submit — allPlayersAverage (003 U2)', () => {
     expect(again.status).toBe(200);
     expect(again.body.allPlayersAverage).toBe(1.5);
     expect(again.body.allPlayersAverage).toBe(viaResult.body.allPlayersAverage);
+  });
+
+  it('the ALL_NEW write path and the ConsistentRead read path agree, end to end', async () => {
+    /* THE cross-path invariant (paired-boundaries-need-an-invariant-test.md,
+     * cited by name in allPlayersAverage.ts).
+     *
+     * The shared helper proves the two paths cannot disagree about how to
+     * INTERPRET the numbers. It says nothing about whether they are handed the
+     * SAME numbers: the submit response extracts totals from the
+     * UpdateCommand's ALL_NEW attributes, while GET /result extracts them from
+     * a separate ConsistentRead GetItem. Those are two independent retrieval
+     * mechanisms over one row.
+     *
+     * The pre-existing "resubmission returns the same figure as GET /result"
+     * test LOOKS like this invariant but is not: both of its sides call
+     * readAllPlayersAverage, so it compares one implementation with itself.
+     *
+     * Everything here is driven through real submits — no seedAgg — so the
+     * aggregate is whatever bumpAggregate actually wrote. Deviations differ
+     * per player so a wrong-but-plausible mean cannot coincide with the right
+     * one, and one LATE result is included so the on-time and all-inclusive
+     * totals genuinely diverge: reading the wrong counter pair yields a
+     * different number rather than the same one.
+     */
+    const h = makeHarness();
+    const a = await signIn(h, 'ok:sub-a:Ann');
+    const b = await signIn(h, 'ok:sub-b:Bo');
+    const c = await signIn(h, 'ok:sub-c:Cy');
+    const d = await signIn(h, 'ok:sub-d:Di');
+
+    // Two on-time finishers: one optimal (+0), one suboptimal (+2).
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie: a });
+    await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ directions: SUBOPTIMAL }),
+      cookie: b,
+    });
+    // A late suboptimal result: contributes to the all-inclusive pair only.
+    const savedNow = h.clock.now;
+    h.clock.now = Date.parse('2026-09-20T12:00:00Z');
+    const late = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ directions: SUBOPTIMAL }),
+      cookie: d,
+    });
+    expect(late.body.late).toBe(true);
+    h.clock.now = savedNow;
+
+    // The third ON-TIME finisher crosses the floor. Its response figure comes
+    // from the ALL_NEW return.
+    const third = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ directions: SUBOPTIMAL }),
+      cookie: c,
+    });
+    expect(third.status).toBe(200);
+
+    // on-time: 0 + 2 + 2 over 3 finishers -> 1.3 (repeating, rounded).
+    const expected = Math.round((4 / 3) * 10) / 10;
+    expect(expected).toBe(1.3);
+    expect(third.body.allPlayersAverage, 'write path (ALL_NEW)').toBe(expected);
+
+    // The read path, over the SAME unseeded state.
+    const viaResult = await call(h.app, 'GET', '/result', {
+      query: { date: AVG_DATE },
+      cookie: c,
+    });
+    expect(viaResult.body.allPlayersAverage, 'read path (ConsistentRead)').toBe(expected);
+    // The relationship itself — the thing neither per-path test can express.
+    expect(viaResult.body.allPlayersAverage).toBe(third.body.allPlayersAverage);
+
+    // And prove the divergence is real, so "reads the wrong pair" would show:
+    // all-inclusive would be 6/4 = 1.5, not 1.3.
+    expect(agg(h)).toMatchObject({
+      resultCount: 4,
+      deviationSum: 6,
+      onTimeCount: 3,
+      onTimeDeviationSum: 4,
+    });
   });
 
   it('KTD6: a failing aggregate WRITE omits the field rather than failing the submit', async () => {

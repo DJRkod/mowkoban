@@ -8,17 +8,33 @@
  * exists to warn about — and this particular boundary is security-relevant, so
  * a drift between copies would not be a cosmetic bug (KTD9).
  *
- * WHAT THE FLOOR DOES AND DOES NOT DO (KTD4/KTD12). Three is a privacy floor
- * against the TRIVIAL cases only. With one finisher the "average" IS that
- * person's score; with two, anyone who played subtracts their own and recovers
- * the other's exactly. The floor closes both. It does NOT close sequential
- * differencing: because over-optimal values are integers and the mean is
- * published to one decimal, `count × mean` recovers the sum exactly while
- * count < 10, so a poller watching the figure change can solve
- * `x(n+1) = (n+1)·m(n+1) − n·m(n)` for one finisher's precise score. That is a
- * KNOWN AND ACCEPTED exposure, not an oversight — see the plan's Accepted
- * Disclosures. Do not add a comment here claiming this design delivers
- * k-anonymity; two earlier drafts did, and both were wrong.
+ * WHAT THE FLOOR DOES AND DOES NOT DO (KTD4/KTD12). Read this before treating
+ * the count as a privacy guarantee — it is weaker than it looks, in three
+ * separate ways.
+ *
+ * 1. It raises the arithmetic bar only. With one finisher the "average" IS
+ *    that person's score; with two, anyone who played subtracts their own and
+ *    recovers the other's exactly. Requiring three closes those two shapes.
+ *
+ * 2. It does NOT close sequential differencing. Over-optimal values are
+ *    integers and the mean is published to one decimal, so `count × mean`
+ *    recovers the sum exactly while count < 10, and a poller watching the
+ *    figure change solves `x(n+1) = (n+1)·m(n+1) − n·m(n)` for one finisher's
+ *    precise score. Known and accepted — see the plan's Accepted Disclosures.
+ *
+ * 3. It does NOT establish that three DISTINCT PEOPLE finished, and this is
+ *    the one an earlier draft of this comment got wrong. The denominator
+ *    counts recorded results, and an anonymous identity is currently any
+ *    client-supplied 32-hex string accepted on pattern match alone
+ *    (score/routes.ts, the `body.anonId` branch) — no server-issued
+ *    credential, and the per-IP mint limiter sits in the branch that supplying
+ *    an id skips. One actor can therefore manufacture finishers 2 and 3 with
+ *    chosen deviations and solve for the first genuine finisher's score. That
+ *    re-opens case 1 above, on any date, in two requests.
+ *
+ * So: three is a floor against ACCIDENTAL exposure, not against a motivated
+ * one. Do not add a comment here claiming this design delivers k-anonymity;
+ * three drafts have now done so and all three were wrong.
  */
 
 /** R4: below this many on-time finishers the figure is withheld entirely. */
@@ -44,9 +60,19 @@ export const MIN_ON_TIME_FINISHERS = 3;
  * Set to 2026-08-21, the date current at the time of writing. Puzzles release
  * at 05:00Z, so if this ships after 2026-08-22T05:00Z, bump this to the date
  * that is then current — otherwise 2026-08-22 becomes exactly the partial-mean
- * case above. The post-deploy check is in the runbook: the figure cannot
- * legitimately appear until a date strictly after this constant has three
- * on-time finishers, so silence on deploy day is correct, not a failure.
+ * case above.
+ *
+ * ⚠️ NO TEST CATCHES A STALE VALUE. Both tests below feed this constant into
+ * the helper as its own oracle, so any value passes. Nor is the failure
+ * visible on deploy day: a stale constant and a correct deploy look identical
+ * from outside — on both, the figure is simply absent — and it only surfaces
+ * once a partial mean has already been published as a whole-day mean.
+ *
+ * So the gate is a manual pre-deploy check, listed in docs/runbook.md section
+ * 7.1 ("Date-pinned constants"). An earlier version of this comment claimed a
+ * runbook check existed when it did not; the section is real now. Sourcing
+ * this from deploy-time config, or failing the release when the constant is
+ * behind the deploy date, is the standing fix that would retire the manual step.
  */
 export const ALL_PLAYERS_AVERAGE_START_DATE = '2026-08-21';
 

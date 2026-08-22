@@ -465,6 +465,27 @@ pnpm e2e   # Playwright, mobile + desktop projects (apps/web/playwright.config.t
 The e2e suite mocks all network beyond the vite-preview origin; the
 deployed-stage checklist above is what proves the real edge.
 
+### 7.1 Date-pinned constants (no test can catch these)
+
+Some constants encode "the date this shipped" and are correct only relative to
+the actual deploy. Their tests feed the constant into the code under test as its
+own oracle, so **any value passes** — and the failure is invisible on deploy day,
+because a stale constant and a correct deploy look identical from outside. Check
+each by hand before deploying:
+
+| Constant | File | Rule | If wrong |
+|---|---|---|---|
+| `ALL_PLAYERS_AVERAGE_START_DATE` | `services/api/src/score/allPlayersAverage.ts` | Must be >= the last puzzle date that was **current before** this deploy. Puzzles release 05:00Z. | The first date after it publishes a partial mean (only finishers recorded post-deploy) presented as the whole day's average — wrong rather than absent, with nothing marking it. |
+
+How to check: `date -u` for the current instant, compare against the release
+schedule in section 8 to get the current puzzle date, and confirm the constant is
+at or after it. When the deploy time is uncertain, bias one day later — an extra
+suppressed date costs nothing, one day too early publishes a wrong figure.
+
+The standing fix is to source these from deploy-time config or fail the release
+when the constant is behind the deploy date; until that exists this table is the
+only gate.
+
 ## 8. The release schedule moves twice a year
 
 Puzzles release at midnight US Central, which is **05:00 UTC on daylight time

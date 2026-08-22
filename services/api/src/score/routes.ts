@@ -316,7 +316,15 @@ async function readAllPlayersAverage(ctx: Ctx, date: string): Promise<number | u
     const item = (res.Item ?? {}) as Record<string, unknown>;
     return allPlayersAverage(num(item['onTimeCount']), num(item['onTimeDeviationSum']), date);
   } catch (err) {
-    ctx.log.warn('all-players-average read failed', { date, err: String(err) });
+    // Field names must come from log.ts's ALLOWED_FIELDS — anything else is
+    // silently dropped at log.ts:51. `date` and `err` are NOT in it, so the
+    // first version of this line shipped a message with no context at all,
+    // while claiming below to be "logged". `table` and `error` are the
+    // allowed names, matching the sibling aggregate-bump-failed call.
+    ctx.log.warn('all-players-average read failed', {
+      table: 'counters',
+      error: err instanceof Error ? err.message : String(err),
+    });
     return undefined;
   }
 }
@@ -483,17 +491,23 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
         if (stored.attemptId === attemptId) {
           // Idempotent resubmission after a lost response: same score, no
           // second aggregate increment. Because there is no bump here, the
-          // average comes from the READ path — the same one GET /result uses,
-          // which is what makes "a resubmission returns the same figure as
-          // GET /result" a real invariant.
+          // average comes from the READ path — the same one GET /result uses.
+          //
+          // NOTE that this shared path is exactly why the resubmission-equals-
+          // GET-/result test is NOT the cross-path invariant it looks like:
+          // both sides call readAllPlayersAverage, so it compares one
+          // implementation with itself. The real two-implementation risk is the
+          // ALL_NEW write path below versus this read; see the divergent-
+          // counter test in score.test.ts.
+          //
+          // Independent reads, so concurrent (see GET /result).
+          const [streak, average] = await Promise.all([
+            currentStreak(ctx, identityId, stored.date),
+            readAllPlayersAverage(ctx, stored.date),
+          ]);
           return {
             status: 200,
-            body: toSubmitResponse(
-              stored,
-              await currentStreak(ctx, identityId, stored.date),
-              mintedAnonId,
-              await readAllPlayersAverage(ctx, stored.date),
-            ),
+            body: toSubmitResponse(stored, streak, mintedAnonId, average),
           };
         }
         throw new ApiFailure(409, 'already-played', 'a result is already recorded for that date', false);
@@ -593,10 +607,19 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
     if (!stored) throw new ApiFailure(404, 'not-found', 'no result for that date', false);
     // U13: the recap screen reads the streak straight off this response —
     // except for beta results, which make no streak claim (KTD3).
-    const streak = await currentStreak(ctx, stored.identityId, stored.date);
-    // Guarded: this endpoint does not touch the counters table today and must
-    // not gain a failure mode from it (KTD6/F6).
-    const average = await readAllPlayersAverage(ctx, stored.date);
+    // Independent reads — the streak queries `results`, the average reads
+    // `counters` — so they run concurrently. Awaiting them in sequence added a
+    // whole round trip to every recap load; this handler already uses the same
+    // Promise.all shape for its other independent reads.
+    //
+    // readAllPlayersAverage is guarded internally: this endpoint does not touch
+    // the counters table today and must not gain a failure mode from it
+    // (KTD6/F6). Promise.all is safe here only because of that — it rejects on
+    // the first rejection, so an unguarded read would 500 the endpoint.
+    const [streak, average] = await Promise.all([
+      currentStreak(ctx, stored.identityId, stored.date),
+      readAllPlayersAverage(ctx, stored.date),
+    ]);
     const response: ResultResponse = {
       date: stored.date,
       moves: stored.moves,

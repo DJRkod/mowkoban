@@ -987,8 +987,17 @@ describe('all-player average (003 U3)', () => {
     const line = recap.querySelector('[data-slot="all-players-average"]')!;
     expect(line.textContent).toContain('+1.5');
     // A label naming the group. Without it a bare +1.5 beside the player's own
-    // +1 reads as a second personal statistic.
+    // +1 reads as a second personal statistic. Deliberately matched loosely:
+    // the COMMITMENT is "this figure belongs to the group", not any exact
+    // phrasing (docs/solutions/best-practices/user-facing-copy-is-a-tested-contract.md).
     expect(line.textContent).toMatch(/everyone/i);
+    // But the banned term IS pinned. CONCEPTS.md retires unqualified "today"
+    // because the current puzzle and the viewer's local date diverge every
+    // evening west of Central — and this component is what the archive mounts
+    // for past dates, so "Everyone today" captioned puzzles from weeks ago.
+    // The loose /everyone/i match above passes for both wordings, which is why
+    // the original violation shipped green.
+    expect(line.textContent, 'CONCEPTS.md retires unqualified "today"').not.toMatch(/\btoday\b/i);
   });
 
   it('a value of exactly 0 RENDERS as +0.0 rather than vanishing', async () => {
@@ -1016,18 +1025,74 @@ describe('all-player average (003 U3)', () => {
     expect(recap.querySelector('[data-slot="all-players-average"]')!.textContent).toContain('+1.0');
   });
 
-  it('R7: the share and replay controls sit in the same place with and without it', async () => {
-    const labels = async (avg?: number) => {
+  it('F1: the FRESH-SUBMIT path renders the figure on the result screen', async () => {
+    // The headline journey — finish a puzzle, see how everyone did — and the
+    // construction site none of the recap-driven tests reach. Deleting
+    // `...averageOf(result)` from the fresh-submit handler previously left all
+    // 231 web tests green; this is the test that now fails for it.
+    localStorage.setItem(HOWTO_KEY, '1');
+    submitOutcomes = [{ kind: 'ok', body: { ...okSubmit, allPlayersAverage: 0.5 } }];
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+
+    const result = await r.findByTestId('attempt-result');
+    const line = result.querySelector('[data-slot="all-players-average"]');
+    expect(line, 'the fresh-submit mapping site dropped the field').toBeTruthy();
+    expect(line!.textContent).toContain('+0.5');
+  });
+
+  it('the already-played (409) fallback path also carries the figure', async () => {
+    // The third construction site. Same failure mode as F1: a literal mapping
+    // that silently drops any field it does not name.
+    localStorage.setItem(HOWTO_KEY, '1');
+    submitOutcomes = [
+      {
+        kind: 'error',
+        status: 409,
+        body: { code: 'already-played', message: 'a result is already recorded', retryable: false },
+      },
+    ];
+    const r = renderFlow();
+    await startAttempt(r);
+    resultResponse = {
+      date: DATE, moves: 4, optimalMoves: 2, wasted: 2, timeMs: 90000, late: false,
+      allPlayersAverage: 1.5,
+    };
+    solve();
+
+    const recap = await r.findByTestId('attempt-recap');
+    const line = recap.querySelector('[data-slot="all-players-average"]');
+    expect(line, 'the already-played fallback dropped the field').toBeTruthy();
+    expect(line!.textContent).toContain('+1.5');
+  });
+
+  it('R7: the figure does not displace the controls below it', async () => {
+    // Compares the WHOLE ResultSummary child sequence, not just `.actions`
+    // button labels. The earlier version compared labels inside `.actions`,
+    // but the average line renders OUTSIDE that block — so the compared value
+    // could not move and the assertion held even with the feature deleted.
+    const shape = async (avg?: number) => {
       resultResponse = {
         date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 130000, late: false,
         ...(avg !== undefined ? { allPlayersAverage: avg } : {}),
       };
       const r = renderFlow();
       const recap = await r.findByTestId('attempt-recap');
-      const actions = [...recap.querySelectorAll('.actions button')].map((b) => b.textContent);
+      const children = [...recap.children].map((c) => c.tagName + '.' + (c.className || '-'));
+      const actionsIndex = children.findIndex((c) => c.includes('actions'));
       cleanup();
-      return actions;
+      return { children, actionsIndex };
     };
-    expect(await labels(0.5)).toEqual(await labels(undefined));
+    const withAvg = await shape(0.5);
+    const without = await shape(undefined);
+
+    // The feature adds exactly one element, and it goes BEFORE the controls.
+    expect(withAvg.children).toHaveLength(without.children.length + 1);
+    expect(withAvg.actionsIndex).toBe(without.actionsIndex + 1);
+    // Everything from the controls onward is unchanged.
+    expect(withAvg.children.slice(withAvg.actionsIndex)).toEqual(
+      without.children.slice(without.actionsIndex),
+    );
   });
 });

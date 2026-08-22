@@ -480,7 +480,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
             late: result.late,
             ...betaOf(result),
             ...streakOf(result),
-        ...averageOf(result),
+            ...averageOf(result),
           });
           setPhase('recap');
           return;
@@ -505,7 +505,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
       late: result.late,
       ...betaOf(result),
       ...streakOf(result),
-        ...averageOf(result),
+      ...averageOf(result),
     });
     setPhase('result');
   }
@@ -604,6 +604,14 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
             personal statistic, which is the one misreading that makes this
             worse than absent.
 
+            "who played", NOT "today". Two independent reasons: CONCEPTS.md
+            retires unqualified "today" as ambiguous (the current puzzle and
+            the viewer's local date diverge every evening west of Central),
+            and this component is what the ARCHIVE mounts for past dates —
+            so "Everyone today" would caption a puzzle from weeks ago. The
+            wording makes no claim about when, which is the only claim this
+            component can actually support.
+
             The whole element lives INSIDE the Show, unlike the streak slot
             above. Copying that always-render-the-wrapper shape would emit a
             new empty <span> on every pre-deploy date, breaking the claim that
@@ -614,7 +622,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
             optimal and must render as +0.0. */}
         <Show when={typeof r().allPlayersAverage === 'number'}>
           <p data-slot="all-players-average" class="attempt__average">
-            Everyone today: <strong>+{r().allPlayersAverage!.toFixed(1)}</strong>
+            Everyone who played: <strong>+{r().allPlayersAverage!.toFixed(1)}</strong>
           </p>
         </Show>
         <div class="actions">
