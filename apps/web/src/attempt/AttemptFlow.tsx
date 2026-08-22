@@ -107,6 +107,10 @@ interface DisplayResult {
   /** Open Beta result — ONLY ever from the server's wire field, never a clock. */
   beta?: boolean;
   streak?: number;
+  /** 003: the date's mean over-optimal across all on-time finishers. Absent
+   * below the 3-finisher floor, and a genuine 0 is a real value — so every
+   * check on this field must be presence, never truthiness. */
+  allPlayersAverage?: number;
 }
 
 export interface AttemptFlowProps {
@@ -254,6 +258,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
         late: result.late,
         ...betaOf(result),
         ...streakOf(result),
+        ...averageOf(result),
       });
       if (lvl) setLevel(lvl);
       setPhase('recap');
@@ -303,6 +308,24 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
    * ONLY from the server's wire field (KTD4) — never a client clock. */
   function betaOf(value: { beta?: boolean }): { beta?: boolean } {
     return value.beta === true ? { beta: true } : {};
+  }
+
+  /** The all-player-average spread (003), same convention.
+   *
+   * `typeof === 'number'`, NOT truthiness: 0 is a legitimate value meaning
+   * every on-time finisher hit optimal, and a `value.allPlayersAverage ? ...`
+   * test would drop exactly that case.
+   *
+   * This exists because `displayResult` is built at THREE sites — recap on
+   * load, the already-played fallback, and fresh submit — each a literal
+   * mapping that silently drops any field it does not name. Adding the field
+   * to the type and the renderer alone would leave it permanently undefined on
+   * the recap screen, so F3 would never show the figure and nothing would
+   * error. All three call this. */
+  function averageOf(value: { allPlayersAverage?: number }): { allPlayersAverage?: number } {
+    return typeof value.allPlayersAverage === 'number'
+      ? { allPlayersAverage: value.allPlayersAverage }
+      : {};
   }
 
   /** The Ready-screen beta line is about THIS PUZZLE, not the reader's date.
@@ -457,6 +480,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
             late: result.late,
             ...betaOf(result),
             ...streakOf(result),
+        ...averageOf(result),
           });
           setPhase('recap');
           return;
@@ -481,6 +505,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
       late: result.late,
       ...betaOf(result),
       ...streakOf(result),
+        ...averageOf(result),
     });
     setPhase('result');
   }
@@ -574,6 +599,24 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
         <span data-slot="streak">
           <Show when={typeof r().streak === 'number'}>🔥 {r().streak}</Show>
         </span>
+        {/* 003: how everyone else did. LABELLED, not bare (KTD10) — a lone
+            `+0.5` sitting beside the player's own `+2` reads as a second
+            personal statistic, which is the one misreading that makes this
+            worse than absent.
+
+            The whole element lives INSIDE the Show, unlike the streak slot
+            above. Copying that always-render-the-wrapper shape would emit a
+            new empty <span> on every pre-deploy date, breaking the claim that
+            a date without the figure renders byte-identically to before this
+            shipped (AE6/R7).
+
+            `typeof === 'number'`, never truthiness: 0 means everyone hit
+            optimal and must render as +0.0. */}
+        <Show when={typeof r().allPlayersAverage === 'number'}>
+          <p data-slot="all-players-average" class="attempt__average">
+            Everyone today: <strong>+{r().allPlayersAverage!.toFixed(1)}</strong>
+          </p>
+        </Show>
         <div class="actions">
           <button type="button" onClick={() => void copyShareCard()}>
             {copied() ? 'Copied!' : 'Copy share card'}

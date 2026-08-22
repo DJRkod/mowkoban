@@ -14,13 +14,18 @@ import { API_PREFIX } from '@mowkoban/api-contract';
 import { generateLevel } from '@mowkoban/game-core/generate';
 import type { Direction, Level } from '@mowkoban/game-core';
 import windowVectors from '../../../packages/game-core/src/window-vectors.json';
-import { FakeDdb } from './fakes/ddb';
+import { FakeDdb, type FakeOp } from './fakes/ddb';
 import { createApp, type App } from '../src/app';
 import type { ApiConfig } from '../src/lib/config';
 import type { ApiEventV2 } from '../src/lib/http';
 import type { GoogleVerifier } from '../src/auth/google';
 import { InvalidCredentialError } from '../src/auth/google';
 import { createLogger } from '../src/lib/log';
+import { ANON_TTL_SECONDS } from '../src/score/ttl';
+import {
+  ALL_PLAYERS_AVERAGE_START_DATE,
+  allPlayersAverage,
+} from '../src/score/allPlayersAverage';
 import { isCurrentPuzzle, isLateSubmission, isRouteRevealed, windowClosesAt } from '../src/score/window';
 import { createMintLimiter } from '../src/score/rateLimit';
 
@@ -788,3 +793,402 @@ describe('GET /results (U14 archive listing)', () => {
   });
 });
 
+
+/* ---- 003 U1: on-time aggregate counters -------------------------------- */
+
+/** The per-date aggregate item, or undefined. */
+function agg(h: Harness, date = TODAY) {
+  return h.ddb.items('counters').find((i) => i.counterId === `agg#${date}`);
+}
+
+describe('per-date aggregate — on-time counters (003 U1)', () => {
+  // The LATE case leads deliberately. The whole value of this unit is what it
+  // does NOT count, and a suite that only covered the on-time path would pass
+  // against an unconditional `ADD onTimeCount :one` — the exact bug the
+  // valued-not-branched shape (KTD2) exists to prevent.
+  it('R2/AE3: a late result moves the all-inclusive counters and NOT the on-time ones', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    // 2026-09-10's window closed long before NOW, so this records late:true.
+    const res = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ date: '2026-09-10' }),
+      cookie,
+    });
+    expect(res.body.late, 'fixture must actually be late or this proves nothing').toBe(true);
+
+    expect(agg(h, '2026-09-10')).toMatchObject({
+      resultCount: 1,
+      deviationSum: 0,
+      onTimeCount: 0,
+      onTimeDeviationSum: 0,
+    });
+  });
+
+  it('an on-time result increments both on-time attributes by its over-optimal', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(res.body.late).toBe(false);
+    // SOLUTION is the optimal route, so over-optimal is 0 here — which makes
+    // the count the load-bearing assertion. A non-zero deviation is covered by
+    // the mixed-date case below.
+    expect(agg(h)).toMatchObject({ onTimeCount: 1, onTimeDeviationSum: 0 });
+  });
+
+  it('AE7/R8: the five pre-existing attributes are untouched on a mixed date', async () => {
+    // The owner stats page reads these on trust. If this feature changed any
+    // of them, that page would silently start reporting different numbers.
+    const h = makeHarness();
+    const a = await signIn(h, 'ok:sub-a:Ann');
+    const b = await signIn(h, 'ok:sub-b:Bo');
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie: a });
+    // Same date, second identity, submitted late by moving the clock past the
+    // window rather than by changing the date — so both rows land on ONE
+    // aggregate item and the mixed case is real.
+    h.clock.now = Date.parse('2026-09-20T12:00:00Z');
+    const late = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie: b });
+    expect(late.body.late, 'second submission must be late').toBe(true);
+
+    expect(agg(h)).toMatchObject({
+      resultCount: 2, // all-inclusive: both
+      deviationSum: 0,
+      anonCount: 0,
+      signedInCount: 2,
+      flaggedCount: 0,
+      onTimeCount: 1, // on-time: only the first
+      onTimeDeviationSum: 0,
+    });
+  });
+
+  it('AE4: an anonymous and a signed-in on-time result both count', async () => {
+    const h = makeHarness();
+    const anon = await call(h.app, 'POST', '/score/submit', { body: submitBody() });
+    expect(anon.status).toBe(200);
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+
+    expect(agg(h)).toMatchObject({ anonCount: 1, signedInCount: 1, onTimeCount: 2 });
+  });
+
+  it('an aggregate item written before this change reads as 0, not undefined-throws', async () => {
+    // Pre-003 items carry none of the new attributes (KTD3). ADD on a missing
+    // numeric attribute treats it as 0, so a legacy item must simply start
+    // accumulating rather than failing the write.
+    const h = makeHarness();
+    h.ddb.seed('counters', {
+      counterId: `agg#${TODAY}`,
+      resultCount: 5,
+      deviationSum: 12,
+      anonCount: 2,
+      signedInCount: 3,
+      flaggedCount: 0,
+    });
+    const cookie = await signIn(h);
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(res.status).toBe(200);
+
+    expect(agg(h)).toMatchObject({
+      resultCount: 6, // legacy value carried forward
+      onTimeCount: 1, // new attribute started from an implicit 0
+      onTimeDeviationSum: 0,
+    });
+  });
+
+  it('the idempotent resubmission path does not double-increment', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    const again = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(again.status).toBe(200);
+
+    expect(agg(h)).toMatchObject({ resultCount: 1, onTimeCount: 1 });
+  });
+
+  it('KTD6: a failing counters write still returns the recorded score', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    h.ddb.failOnce((op) => op.type === 'update' && op.table === 'counters');
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(res.status).toBe(200);
+    expect(h.ddb.items('results')).toHaveLength(1);
+  });
+
+  it('the TTL-replacement path contributes ZERO on-time, which the floor rests on', async () => {
+    // The floor's k-anonymity silently depends on ANON_TTL_SECONDS (90 days)
+    // exceeding the ~24h puzzle window: a replacement submission for an
+    // expired anonymous row is therefore always late, so re-running
+    // bumpAggregate cannot inflate onTimeCount.
+    //
+    // Drop that TTL below the puzzle window and ONE anonymous identity could
+    // drive onTimeCount to 3 by itself and publish its own score as
+    // "everyone's average". Nothing else in the suite would fail. This test is
+    // the pin.
+    expect(
+      ANON_TTL_SECONDS,
+      'TTL no longer exceeds the puzzle window — the 3-finisher floor is now ' +
+        'reachable by a single anonymous identity replacing its own expired row',
+    ).toBeGreaterThan(48 * 60 * 60);
+
+    const h = makeHarness();
+    const first = await call(h.app, 'POST', '/score/submit', { body: submitBody() });
+    const anonId = first.body.anonId as string;
+    expect(agg(h)).toMatchObject({ onTimeCount: 1 });
+
+    // Past the row's TTL: the stored result is treated as absent and replaced,
+    // which re-runs bumpAggregate for the same identity and date.
+    h.clock.now = NOW + (ANON_TTL_SECONDS + 60) * 1000;
+    const replaced = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody(),
+      headers: { 'x-anon-id': anonId },
+    });
+    expect(replaced.status).toBe(200);
+    expect(replaced.body.late, 'a replacement is necessarily late').toBe(true);
+
+    // resultCount advanced (a second result really was recorded); on-time did not.
+    expect(agg(h)).toMatchObject({ resultCount: 2, onTimeCount: 1 });
+  });
+});
+
+/* ---- 003 U2: allPlayersAverage on both responses ------------------------ */
+
+/** TODAY (2026-09-14) is comfortably after the start constant, so KTD3b never
+ * silently masks a result in these tests. */
+const AVG_DATE = TODAY;
+
+/** Seed the aggregate item directly. These tests are about the READ rule, and
+ * driving n finishers through submit would need n identities per case. */
+function seedAgg(h: Harness, onTimeCount: number, onTimeDeviationSum: number, date = AVG_DATE) {
+  h.ddb.seed('counters', {
+    counterId: `agg#${date}`,
+    resultCount: onTimeCount,
+    deviationSum: onTimeDeviationSum,
+    anonCount: 0,
+    signedInCount: onTimeCount,
+    flaggedCount: 0,
+    onTimeCount,
+    onTimeDeviationSum,
+  });
+}
+
+function resultFor(h: Harness, cookie: string | undefined, date = AVG_DATE) {
+  return call(h.app, 'GET', '/result', { query: { date }, cookie });
+}
+
+describe('allPlayersAverage helper — floor, suppression, rounding (003 U2)', () => {
+  it('AE1: four on-time results at 0,0,1,1 average to 0.5', () => {
+    expect(allPlayersAverage(4, 2, AVG_DATE)).toBe(0.5);
+  });
+
+  it('the exact boundary: 2 withheld, 3 shown, 4 shown', () => {
+    // The security-relevant edge. An off-by-one publishes a TWO-person
+    // average, which anyone who played subtracts themselves out of to recover
+    // the other player's exact score — the deanonymization the floor exists
+    // for (KTD4). Testing "some" and "enough" would not see it.
+    expect(allPlayersAverage(2, 4, AVG_DATE)).toBeUndefined();
+    expect(allPlayersAverage(3, 6, AVG_DATE)).toBe(2);
+    expect(allPlayersAverage(4, 8, AVG_DATE)).toBe(2);
+  });
+
+  it('a genuine zero is a VALUE, not an absence', () => {
+    // Every on-time finisher hit optimal — plausible on an easy puzzle at
+    // n=3, and exactly the case a truthiness check destroys.
+    expect(allPlayersAverage(3, 0, AVG_DATE)).toBe(0);
+  });
+
+  it('rounds to one decimal', () => {
+    expect(allPlayersAverage(3, 2, AVG_DATE)).toBe(0.7); // 0.666… -> 0.7
+    expect(allPlayersAverage(3, 1, AVG_DATE)).toBe(0.3); // 0.333… -> 0.3
+  });
+
+  it('KTD3b: suppressed at and before the start date, whatever the count', () => {
+    expect(allPlayersAverage(50, 100, ALL_PLAYERS_AVERAGE_START_DATE)).toBeUndefined();
+    expect(allPlayersAverage(50, 100, '2020-01-01')).toBeUndefined();
+    // ...and available for a date after it, or the suppression would be total.
+    expect(allPlayersAverage(50, 100, '2026-09-01')).toBe(2);
+  });
+});
+
+describe('GET /result — allPlayersAverage (003 U2)', () => {
+  it('AE2/KTD4: absent at two finishers, present at three', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+
+    seedAgg(h, 2, 4); // overwrite what submit wrote, to control n exactly
+    const two = await resultFor(h, cookie);
+    expect(two.status).toBe(200);
+    expect('allPlayersAverage' in two.body).toBe(false);
+
+    seedAgg(h, 3, 6);
+    const three = await resultFor(h, cookie);
+    expect(three.body.allPlayersAverage).toBe(2);
+  });
+
+  it('AE6: a date with no on-time attributes returns NO KEY — not null, not 0', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    // A pre-003 aggregate item: the five old attributes, neither new one.
+    h.ddb.seed('counters', {
+      counterId: `agg#${AVG_DATE}`,
+      resultCount: 9,
+      deviationSum: 20,
+      anonCount: 4,
+      signedInCount: 5,
+      flaggedCount: 0,
+    });
+    const res = await resultFor(h, cookie);
+    expect(res.status).toBe(200);
+    expect('allPlayersAverage' in res.body).toBe(false);
+  });
+
+  it('the zero case survives to the wire — key PRESENT, value 0', async () => {
+    // Key presence and value asserted separately. A truthiness spread
+    // (`...(avg ? { avg } : {})`) drops the key here while every other
+    // scenario in this file still passes.
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    seedAgg(h, 3, 0);
+    const res = await resultFor(h, cookie);
+    expect('allPlayersAverage' in res.body).toBe(true);
+    expect(res.body.allPlayersAverage).toBe(0);
+  });
+
+  it('KTD12: the response carries the figure and neither underlying number', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    seedAgg(h, 7, 14);
+    const res = await resultFor(h, cookie);
+    expect(res.body.allPlayersAverage).toBe(2);
+    expect(JSON.stringify(res.body)).not.toContain('onTime');
+  });
+
+  it('KTD6/F6: a failing counters READ returns 200 with the field omitted, never 500', async () => {
+    // GET /result does not touch the counters table today and must not gain a
+    // failure mode from it — a transient aggregate problem 500-ing an endpoint
+    // that currently always succeeds, for a decorative figure.
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    seedAgg(h, 5, 10);
+    h.ddb.failOnce((op) => op.type === 'get' && op.table === 'counters');
+
+    const res = await resultFor(h, cookie);
+    expect(res.status).toBe(200);
+    expect(res.body.moves).toBe(SOLUTION.length);
+    expect('allPlayersAverage' in res.body).toBe(false);
+  });
+
+  it('KTD16: the counters read is strongly consistent', async () => {
+    // Without ConsistentRead the third finisher sees the figure on submit and
+    // loses it on the very next load, because a stale replica still says
+    // onTimeCount: 2. The fake is synchronous, so no behavioural test can
+    // catch that — the flag itself has to be asserted.
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    seedAgg(h, 3, 6);
+
+    // failOnce's predicate runs against every op and stays armed while it
+    // returns false, so it doubles as a spy without failing anything.
+    const seen: FakeOp[] = [];
+    h.ddb.failOnce((op) => {
+      seen.push(op);
+      return false;
+    });
+    await resultFor(h, cookie);
+
+    const read = seen.find((o) => o.type === 'get' && o.table === 'counters');
+    expect(read, 'no counters read was issued at all').toBeDefined();
+    expect(read?.input['ConsistentRead']).toBe(true);
+  });
+});
+
+describe('POST /score/submit — allPlayersAverage (003 U2)', () => {
+  it('AE5/KTD7: the third on-time finisher sees a figure INCLUDING their own score', async () => {
+    // R5. Three distinct identities finish the same date on time; the third
+    // must not receive an average computed over only the first two.
+    const h = makeHarness();
+    const a = await signIn(h, 'ok:sub-a:Ann');
+    const b = await signIn(h, 'ok:sub-b:Bo');
+    const c = await signIn(h, 'ok:sub-c:Cy');
+    const first = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie: a });
+    expect('allPlayersAverage' in first.body, 'one finisher is below the floor').toBe(false);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie: b });
+    const third = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie: c });
+
+    // All three played the optimal route, so the mean is 0 — which is also the
+    // value a truthiness spread would drop, hence the presence assertion.
+    expect('allPlayersAverage' in third.body).toBe(true);
+    expect(third.body.allPlayersAverage).toBe(0);
+    // Three counted, not two: the submitter's own row is in the figure.
+    expect(agg(h)?.onTimeCount).toBe(3);
+  });
+
+  it('KTD7: the aggregate update asks for ALL_NEW, and a fresh submit needs no second read', async () => {
+    // ALL_NEW specifically. The test fake returns `Attributes` ONLY for that
+    // mode, so the otherwise-natural UPDATED_NEW yields {} and the field
+    // silently disappears from every fresh submit — with nothing pointing at
+    // the harness rather than the code. Asserted directly so the next reader
+    // does not have to rediscover it.
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const seen: FakeOp[] = [];
+    h.ddb.failOnce((op) => {
+      seen.push(op);
+      return false;
+    });
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+
+    const update = seen.find((o) => o.type === 'update' && o.table === 'counters');
+    expect(update?.input['ReturnValues']).toBe('ALL_NEW');
+    // And no separate counters GET on the fresh-submit path — the totals rode
+    // back on the update.
+    expect(seen.filter((o) => o.type === 'get' && o.table === 'counters')).toHaveLength(0);
+  });
+
+  it('an idempotent resubmission returns the same figure as GET /result', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    seedAgg(h, 4, 6);
+
+    const again = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    const viaResult = await resultFor(h, cookie);
+    expect(again.status).toBe(200);
+    expect(again.body.allPlayersAverage).toBe(1.5);
+    expect(again.body.allPlayersAverage).toBe(viaResult.body.allPlayersAverage);
+  });
+
+  it('KTD6: a failing aggregate WRITE omits the field rather than failing the submit', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    h.ddb.failOnce((op) => op.type === 'update' && op.table === 'counters');
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(res.status).toBe(200);
+    expect(res.body.moves).toBe(SOLUTION.length);
+    expect('allPlayersAverage' in res.body).toBe(false);
+  });
+
+  it('KTD3b/F5: suppressed for a date at or before the start constant', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    // Plenty of finishers, but the date itself is suppressed outright.
+    seedAgg(h, 25, 50, ALL_PLAYERS_AVERAGE_START_DATE);
+    h.ddb.seed('results', {
+      identityId: 'sub-1',
+      date: ALL_PLAYERS_AVERAGE_START_DATE,
+      moves: 5,
+      optimalMoves: 4,
+      wasted: 1,
+      timeMs: 60_000,
+      late: true,
+      flagged: false,
+    });
+    const res = await resultFor(h, cookie, ALL_PLAYERS_AVERAGE_START_DATE);
+    expect(res.status).toBe(200);
+    expect('allPlayersAverage' in res.body).toBe(false);
+  });
+});

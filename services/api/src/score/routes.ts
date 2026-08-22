@@ -31,6 +31,7 @@ import { hashId } from '../lib/log';
 import { getSession, resolveIdentity, type DocClientLike } from '../auth/sessions';
 import { CLAIM_MARKER_DATE } from '../claim/routes';
 import { deriveStreak } from '../stats/streak';
+import { allPlayersAverage, isBeforeAveragingStarted, num } from './allPlayersAverage';
 import { createMintLimiter, type MintLimiter } from './rateLimit';
 import { ANON_TTL_SECONDS, liveItem } from './ttl';
 import { isLateSubmission, isPuzzleDate, requireDate } from './window';
@@ -165,7 +166,12 @@ function isLate(date: string, nowMs: number): boolean {
   return isLateSubmission(date, nowMs);
 }
 
-function toSubmitResponse(row: ResultItem, streak: number | undefined, mintedAnonId?: string): ScoreSubmitResponse {
+function toSubmitResponse(
+  row: ResultItem,
+  streak: number | undefined,
+  mintedAnonId?: string,
+  average?: number,
+): ScoreSubmitResponse {
   return {
     moves: row.moves,
     optimalMoves: row.optimalMoves,
@@ -177,6 +183,11 @@ function toSubmitResponse(row: ResultItem, streak: number | undefined, mintedAno
     beta: isBetaDate(row.date),
     ...(streak !== undefined ? { streak } : {}),
     ...(mintedAnonId !== undefined ? { anonId: mintedAnonId } : {}),
+    // `!== undefined`, NOT truthiness. A genuine 0 means every on-time
+    // finisher hit optimal — plausible on an easy puzzle at n=3 — and
+    // `...(average ? { average } : {})` would silently drop exactly that case
+    // while every other test kept passing (KTD5).
+    ...(average !== undefined ? { allPlayersAverage: average } : {}),
   };
 }
 
@@ -202,26 +213,112 @@ export function aggCounterId(date: string): string {
  *     deviationSum:  sum over results of (moves - optimalMoves),
  *     anonCount:     results recorded to anonymous identities,
  *     signedInCount: results recorded to accounts,
- *     flaggedCount:  results with the plausibility flag set }
+ *     flaggedCount:  results with the plausibility flag set,
+ *
+ *     onTimeCount:        results recorded while the date was the CURRENT
+ *                         puzzle — i.e. `late: false` (003 / R2),
+ *     onTimeDeviationSum: sum of (moves - optimalMoves) over those same
+ *                         on-time results }
+ *
+ * The first five are all-inclusive and their meaning is UNCHANGED — the owner
+ * stats page reads them on trust (R8/AE7), so the on-time pair was added
+ * alongside rather than by narrowing any existing attribute.
+ *
+ * Both new attributes are absent on items written before 003 shipped. Every
+ * reader must default a missing attribute to 0 (the `num()` idiom in
+ * counters/routes.ts), which is what makes historical dates degrade to "no
+ * average" rather than throwing (KTD3).
+ *
+ * FLAGGED RESULTS ARE INCLUDED, deliberately (KTD11). `flagged` marks
+ * implausibly FAST play (`timeMs / moves < flagThreshold`), not an implausible
+ * move count, so excluding flagged rows would not defend the average against
+ * the case that actually distorts it: one player wandering hundreds of moves
+ * over optimal at an ordinary pace, never flagged, moving the figure by +100
+ * at the 3-finisher floor. The real control would be capping each result's
+ * contribution to `onTimeDeviationSum` — computable as another value in this
+ * same expression. Not adopted here: it is a new mechanism nobody asked for,
+ * and since `onTimeDeviationSum` is new it can be capped later without
+ * touching anything existing.
+ *
  * Written with a plain ADD update, so it is eventually consistent with the
  * results table (a crash between the two writes loses at most one increment).
  */
-async function bumpAggregate(ctx: Ctx, row: ResultItem, anonymous: boolean): Promise<void> {
-  await ctx.ddb.send(
+async function bumpAggregate(
+  ctx: Ctx,
+  row: ResultItem,
+  anonymous: boolean,
+): Promise<Record<string, unknown> | undefined> {
+  const res = await ctx.ddb.send(
     new UpdateCommand({
       TableName: ctx.config.tables.counters,
       Key: { counterId: aggCounterId(row.date) },
+      // ONE expression, on every path. The on-time terms contribute a VALUE of
+      // zero for a late result rather than being skipped by a branch (KTD2):
+      // a second code path is a path that can be reached in one case and
+      // missed in another, and "counts things it should not" is precisely the
+      // failure this unit exists to prevent.
       UpdateExpression:
-        'ADD resultCount :one, deviationSum :dev, anonCount :anon, signedInCount :signed, flaggedCount :flag',
+        'ADD resultCount :one, deviationSum :dev, anonCount :anon, signedInCount :signed, ' +
+        'flaggedCount :flag, onTimeCount :onTime, onTimeDeviationSum :onTimeDev',
       ExpressionAttributeValues: {
         ':one': 1,
         ':dev': row.moves - row.optimalMoves,
         ':anon': anonymous ? 1 : 0,
         ':signed': anonymous ? 0 : 1,
         ':flag': row.flagged ? 1 : 0,
+        ':onTime': row.late ? 0 : 1,
+        ':onTimeDev': row.late ? 0 : row.moves - row.optimalMoves,
       },
+      // KTD7: the increment already happens inside this request, so returning
+      // the updated item gives the submit response its post-bump totals for
+      // free — including the submitter's own result, which is what R5 needs.
+      //
+      // ALL_NEW, not the otherwise-natural UPDATED_NEW: the test fake returns
+      // `Attributes` ONLY for ALL_NEW (test/fakes/ddb.ts), so UPDATED_NEW
+      // yields {} and every fresh-submit test fails with nothing pointing at
+      // the harness rather than the code.
+      ReturnValues: 'ALL_NEW',
     }),
   );
+  return res.Attributes as Record<string, unknown> | undefined;
+}
+
+/**
+ * The date's all-player average read from the aggregate item (003 U2).
+ *
+ * Used by the two paths that do NOT perform an increment: GET /result and the
+ * idempotent resubmission. A fresh submit takes its totals from bumpAggregate's
+ * return instead, with no second round trip.
+ *
+ * NEVER THROWS (KTD6/F6). This is the load-bearing half of the best-effort
+ * rule: GET /result touches only the results table today, so an unguarded read
+ * here would turn a transient counters problem into a 500 on an endpoint that
+ * currently always succeeds — for a figure that is decoration on a screen
+ * whose primary content is the player's own result. A failure is logged and
+ * treated as zero finishers, which the floor then hides.
+ */
+async function readAllPlayersAverage(ctx: Ctx, date: string): Promise<number | undefined> {
+  // Skip the read entirely for dates that can never show the figure — no point
+  // spending a round trip to be told what the constant already decided.
+  if (isBeforeAveragingStarted(date)) return undefined;
+  try {
+    const res = await ctx.ddb.send(
+      new GetCommand({
+        TableName: ctx.config.tables.counters,
+        Key: { counterId: aggCounterId(date) },
+        // KTD16: a default GetItem is eventually consistent, so a stale
+        // replica would return onTimeCount: 2 to the third finisher and the
+        // figure they just saw on submit would vanish on the next page load.
+        // One strongly consistent single-item read; negligible cost.
+        ConsistentRead: true,
+      }),
+    );
+    const item = (res.Item ?? {}) as Record<string, unknown>;
+    return allPlayersAverage(num(item['onTimeCount']), num(item['onTimeDeviationSum']), date);
+  } catch (err) {
+    ctx.log.warn('all-players-average read failed', { date, err: String(err) });
+    return undefined;
+  }
 }
 
 export function registerScoreRoutes(router: Router<ScoreDeps>): void {
@@ -385,10 +482,18 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
       if (stored) {
         if (stored.attemptId === attemptId) {
           // Idempotent resubmission after a lost response: same score, no
-          // second aggregate increment.
+          // second aggregate increment. Because there is no bump here, the
+          // average comes from the READ path — the same one GET /result uses,
+          // which is what makes "a resubmission returns the same figure as
+          // GET /result" a real invariant.
           return {
             status: 200,
-            body: toSubmitResponse(stored, await currentStreak(ctx, identityId, stored.date), mintedAnonId),
+            body: toSubmitResponse(
+              stored,
+              await currentStreak(ctx, identityId, stored.date),
+              mintedAnonId,
+              await readAllPlayersAverage(ctx, stored.date),
+            ),
           };
         }
         throw new ApiFailure(409, 'already-played', 'a result is already recorded for that date', false);
@@ -402,14 +507,27 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
     // request here would 500 a recorded score AND permanently drop the
     // increment (the idempotent-resubmission path never re-bumps). The
     // aggregate is eventually consistent by design; log and move on.
+    // The post-bump totals ride back on the same update (KTD7), so the
+    // submitter's own just-recorded result is included in the figure they see
+    // (R5) with no extra read. Undefined when the bump failed — in which case
+    // the field is simply omitted, exactly as below the floor.
+    let bumped: Record<string, unknown> | undefined;
     try {
-      await bumpAggregate(ctx, row, anonymous);
+      bumped = await bumpAggregate(ctx, row, anonymous);
     } catch (err) {
       ctx.log.warn('aggregate-bump-failed', {
         identityHash: hashId(identityId),
         error: err instanceof Error ? err.message : String(err),
       });
     }
+    const average =
+      bumped === undefined
+        ? undefined
+        : allPlayersAverage(
+            num(bumped['onTimeCount']),
+            num(bumped['onTimeDeviationSum']),
+            row.date,
+          );
 
     ctx.log.info('score-recorded', { identityHash: hashId(identityId) });
 
@@ -417,7 +535,12 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
     //    solution — plus the streak the share card consumes (U13).
     return {
       status: 200,
-      body: toSubmitResponse(row, await currentStreak(ctx, identityId, row.date), mintedAnonId),
+      body: toSubmitResponse(
+        row,
+        await currentStreak(ctx, identityId, row.date),
+        mintedAnonId,
+        average,
+      ),
     };
   });
 
@@ -471,6 +594,9 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
     // U13: the recap screen reads the streak straight off this response —
     // except for beta results, which make no streak claim (KTD3).
     const streak = await currentStreak(ctx, stored.identityId, stored.date);
+    // Guarded: this endpoint does not touch the counters table today and must
+    // not gain a failure mode from it (KTD6/F6).
+    const average = await readAllPlayersAverage(ctx, stored.date);
     const response: ResultResponse = {
       date: stored.date,
       moves: stored.moves,
@@ -480,6 +606,8 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
       late: stored.late,
       beta: isBetaDate(stored.date),
       ...(streak !== undefined ? { streak } : {}),
+      // Presence, not truthiness — a real 0 must survive (KTD5).
+      ...(average !== undefined ? { allPlayersAverage: average } : {}),
     };
     return { status: 200, body: response };
   });

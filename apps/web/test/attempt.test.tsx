@@ -921,3 +921,113 @@ describe('rollover does not interrupt a run in progress', () => {
     await vi.waitFor(() => expect(r.container.textContent).toContain('2026-09-15'));
   });
 });
+
+/* ---- 003 U3: the all-player average on result and recap ----------------- */
+
+/**
+ * The ResultSummary DOM as it rendered BEFORE this feature existed, captured
+ * from the pre-change code and pasted here verbatim.
+ *
+ * This is the point of the fixture (AE6/R7). Asserting against a baseline
+ * generated AFTER the change would compare the new code with itself and could
+ * not detect the failure it exists to catch: an always-rendered wrapper (the
+ * shape the streak slot uses) emitting a new empty element on every date that
+ * has no average — which is every date before this deploys.
+ */
+const PRE_CHANGE_RECAP_DOM =
+  '<section class="attempt__result" data-testid="attempt-recap">' +
+  '<p class="attempt__date">2026-08-14</p>' +
+  '<p class="attempt__score"><strong>+1</strong> 3<!----> moves · optimal 2</p>' +
+  '<p>Time 2:10</p>' +
+  '<span data-slot="streak"></span>' +
+  '<div class="actions">' +
+  '<button type="button">Copy share card</button>' +
+  '<button type="button">Replay</button>' +
+  '<button type="button">View board</button>' +
+  '</div>' +
+  '<p class="attempt__links"><a href="#/archive">Archive</a> <a href="#/leaderboard">Leaderboard</a></p>' +
+  '</section>';
+
+describe('all-player average (003 U3)', () => {
+  it('R7/AE6: a date with no average renders byte-identically to before this shipped', async () => {
+    resultResponse = { date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 130000, late: false };
+    const r = renderFlow();
+    const recap = await r.findByTestId('attempt-recap');
+    expect(recap.outerHTML).toBe(PRE_CHANGE_RECAP_DOM);
+  });
+
+  it('F3: the field arrives through the FETCH path and renders on the recap', async () => {
+    // Driven through fetchResult rather than a hand-built displayResult, so
+    // the test exercises the mapping site. This is the scenario that fails if
+    // only one of the three construction sites carries the field — and the
+    // recap site is the one a renderer-only change misses.
+    resultResponse = {
+      date: DATE,
+      moves: 3,
+      optimalMoves: 2,
+      wasted: 1,
+      timeMs: 130000,
+      late: false,
+      allPlayersAverage: 0.5,
+    };
+    const r = renderFlow();
+    const recap = await r.findByTestId('attempt-recap');
+    const line = recap.querySelector('[data-slot="all-players-average"]');
+    expect(line, 'the recap never received the field — check the mapping sites').toBeTruthy();
+    expect(line!.textContent).toContain('+0.5');
+  });
+
+  it('R6/KTD10: the figure is signed, one-decimal, and labelled as the group’s', async () => {
+    resultResponse = {
+      date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 130000, late: false,
+      allPlayersAverage: 1.5,
+    };
+    const r = renderFlow();
+    const recap = await r.findByTestId('attempt-recap');
+    const line = recap.querySelector('[data-slot="all-players-average"]')!;
+    expect(line.textContent).toContain('+1.5');
+    // A label naming the group. Without it a bare +1.5 beside the player's own
+    // +1 reads as a second personal statistic.
+    expect(line.textContent).toMatch(/everyone/i);
+  });
+
+  it('a value of exactly 0 RENDERS as +0.0 rather than vanishing', async () => {
+    // The falsy-zero trap. 0 is legitimate — every on-time finisher hit
+    // optimal — and a `Show when={r().allPlayersAverage}` would hide it while
+    // every other scenario here still passed.
+    resultResponse = {
+      date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 130000, late: false,
+      allPlayersAverage: 0,
+    };
+    const r = renderFlow();
+    const recap = await r.findByTestId('attempt-recap');
+    const line = recap.querySelector('[data-slot="all-players-average"]');
+    expect(line, 'a real 0 was treated as absent').toBeTruthy();
+    expect(line!.textContent).toContain('+0.0');
+  });
+
+  it('a whole number keeps its decimal place, so it never reads as one player’s score', async () => {
+    resultResponse = {
+      date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 130000, late: false,
+      allPlayersAverage: 1,
+    };
+    const r = renderFlow();
+    const recap = await r.findByTestId('attempt-recap');
+    expect(recap.querySelector('[data-slot="all-players-average"]')!.textContent).toContain('+1.0');
+  });
+
+  it('R7: the share and replay controls sit in the same place with and without it', async () => {
+    const labels = async (avg?: number) => {
+      resultResponse = {
+        date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 130000, late: false,
+        ...(avg !== undefined ? { allPlayersAverage: avg } : {}),
+      };
+      const r = renderFlow();
+      const recap = await r.findByTestId('attempt-recap');
+      const actions = [...recap.querySelectorAll('.actions button')].map((b) => b.textContent);
+      cleanup();
+      return actions;
+    };
+    expect(await labels(0.5)).toEqual(await labels(undefined));
+  });
+});

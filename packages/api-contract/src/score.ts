@@ -72,6 +72,25 @@ export interface ScoreSubmitResponse {
   /** Current streak derived after recording (U13); the share card shows it.
    * OMITTED on beta results — no streak claim is ever made for a beta game. */
   streak?: number;
+  /**
+   * 003: the mean over-optimal across every player who recorded an ON-TIME
+   * result for this date, rounded to one decimal. Not scoped to friends —
+   * this is everyone.
+   *
+   * OMITTED ENTIRELY, not null and not 0, unless the date has at least 3
+   * on-time finishers (R4/KTD5). A zero would read as "everyone finished at
+   * optimal". Read the inverse carefully: a genuine 0 IS a legitimate value
+   * and IS sent, so clients must test PRESENCE (`!== undefined`), never
+   * truthiness — a `value ? ... : ...` check silently drops a real 0.
+   *
+   * Late and archive submissions never contribute (R2), so the figure is
+   * final once a date stops being current — but NOT while the date is live,
+   * where each new finisher moves it.
+   *
+   * Distinct from StatsResponse.averageOverOptimal, which is the viewer's own
+   * mean over their own games (KTD8): different population, different type.
+   */
+  allPlayersAverage?: number;
 }
 
 /** One row of GET /results — a played date for the U14 archive list.
@@ -105,4 +124,14 @@ export interface ResultResponse {
   /** Current streak (U13) so the recap screen shows it without extra calls.
    * OMITTED on beta results. */
   streak?: number;
+  /**
+   * 003: the mean over-optimal across every player who recorded an ON-TIME
+   * result for this date, rounded to one decimal. See the identical field on
+   * ScoreSubmitResponse for the full rule — same value, same omission
+   * semantics, computed by the same helper so the two cannot disagree.
+   *
+   * Omitted below 3 on-time finishers; a genuine 0 is sent and must be tested
+   * for by presence, not truthiness.
+   */
+  allPlayersAverage?: number;
 }
