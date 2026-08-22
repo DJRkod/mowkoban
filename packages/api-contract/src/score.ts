@@ -77,11 +77,17 @@ export interface ScoreSubmitResponse {
    * result for this date, rounded to one decimal. Not scoped to friends —
    * this is everyone.
    *
-   * OMITTED ENTIRELY, not null and not 0, unless the date has at least 3
-   * on-time finishers (R4/KTD5). A zero would read as "everyone finished at
-   * optimal". Read the inverse carefully: a genuine 0 IS a legitimate value
-   * and IS sent, so clients must test PRESENCE (`!== undefined`), never
-   * truthiness — a `value ? ... : ...` check silently drops a real 0.
+   * OMITTED ENTIRELY, not null and not 0, for EITHER of two reasons:
+   *   1. the date has fewer than 3 on-time finishers (R4/KTD5); or
+   *   2. the date is at or before the deploy's configured start date
+   *      (KTD3b) — withheld unconditionally, whatever the finisher count,
+   *      because a date spanning the deploy would otherwise publish a partial
+   *      mean as the whole day's. An unconfigured deploy suppresses every date.
+   *
+   * A zero would read as "everyone finished at optimal". Read the inverse
+   * carefully: a genuine 0 IS a legitimate value and IS sent, so clients must
+   * test PRESENCE (`!== undefined`), never truthiness — a `value ? ... : ...`
+   * check silently drops a real 0.
    *
    * Late and archive submissions never contribute (R2), so the figure is
    * final once a date stops being current — but NOT while the date is live,
@@ -130,8 +136,9 @@ export interface ResultResponse {
    * ScoreSubmitResponse for the full rule — same value, same omission
    * semantics, computed by the same helper so the two cannot disagree.
    *
-   * Omitted below 3 on-time finishers; a genuine 0 is sent and must be tested
-   * for by presence, not truthiness.
+   * Omitted below 3 on-time finishers, AND omitted unconditionally for dates
+   * at or before the deploy's configured start date (KTD3b). A genuine 0 is
+   * sent and must be tested for by presence, not truthiness.
    */
   allPlayersAverage?: number;
 }

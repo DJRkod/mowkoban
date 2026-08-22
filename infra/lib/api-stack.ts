@@ -63,6 +63,20 @@ export class ApiStack extends Stack {
     const siteOrigin =
       (this.node.tryGetContext("siteOrigin") as string | undefined) ??
       "https://mowkoban.com";
+    // -c allPlayersAverageStartDate=<YYYY-MM-DD>
+    //
+    // The last puzzle date that was CURRENT BEFORE THIS DEPLOY. Only the
+    // deploy knows it, which is why it is not a source constant: as one it
+    // went stale within a single review cycle, and no test could catch it
+    // (every test fed it in as its own oracle).
+    //
+    // DELIBERATELY NO DEFAULT. Unset means the API suppresses the all-player
+    // average on every date, so forgetting this parameter shows nothing rather
+    // than publishing a partial day's mean as the whole day's — which cannot
+    // be undone, since the counters are ADD-only with no backfill. Fail closed.
+    const allPlayersAverageStartDate = this.node.tryGetContext(
+      "allPlayersAverageStartDate",
+    ) as string | undefined;
 
     const apiFn = makeNodejsFunction(this, "ApiFn", {
       entry: path.join(
@@ -79,6 +93,11 @@ export class ApiStack extends Stack {
       environment: {
         GOOGLE_CLIENT_ID: googleClientId,
         SITE_ORIGIN: siteOrigin,
+        // Omitted entirely when the context value is absent, so the API's
+        // "unset suppresses everything" path is what runs.
+        ...(allPlayersAverageStartDate
+          ? { ALL_PLAYERS_AVERAGE_START_DATE: allPlayersAverageStartDate }
+          : {}),
         ORIGIN_VERIFY_SECRET: originVerifySecret,
         OWNER_SUB: ownerSub,
         TABLE_USERS: tables.users.tableName,

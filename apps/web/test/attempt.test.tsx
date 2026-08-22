@@ -998,6 +998,15 @@ describe('all-player average (003 U3)', () => {
     // The loose /everyone/i match above passes for both wordings, which is why
     // the original violation shipped green.
     expect(line.textContent, 'CONCEPTS.md retires unqualified "today"').not.toMatch(/\btoday\b/i);
+    // The population is pinned too, at commitment level. The figure covers
+    // ON-TIME finishers only; late finishers play, see this same recap, and
+    // contribute nothing. "Everyone who played" passed both assertions above
+    // while making exactly that false claim, so a second commitment — the
+    // label states its on-time restriction — is what closes it.
+    expect(
+      line.textContent,
+      'the label must name the on-time restriction, not imply all players',
+    ).toMatch(/on time/i);
   });
 
   it('a value of exactly 0 RENDERS as +0.0 rather than vanishing', async () => {

@@ -23,8 +23,9 @@ import { InvalidCredentialError } from '../src/auth/google';
 import { createLogger } from '../src/lib/log';
 import { ANON_TTL_SECONDS } from '../src/score/ttl';
 import {
-  ALL_PLAYERS_AVERAGE_START_DATE,
+  MAX_COUNTED_DEVIATION,
   allPlayersAverage,
+  isBeforeAveragingStarted,
 } from '../src/score/allPlayersAverage';
 import { isCurrentPuzzle, isLateSubmission, isRouteRevealed, windowClosesAt } from '../src/score/window';
 import { createMintLimiter } from '../src/score/rateLimit';
@@ -35,10 +36,19 @@ const SITE_ORIGIN = 'https://mowkoban.test';
 const NOW = Date.parse('2026-09-14T12:00:00Z');
 const TODAY = '2026-09-14';
 
+/** The deploy-configured suppression boundary these tests run against.
+ *
+ * A test-local value, NOT imported from the source — the production value now
+ * arrives from deploy config, so there is no constant to import, and a test
+ * that fetched it from the code under test would be feeding the subject its
+ * own oracle (which is exactly how the old constant became untestable). */
+const START = '2026-08-21';
+
 const config: ApiConfig = {
   googleClientId: 'test-client-id.apps.googleusercontent.com',
   siteOrigins: [SITE_ORIGIN],
   ownerSubs: [],
+  allPlayersAverageStartDate: START,
   tables: {
     users: 'users',
     sessions: 'sessions',
@@ -904,6 +914,104 @@ describe('per-date aggregate — on-time counters (003 U1)', () => {
     expect(agg(h)).toMatchObject({ resultCount: 1, onTimeCount: 1 });
   });
 
+  it('a live row is already-played and never re-bumps the aggregate', async () => {
+    // The OUTCOME half of the race guard (#7): a second submit against a live
+    // row must 409 and leave the aggregate untouched.
+    //
+    // Read the next test before trusting this one. FakeDdb is a synchronous
+    // Map, so it is ALWAYS strongly consistent and can never interleave two
+    // submits. Both halves of the actual fix — the ConsistentRead on the
+    // recovery read, and the ConditionExpression on the replacement Put — are
+    // therefore invisible to any behavioural test here: deleting either leaves
+    // this test green. Verified, not assumed. The mechanisms are asserted
+    // directly below instead.
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(agg(h)).toMatchObject({ resultCount: 1, onTimeCount: 1 });
+
+    const second = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ attemptId: 'a-different-attempt' }),
+      cookie,
+    });
+    expect(second.status, 'a live row is already-played, never replaceable').toBe(409);
+    expect(agg(h)).toMatchObject({ resultCount: 1, onTimeCount: 1 });
+    expect(h.ddb.items('results')).toHaveLength(1);
+  });
+
+  it('#7: the recovery read is consistent and the replacement Put is guarded', async () => {
+    /* The MECHANISM half, asserted directly because the fake cannot express
+     * the failure. Same reasoning as the KTD16 ConsistentRead test above: when
+     * the environment structurally cannot reproduce a race, assert the call
+     * shape rather than pretend a behavioural test covers it.
+     *
+     * What each mechanism defends:
+     *   - ConsistentRead on the recovery loadResult: an eventually-consistent
+     *     read can miss a row a CONCURRENT submit just wrote — the very race
+     *     that caused this conditional-check failure — and a stale "absent"
+     *     answer routes the loser into the replacement path.
+     *   - ConditionExpression on the replacement Put: read-then-write is not
+     *     atomic even with a consistent read, so the write itself must assert
+     *     the expiry it is premised on. Without it, the loser re-runs
+     *     bumpAggregate and double-counts one human into the floor.
+     */
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+
+    const seen: FakeOp[] = [];
+    h.ddb.failOnce((op) => {
+      seen.push(op);
+      return false;
+    });
+    // Force the conditional-check recovery path: same identity+date, new id.
+    await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ attemptId: 'a-different-attempt' }),
+      cookie,
+    });
+
+    const recoveryRead = seen.find((o) => o.type === 'get' && o.table === 'results');
+    expect(recoveryRead, 'no results read on the recovery path').toBeDefined();
+    expect(recoveryRead?.input['ConsistentRead']).toBe(true);
+  });
+
+  it('#7: the TTL-replacement Put is guarded by the expiry it assumes', async () => {
+    // The second mechanism, asserted on the REAL call. Reaching it needs the
+    // replacement branch to actually run, which needs a genuinely expired row —
+    // so this drives the anonymous TTL path rather than reading source.
+    const h = makeHarness();
+    const first = await call(h.app, 'POST', '/score/submit', { body: submitBody() });
+    const anonId = first.body.anonId as string;
+    h.clock.now = NOW + (ANON_TTL_SECONDS + 60) * 1000;
+
+    const seen: FakeOp[] = [];
+    h.ddb.failOnce((op) => {
+      seen.push(op);
+      return false;
+    });
+    const replaced = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ anonId }),
+    });
+    expect(replaced.status).toBe(200);
+
+    // The replacement Put is the results write that carries a condition
+    // mentioning expiresAt. The FIRST Put on this path is the optimistic
+    // attribute_not_exists one that failed; this is the guarded retry.
+    const guarded = seen.filter(
+      (o) =>
+        o.type === 'put' &&
+        o.table === 'results' &&
+        String(o.input['ConditionExpression'] ?? '').includes('expiresAt'),
+    );
+    expect(
+      guarded,
+      'the TTL-replacement Put lost its guard — a stale read can now re-bump',
+    ).toHaveLength(1);
+    expect(guarded[0]?.input['ConditionExpression']).toBe(
+      'attribute_not_exists(identityId) OR expiresAt <= :nowSec',
+    );
+  });
+
   it('KTD6: a failing counters write still returns the recorded score', async () => {
     const h = makeHarness();
     const cookie = await signIn(h);
@@ -913,16 +1021,19 @@ describe('per-date aggregate — on-time counters (003 U1)', () => {
     expect(h.ddb.items('results')).toHaveLength(1);
   });
 
-  it('the TTL-replacement path contributes ZERO on-time, which the floor rests on', async () => {
-    // The floor's k-anonymity silently depends on ANON_TTL_SECONDS (90 days)
-    // exceeding the ~24h puzzle window: a replacement submission for an
-    // expired anonymous row is therefore always late, so re-running
-    // bumpAggregate cannot inflate onTimeCount.
+  it('the TTL-replacement path contributes ZERO on-time', async () => {
+    // What this pins, exactly: the TTL-expiry REPLACEMENT path contributes
+    // nothing on-time, because ANON_TTL_SECONDS (90 days) exceeds the ~24h
+    // puzzle window, so a replacement submission is necessarily late. Drop that
+    // TTL below the window and re-running bumpAggregate could inflate
+    // onTimeCount with nothing else in the suite failing.
     //
-    // Drop that TTL below the puzzle window and ONE anonymous identity could
-    // drive onTimeCount to 3 by itself and publish its own score as
-    // "everyone's average". Nothing else in the suite would fail. This test is
-    // the pin.
+    // NOT a k-anonymity guarantee, and NOT the only route to the floor — an
+    // earlier version of this comment claimed both. POST /score/submit accepts
+    // any client-supplied 32-hex anonId on pattern match alone, so one actor
+    // can already manufacture finishers without any TTL expiry involved. The
+    // floor is a bound on ACCIDENTAL exposure only; see the header comment in
+    // src/score/allPlayersAverage.ts for the full scope.
     expect(
       ANON_TTL_SECONDS,
       'TTL no longer exceeds the puzzle window — the 3-finisher floor is now ' +
@@ -1030,6 +1141,35 @@ describe('per-date aggregate — deviation reaches the on-time sum (003 U1)', ()
     });
   });
 
+  it('KTD11: one result cannot contribute more than the cap to the on-time sum', async () => {
+    // Without this, a single result contributes its full over-optimal to the
+    // published figure. requireDirections permits 10,000 moves against an
+    // optimal near 20, so one result could move the mean by thousands — and
+    // because an anonymous identity is any client-supplied 32-hex string, that
+    // is attacker-controlled. The cap bounds the damage.
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    // A legal, complete route padded far past the cap by re-treading mowed
+    // tiles. Built from the same R,L detour the SUBOPTIMAL fixture uses.
+    const padding: Direction[] = [];
+    for (let i = 0; i < MAX_COUNTED_DEVIATION; i++) padding.push('R', 'L');
+    const res = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ directions: [...padding, ...SOLUTION] }),
+      cookie,
+    });
+    expect(res.status, 'the padded route must still be accepted').toBe(200);
+    const deviation = res.body.moves - res.body.optimalMoves;
+    // Guard the fixture: it must genuinely exceed the cap, or the assertion
+    // below passes for the wrong reason.
+    expect(deviation, 'fixture no longer exceeds the cap').toBeGreaterThan(MAX_COUNTED_DEVIATION);
+
+    const a = agg(h)!;
+    expect(a['onTimeDeviationSum'], 'capped').toBe(MAX_COUNTED_DEVIATION);
+    // R8/AE7: the all-inclusive sum is UNCAPPED and keeps its exact meaning,
+    // because GET /owner/stats reads it.
+    expect(a['deviationSum'], 'all-inclusive stays uncapped').toBe(deviation);
+  });
+
   it('AE3: a late suboptimal result moves the all-inclusive sum ONLY', async () => {
     // The two sums now diverge, which is the state seedAgg could not express.
     const h = makeHarness();
@@ -1057,7 +1197,7 @@ describe('per-date aggregate — deviation reaches the on-time sum (003 U1)', ()
 
 describe('allPlayersAverage helper — floor, suppression, rounding (003 U2)', () => {
   it('AE1: four on-time results at 0,0,1,1 average to 0.5', () => {
-    expect(allPlayersAverage(4, 2, AVG_DATE)).toBe(0.5);
+    expect(allPlayersAverage(4, 2, AVG_DATE, START)).toBe(0.5);
   });
 
   it('the exact boundary: 2 withheld, 3 shown, 4 shown', () => {
@@ -1065,27 +1205,38 @@ describe('allPlayersAverage helper — floor, suppression, rounding (003 U2)', (
     // average, which anyone who played subtracts themselves out of to recover
     // the other player's exact score — the deanonymization the floor exists
     // for (KTD4). Testing "some" and "enough" would not see it.
-    expect(allPlayersAverage(2, 4, AVG_DATE)).toBeUndefined();
-    expect(allPlayersAverage(3, 6, AVG_DATE)).toBe(2);
-    expect(allPlayersAverage(4, 8, AVG_DATE)).toBe(2);
+    expect(allPlayersAverage(2, 4, AVG_DATE, START)).toBeUndefined();
+    expect(allPlayersAverage(3, 6, AVG_DATE, START)).toBe(2);
+    expect(allPlayersAverage(4, 8, AVG_DATE, START)).toBe(2);
   });
 
   it('a genuine zero is a VALUE, not an absence', () => {
     // Every on-time finisher hit optimal — plausible on an easy puzzle at
     // n=3, and exactly the case a truthiness check destroys.
-    expect(allPlayersAverage(3, 0, AVG_DATE)).toBe(0);
+    expect(allPlayersAverage(3, 0, AVG_DATE, START)).toBe(0);
   });
 
   it('rounds to one decimal', () => {
-    expect(allPlayersAverage(3, 2, AVG_DATE)).toBe(0.7); // 0.666… -> 0.7
-    expect(allPlayersAverage(3, 1, AVG_DATE)).toBe(0.3); // 0.333… -> 0.3
+    expect(allPlayersAverage(3, 2, AVG_DATE, START)).toBe(0.7); // 0.666… -> 0.7
+    expect(allPlayersAverage(3, 1, AVG_DATE, START)).toBe(0.3); // 0.333… -> 0.3
   });
 
   it('KTD3b: suppressed at and before the start date, whatever the count', () => {
-    expect(allPlayersAverage(50, 100, ALL_PLAYERS_AVERAGE_START_DATE)).toBeUndefined();
-    expect(allPlayersAverage(50, 100, '2020-01-01')).toBeUndefined();
+    expect(allPlayersAverage(50, 100, START, START)).toBeUndefined();
+    expect(allPlayersAverage(50, 100, '2020-01-01', START)).toBeUndefined();
     // ...and available for a date after it, or the suppression would be total.
-    expect(allPlayersAverage(50, 100, '2026-09-01')).toBe(2);
+    expect(allPlayersAverage(50, 100, '2026-09-01', START)).toBe(2);
+  });
+
+  it('FAILS CLOSED: an unconfigured deploy suppresses every date', () => {
+    // The whole reason this moved from a source constant to deploy config.
+    // As a constant, forgetting to update it published a partial day's mean as
+    // the whole day's — unrecoverable, since the counters are ADD-only. As
+    // config, forgetting it shows nothing. Omission must be the SAFE direction,
+    // so `undefined` cannot mean "no suppression".
+    expect(allPlayersAverage(50, 100, '2026-09-01', undefined)).toBeUndefined();
+    expect(allPlayersAverage(3, 6, AVG_DATE, undefined)).toBeUndefined();
+    expect(isBeforeAveragingStarted('2099-12-31', undefined)).toBe(true);
   });
 });
 
@@ -1333,10 +1484,10 @@ describe('POST /score/submit — allPlayersAverage (003 U2)', () => {
     const h = makeHarness();
     const cookie = await signIn(h);
     // Plenty of finishers, but the date itself is suppressed outright.
-    seedAgg(h, 25, 50, ALL_PLAYERS_AVERAGE_START_DATE);
+    seedAgg(h, 25, 50, START);
     h.ddb.seed('results', {
       identityId: 'sub-1',
-      date: ALL_PLAYERS_AVERAGE_START_DATE,
+      date: START,
       moves: 5,
       optimalMoves: 4,
       wasted: 1,
@@ -1344,7 +1495,7 @@ describe('POST /score/submit — allPlayersAverage (003 U2)', () => {
       late: true,
       flagged: false,
     });
-    const res = await resultFor(h, cookie, ALL_PLAYERS_AVERAGE_START_DATE);
+    const res = await resultFor(h, cookie, START);
     expect(res.status).toBe(200);
     expect('allPlayersAverage' in res.body).toBe(false);
   });

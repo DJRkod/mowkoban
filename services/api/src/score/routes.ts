@@ -31,7 +31,12 @@ import { hashId } from '../lib/log';
 import { getSession, resolveIdentity, type DocClientLike } from '../auth/sessions';
 import { CLAIM_MARKER_DATE } from '../claim/routes';
 import { deriveStreak } from '../stats/streak';
-import { allPlayersAverage, isBeforeAveragingStarted, num } from './allPlayersAverage';
+import {
+  MAX_COUNTED_DEVIATION,
+  allPlayersAverage,
+  isBeforeAveragingStarted,
+  num,
+} from './allPlayersAverage';
 import { createMintLimiter, type MintLimiter } from './rateLimit';
 import { ANON_TTL_SECONDS, liveItem } from './ttl';
 import { isLateSubmission, isPuzzleDate, requireDate } from './window';
@@ -143,9 +148,18 @@ async function loadResult(
   ctx: Ctx,
   identityId: string,
   date: string,
+  /** `consistent: true` for reads that decide a WRITE (the conditional-check
+   * recovery path). Ordinary display reads stay eventually consistent — they
+   * only render what is already recorded, so a replica lagging by milliseconds
+   * changes nothing a player can observe. */
+  opts: { consistent?: boolean } = {},
 ): Promise<ResultItem | undefined> {
   const res = await ctx.ddb.send(
-    new GetCommand({ TableName: ctx.config.tables.results, Key: { identityId, date } }),
+    new GetCommand({
+      TableName: ctx.config.tables.results,
+      Key: { identityId, date },
+      ...(opts.consistent ? { ConsistentRead: true } : {}),
+    }),
   );
   return liveItem(res.Item as ResultItem | undefined, ctx.now());
 }
@@ -267,7 +281,14 @@ async function bumpAggregate(
         ':signed': anonymous ? 0 : 1,
         ':flag': row.flagged ? 1 : 0,
         ':onTime': row.late ? 0 : 1,
-        ':onTimeDev': row.late ? 0 : row.moves - row.optimalMoves,
+        // Capped (KTD11 / MAX_COUNTED_DEVIATION). Still a VALUE, not a branch,
+        // so KTD2's one-expression-on-every-path shape is unchanged. The cap
+        // applies ONLY to this new attribute — `:dev` above stays uncapped
+        // because GET /owner/stats reads deviationSum and R8/AE7 require its
+        // meaning unchanged.
+        ':onTimeDev': row.late
+          ? 0
+          : Math.min(row.moves - row.optimalMoves, MAX_COUNTED_DEVIATION),
       },
       // KTD7: the increment already happens inside this request, so returning
       // the updated item gives the submit response its post-bump totals for
@@ -297,10 +318,18 @@ async function bumpAggregate(
  * whose primary content is the player's own result. A failure is logged and
  * treated as zero finishers, which the floor then hides.
  */
-async function readAllPlayersAverage(ctx: Ctx, date: string): Promise<number | undefined> {
+async function readAllPlayersAverage(
+  ctx: Ctx,
+  date: string,
+  identityId: string,
+): Promise<number | undefined> {
   // Skip the read entirely for dates that can never show the figure — no point
-  // spending a round trip to be told what the constant already decided.
-  if (isBeforeAveragingStarted(date)) return undefined;
+  // spending a round trip to be told what config already decided. Note this
+  // sits OUTSIDE the try: it must stay total, because Promise.all callers rely
+  // on this function never rejecting. Adding an await above the try would
+  // reintroduce a 500 path on GET /result.
+  const startDate = ctx.config.allPlayersAverageStartDate;
+  if (isBeforeAveragingStarted(date, startDate)) return undefined;
   try {
     const res = await ctx.ddb.send(
       new GetCommand({
@@ -314,15 +343,29 @@ async function readAllPlayersAverage(ctx: Ctx, date: string): Promise<number | u
       }),
     );
     const item = (res.Item ?? {}) as Record<string, unknown>;
-    return allPlayersAverage(num(item['onTimeCount']), num(item['onTimeDeviationSum']), date);
+    return allPlayersAverage(
+      num(item['onTimeCount']),
+      num(item['onTimeDeviationSum']),
+      date,
+      startDate,
+    );
   } catch (err) {
-    // Field names must come from log.ts's ALLOWED_FIELDS — anything else is
-    // silently dropped at log.ts:51. `date` and `err` are NOT in it, so the
-    // first version of this line shipped a message with no context at all,
-    // while claiming below to be "logged". `table` and `error` are the
-    // allowed names, matching the sibling aggregate-bump-failed call.
-    ctx.log.warn('all-players-average read failed', {
+    /* Field names must come from log.ts's ALLOWED_FIELDS — anything else is
+     * dropped silently. This line has now been wrong twice: first with
+     * { date, err }, neither of which is allowlisted, so it shipped with NO
+     * context while the doc above claimed it was "logged"; then with only
+     * { table, error }, which logs the failure but not WHOSE request it was.
+     *
+     * `identityHash` and `count` are both allowlisted. The hash gives the
+     * correlation a bare table name cannot, and `count: 1` gives the event a
+     * countable signal — needed because on the wire a failed read is
+     * INDISTINGUISHABLE from below-the-floor (both omit the key), so without
+     * it there is no way to tell a dead feature from correct suppression.
+     * Runbook 7.1 says to search for this event and expect zero hits. */
+    ctx.log.warn('all-players-average-read-failed', {
       table: 'counters',
+      identityHash: hashId(identityId),
+      count: 1,
       error: err instanceof Error ? err.message : String(err),
     });
     return undefined;
@@ -486,7 +529,14 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
       );
     } catch (err) {
       if (!isConditionalCheckFailed(err)) throw err;
-      const stored = await loadResult(ctx, identityId, date);
+      // STRONGLY CONSISTENT on purpose. This read decides whether the existing
+      // row is live (idempotent replay / 409) or expired (replace and re-bump).
+      // An eventually-consistent read can miss a row written moments ago by a
+      // CONCURRENT submit for the same identity+date — the very race that just
+      // caused this conditional-check failure — and a stale "absent" answer
+      // sends the loser down the replacement path, re-running bumpAggregate and
+      // double-counting one human into the floor's denominator.
+      const stored = await loadResult(ctx, identityId, date, { consistent: true });
       if (stored) {
         if (stored.attemptId === attemptId) {
           // Idempotent resubmission after a lost response: same score, no
@@ -503,7 +553,7 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
           // Independent reads, so concurrent (see GET /result).
           const [streak, average] = await Promise.all([
             currentStreak(ctx, identityId, stored.date),
-            readAllPlayersAverage(ctx, stored.date),
+            readAllPlayersAverage(ctx, stored.date, identityId),
           ]);
           return {
             status: 200,
@@ -513,7 +563,32 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
         throw new ApiFailure(409, 'already-played', 'a result is already recorded for that date', false);
       }
       // The stored row exists but is past its TTL: treat as absent and replace.
-      await ctx.ddb.send(new PutCommand({ TableName: ctx.config.tables.results, Item: row }));
+      //
+      // GUARDED, not a bare Put. The consistent read above closes the common
+      // race, but read-then-write is still not atomic: another submit can land
+      // between them. The condition makes the write itself assert the expiry it
+      // is premised on — replace only when the row is genuinely absent or
+      // genuinely expired. A condition failure means someone else won, which is
+      // exactly the already-played case, so it routes to 409 rather than
+      // falling through to a second bumpAggregate.
+      try {
+        await ctx.ddb.send(
+          new PutCommand({
+            TableName: ctx.config.tables.results,
+            Item: row,
+            ConditionExpression: 'attribute_not_exists(identityId) OR expiresAt <= :nowSec',
+            ExpressionAttributeValues: { ':nowSec': nowSec },
+          }),
+        );
+      } catch (replaceErr) {
+        if (!isConditionalCheckFailed(replaceErr)) throw replaceErr;
+        throw new ApiFailure(
+          409,
+          'already-played',
+          'a result is already recorded for that date',
+          false,
+        );
+      }
     }
 
     // 7. Per-date aggregate (shape documented on bumpAggregate; U16 reads it).
@@ -541,6 +616,7 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
             num(bumped['onTimeCount']),
             num(bumped['onTimeDeviationSum']),
             row.date,
+            ctx.config.allPlayersAverageStartDate,
           );
 
     ctx.log.info('score-recorded', { identityHash: hashId(identityId) });
@@ -618,7 +694,7 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
     // the first rejection, so an unguarded read would 500 the endpoint.
     const [streak, average] = await Promise.all([
       currentStreak(ctx, stored.identityId, stored.date),
-      readAllPlayersAverage(ctx, stored.date),
+      readAllPlayersAverage(ctx, stored.date, stored.identityId),
     ]);
     const response: ResultResponse = {
       date: stored.date,

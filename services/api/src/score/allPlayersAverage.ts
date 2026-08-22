@@ -56,30 +56,63 @@ export const MIN_ON_TIME_FINISHERS = 3;
  * So the deploy date is suppressed outright, mirroring the OPEN_BETA_END_DATE
  * / isBetaDate pattern next door.
  *
- * ⚠️ MUST be >= the last puzzle date that was current before this deploys.
- * Set to 2026-08-21, the date current at the time of writing. Puzzles release
- * at 05:00Z, so if this ships after 2026-08-22T05:00Z, bump this to the date
- * that is then current — otherwise 2026-08-22 becomes exactly the partial-mean
- * case above.
+ * THIS IS DEPLOY-TIME CONFIG, NOT A SOURCE CONSTANT, and the distinction is
+ * the whole point. It was a hardcoded date for exactly one review cycle, which
+ * was long enough for it to go stale: authored as '2026-08-21' and already
+ * wrong by the next puzzle release. Two properties made that dangerous —
  *
- * ⚠️ NO TEST CATCHES A STALE VALUE. Both tests below feed this constant into
- * the helper as its own oracle, so any value passes. Nor is the failure
- * visible on deploy day: a stale constant and a correct deploy look identical
- * from outside — on both, the figure is simply absent — and it only surfaces
- * once a partial mean has already been published as a whole-day mean.
+ *   1. No test could catch it. Every test fed the constant into the helper as
+ *      its own oracle, so any value passed; mutating it to '2020-01-01' left
+ *      the whole API suite green.
+ *   2. The failure was invisible on deploy day. A stale value and a correct
+ *      deploy look identical from outside (on both, the figure is absent) and
+ *      only diverge once a partial mean has already been published as a
+ *      whole-day mean — with no rollback, since the counters are ADD-only.
  *
- * So the gate is a manual pre-deploy check, listed in docs/runbook.md section
- * 7.1 ("Date-pinned constants"). An earlier version of this comment claimed a
- * runbook check existed when it did not; the section is real now. Sourcing
- * this from deploy-time config, or failing the release when the constant is
- * behind the deploy date, is the standing fix that would retire the manual step.
+ * As config the failure mode inverts: FORGETTING IT IS SAFE. An unset value
+ * suppresses every date (see below), so a deploy that omits the parameter
+ * shows no figure at all rather than a wrong one. That is the same graceful
+ * degradation F4/F5 already describe, reached by omission instead of by luck.
+ *
+ * Supplied via `-c allPlayersAverageStartDate=<date>` at deploy; see
+ * docs/runbook.md section 1 step 2 and section 7.1.
  */
-export const ALL_PLAYERS_AVERAGE_START_DATE = '2026-08-21';
 
-/** True for dates the feature deliberately says nothing about (KTD3b). */
-export function isBeforeAveragingStarted(date: string): boolean {
-  return date <= ALL_PLAYERS_AVERAGE_START_DATE;
+/** True for dates the feature deliberately says nothing about (KTD3b).
+ *
+ * UNSET SUPPRESSES EVERYTHING. `startDate === undefined` means the deploy did
+ * not declare a start date, and the only safe reading of "we don't know when
+ * counting began" is "we cannot characterise any date's population" — so the
+ * figure is withheld everywhere. Fail closed: an absent config value must
+ * never be treated as "no suppression". */
+export function isBeforeAveragingStarted(date: string, startDate: string | undefined): boolean {
+  if (startDate === undefined) return true;
+  return date <= startDate;
 }
+
+/**
+ * Ceiling on ONE result's contribution to `onTimeDeviationSum` (KTD11).
+ *
+ * The plan flagged this and deliberately did not adopt it; the code review
+ * that followed made it necessary. `requireDirections` permits 10,000 moves
+ * against an optimal of roughly 20-75, so a single result could contribute
+ * ~+9,950 to the sum. At the 3-finisher floor that one result moves the
+ * published "how everyone did" figure by over +3,000 — and because an
+ * anonymous identity is currently any client-supplied 32-hex string, that is
+ * attacker-controlled rather than merely accidental.
+ *
+ * 100 is far above real play (a confused player on a 75-move puzzle lands well
+ * under it) and far below the abuse range: one capped outlier at the floor
+ * moves the figure by at most +33.3 instead of +3,316.
+ *
+ * SCOPE: this caps the NEW on-time attribute only. `deviationSum` and the four
+ * other pre-existing attributes keep their exact meaning and values, because
+ * GET /owner/stats reads them (R8/AE7) — capping there would silently change
+ * numbers on a page this plan has no authority over. It also does NOT change
+ * what any player's own recorded result says; only their contribution to the
+ * group figure is bounded.
+ */
+export const MAX_COUNTED_DEVIATION = 100;
 
 /**
  * The date's mean over-optimal across on-time finishers, or `undefined` when
@@ -96,8 +129,9 @@ export function allPlayersAverage(
   onTimeCount: number,
   onTimeDeviationSum: number,
   date: string,
+  startDate: string | undefined,
 ): number | undefined {
-  if (isBeforeAveragingStarted(date)) return undefined;
+  if (isBeforeAveragingStarted(date, startDate)) return undefined;
   if (!Number.isFinite(onTimeCount) || onTimeCount < MIN_ON_TIME_FINISHERS) return undefined;
   if (!Number.isFinite(onTimeDeviationSum)) return undefined;
   // R6: one decimal, matching the `+{moves - optimal}` idiom the result screen
