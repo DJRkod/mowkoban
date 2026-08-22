@@ -29,6 +29,18 @@ export interface ApiConfig {
    * unchanged. Empty means nobody is the owner (the endpoint always 403s).
    */
   ownerSubs: string[];
+  /**
+   * 003 / KTD3b: the all-player average is withheld for every date at or
+   * before this one. Supplied at deploy (`-c allPlayersAverageStartDate=`)
+   * rather than hardcoded, because the correct value is "the last puzzle date
+   * current before THIS deploy" — a fact only the deploy knows.
+   *
+   * UNSET SUPPRESSES THE FIGURE ENTIRELY. That is deliberate: a deploy that
+   * forgets this parameter must show nothing rather than publish a partial
+   * day's mean as the whole day's, which is unrecoverable (ADD-only counters,
+   * no backfill). Fail closed.
+   */
+  allPlayersAverageStartDate?: string;
   tables: {
     users: string;
     sessions: string;
@@ -47,6 +59,11 @@ export function loadConfigFromEnv(env: Record<string, string | undefined> = proc
     return v;
   };
   const secret = env['ORIGIN_VERIFY_SECRET'];
+  // Optional by design — absent means "suppress the all-player average
+  // everywhere" (see the field's doc). A blank string is treated as absent
+  // rather than as the empty date, which would compare below every real date
+  // and suppress nothing.
+  const avgStart = (env['ALL_PLAYERS_AVERAGE_START_DATE'] ?? '').trim();
   // Comma-separated like SITE_ORIGIN: trimmed, empties dropped, so the
   // original single-sub SSM value keeps working unchanged.
   const ownerSubs = (env['OWNER_SUB'] ?? '')
@@ -66,6 +83,7 @@ export function loadConfigFromEnv(env: Record<string, string | undefined> = proc
     siteOrigins,
     ...(secret ? { originVerifySecret: secret } : {}),
     ownerSubs,
+    ...(avgStart ? { allPlayersAverageStartDate: avgStart } : {}),
     ...(Number.isFinite(flagMsPerMove) && flagMsPerMove > 0 ? { flagMsPerMove } : {}),
     tables: {
       users: env['TABLE_USERS'] ?? 'mowkoban-users',

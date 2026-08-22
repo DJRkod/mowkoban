@@ -83,6 +83,15 @@
   font-style: italic;
 }
 
+/* 003: the all-player average. Deliberately quieter than .attempt__score —
+   the player's own result is the primary content of this screen and the group
+   figure is context for it, so the two must not read as equals. */
+.attempt__average {
+  margin: 0.25rem 0 0;
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+}
+
 /* Open Beta notes (U4): the ready-screen line and the result/recap note. */
 .attempt__beta {
   font-style: italic;

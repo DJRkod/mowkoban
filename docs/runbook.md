@@ -85,7 +85,7 @@ Run in order; every step is idempotent.
    with no DNS/ACM dependency):
 
    ```sh
-   pnpm --filter @mowkoban/infra exec cdk deploy --all -c googleClientId=... -c siteOrigin=... -c alarmEmails=...
+   pnpm --filter @mowkoban/infra exec cdk deploy --all -c googleClientId=... -c siteOrigin=... -c alarmEmails=... -c allPlayersAverageStartDate=...
    ```
 
    Read the `DistributionDomain` output, then: add it to the OAuth client's
@@ -98,7 +98,7 @@ Run in order; every step is idempotent.
    DNS validation, which cannot complete until delegation is live):
 
    ```sh
-   pnpm --filter @mowkoban/infra exec cdk deploy --all --context domainEnabled=true -c googleClientId=... -c siteOrigin=... -c alarmEmails=...
+   pnpm --filter @mowkoban/infra exec cdk deploy --all --context domainEnabled=true -c googleClientId=... -c siteOrigin=... -c alarmEmails=... -c allPlayersAverageStartDate=...
    ```
 
    This is an in-place update adding the certificate and alias; the
@@ -464,6 +464,37 @@ pnpm e2e   # Playwright, mobile + desktop projects (apps/web/playwright.config.t
 
 The e2e suite mocks all network beyond the vite-preview origin; the
 deployed-stage checklist above is what proves the real edge.
+
+### 7.1 Deploy-date context values (no test can catch these)
+
+Some values encode "the date this shipped" and are correct only relative to the
+actual deploy. No test can validate them: a test would have to feed the value
+into the code under test as its own oracle, so any value passes. The failure is
+also invisible on deploy day — a wrong value and a correct deploy look identical
+from outside, and only diverge once wrong data has already been published.
+
+These are **deploy-time context**, not source constants, precisely so that
+forgetting one is SAFE:
+
+| Context value | Rule | If omitted | If wrong |
+|---|---|---|---|
+| `allPlayersAverageStartDate` | The last puzzle date that was **current before** this deploy. Puzzles release 05:00Z. | The all-player average is suppressed on every date — the feature shows nothing. Safe. | The first date after it publishes a partial mean (post-deploy finishers only) as the whole day's average. **Unrecoverable** — the counters are ADD-only with no backfill. |
+
+How to derive it: `date -u` for the current instant, compare against the release
+schedule in section 8 to get the current puzzle date, and pass that. When the
+deploy time is uncertain, **bias one day later** — an extra suppressed date costs
+nothing; one day too early publishes a wrong figure permanently.
+
+This value was a source constant for exactly one review cycle, which was long
+enough for it to go stale (authored `2026-08-21`, already wrong by the next
+release). Moving it to context did not remove the need to think — it changed the
+failure mode from "publishes wrong data silently" to "shows nothing", which is
+the only reason it is acceptable to have a human in the loop at all.
+
+**Post-deploy check:** search the API log group for `all-players-average-read-failed`
+and expect zero hits. On the wire a failed counters read is indistinguishable
+from below-the-floor (both omit the field), so that event is the only way to tell
+a broken feature from a correctly-suppressed one.
 
 ## 8. The release schedule moves twice a year
 
