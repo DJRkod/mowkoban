@@ -138,7 +138,7 @@ $ grep -c "—" apps/web/dist/assets/main-*.js
 
 Confirmed again against production after deploying, by fetching the served bundle and grepping that.
 
-**Wording assertion — update it.** The mode badge changed from `Replay — not scored` to `Replay (not scored)`, so the assertion follows (`apps/web/test/attempt.test.tsx:546`). The test proves Replay announces itself as unscored; the phrasing is incidental.
+**Wording assertion — update it.** The mode badge changed from `Replay — not scored` to `Replay (not scored)`, so the assertion follows (`apps/web/test/attempt.test.tsx:597`). The test proves Replay announces itself as unscored; the phrasing is incidental.
 
 **Commitment assertion — loosen the incidental axis.** `apps/web/test/privacy.test.tsx:23` guards the no-email promise. Sentence-splitting the copy capitalised the phrase, so the check became case-insensitive rather than being re-pinned to the new capitalisation. The neighbouring assertion at `:33` was a plain wording update in the same file, on the same run: ten lines apart, in the same `it` block, needing opposite treatments.
 

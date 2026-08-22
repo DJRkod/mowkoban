@@ -35,7 +35,7 @@ For 120 seconds after every boundary, both `isRouteRevealed` and "still official
 The suite was not weak. It contained an assertion for each boundary, and both were correct:
 
 - `services/api/test/solution.test.ts:191` — *"reveals exactly at the successor's release instant, not a millisecond before"*
-- `services/api/test/score.test.ts:216` — official until the boundary, late after it
+- `services/api/test/score.test.ts:231` — official until the boundary, late after it
 
 Both tests passed. Both still pass today. They pinned opposite halves of a contradiction and neither could see it, because **neither test evaluated the other predicate.** Test-per-boundary gives complete coverage of the parts and zero coverage of the relationship, and the relationship was the requirement.
 
@@ -48,7 +48,7 @@ This is a different failure from a vacuous guard. A vacuous guard cannot fail. T
 If you can state a safety property in the form "X can never be true while Y is true," that sentence is the test. Write it directly rather than trusting two boundary tests to imply it:
 
 ```ts
-// services/api/test/score.test.ts:199
+// services/api/test/score.test.ts:214
 it('never reveals a route while an official submission is still possible', () => {
   for (const date of ['2026-09-13', '2026-03-08', '2026-11-01', '2026-08-25']) {
     const closes = windowClosesAt(date);
@@ -119,9 +119,9 @@ The boundary values themselves were already covered. The bug lived at `boundary 
 
 ## Examples
 
-**The two tests that each pinned one half.** `services/api/test/solution.test.ts:191` asserted the reveal fires at the successor's release and not a millisecond earlier. `services/api/test/score.test.ts:216` asserted a submission is official until the boundary and late after it. Both were true statements about their own predicate. Neither mentioned the other.
+**The two tests that each pinned one half.** `services/api/test/solution.test.ts:191` asserted the reveal fires at the successor's release and not a millisecond earlier. `services/api/test/score.test.ts:231` asserted a submission is official until the boundary and late after it. Both were true statements about their own predicate. Neither mentioned the other.
 
-**A related instance from the same change, in prose rather than code.** "Show the solutions 24 hours after the puzzle" is the natural way to describe this product, and on 363 days a year `release + 24h` and "the successor's release" are the same instant. On the fall-back DST date the puzzle day is 25 hours, so `+24h` lands an hour *before* the date stops being current — the same overlap, reintroduced by an intuitive simplification. Recorded in `docs/runbook.md:390` rather than only as a code comment, because the wrong version is invisible for 363 days a year and someone will reach for it.
+**A related instance from the same change, in prose rather than code.** "Show the solutions 24 hours after the puzzle" is the natural way to describe this product, and on 363 days a year `release + 24h` and "the successor's release" are the same instant. On the fall-back DST date the puzzle day is 25 hours, so `+24h` lands an hour *before* the date stops being current — the same overlap, reintroduced by an intuitive simplification. Recorded in `docs/runbook.md:515-521` rather than only as a code comment, because the wrong version is invisible for 363 days a year and someone will reach for it.
 
 **The structural fix, stated as a diff in shape rather than lines.** Before: two boundaries, one carrying a constant the other did not know about. After: one comparison, read from two places. The test survives as the guard against the shape regressing, not as the mechanism keeping it correct.
 
