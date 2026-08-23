@@ -3,7 +3,7 @@
  * tiny in-test handler map mimicking the @mowkoban/api-contract shapes:
  *   GET  /result      404 until a submit recorded the date, then the result
  *   POST /attempt/*   { ok: true }
- *   POST /score/submit  scores against the fixture par, records, returns streak
+ *   POST /score/submit  scores against the fixture optimum, records, returns streak
  *   GET  /results     the configured played-dates list (archive)
  *   POST /beacon      204
  */

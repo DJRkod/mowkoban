@@ -334,10 +334,10 @@ Verified live:
   (KTD8/KTD9) is real: the old route stays until U4 retires it.
 - `.friends__row--you` present in the served CSS — R7 renders, having shipped
   in PR #33 as a requirement with a passing test and no implementation.
-- Account privacy note still names the streak, which is TRUE while
-  `/friends/today` serves streaks. It becomes false the moment U4 lands, and
-  `account.test.tsx` asserts the streak IS mentioned so U4 must flip both
-  together.
+- Account privacy note still named the streak, which was TRUE while
+  `/friends/today` served streaks, and `account.test.tsx` asserted the streak
+  IS mentioned. U4 flipped both together; see the U4 entry below for the
+  inverted checks.
 - D4 held: raw `execute-api` without `x-origin-verify` -> 403; via CloudFront
   -> 401. `/api` responses carry `Cache-Control: no-store`.
 - Site 200 at mowkoban.com; `/puzzles/2026-08-21.json` 200.
@@ -351,6 +351,58 @@ deploy — measure from 2026-08-21T23:34Z, not from when PR #33 merged.
 Retiring it remains open from the 2026-08-16 go-live and was deliberately NOT
 folded into this deploy — it is a posture change, not a side effect of shipping
 a feature.
+
+---
+
+### `GET /friends/today` retirement (U4) — 2026-08-23 (plan 2026-08-20-002)
+
+**PENDING-DEPLOY.** Merged, not yet deployed. This is the one step in the
+leaderboard plan a bundle rollback cannot undo (KTD9): once the route is
+unregistered, a tab still on a pre-2026-08-21 bundle gets a 404 that the old
+client swallows into "No friends yet" — a silent false empty state, not an
+error. Rolling the web bundle back does not restore it; only re-registering
+the route does.
+
+**Deploy API FIRST, then the web bundle.** The order is not symmetric. The
+account privacy note stopped promising that friends see your streak in the same
+commit that deleted the route. API-first briefly leaves the OLD copy naming a
+streak nothing serves — an overstatement, harmless. Web-first ships copy
+denying streaks are shared while the route is still registered and still
+deriving one per friend — a false privacy claim in the understating direction.
+(Note this is the reverse of the archive-path default recorded in section 8.)
+
+**Soak, satisfied by measurement rather than by the clock.** The clock alone
+cannot bound the population this gate is about: `sw.ts` is network-first on
+navigation only, so a tab that never navigates keeps its bundle indefinitely and
+no amount of elapsed time drains it. Measured instead, from the API access logs
+over the whole window since the 2026-08-21T23:34Z leaderboard deploy:
+
+- 14 requests total, all inside the first 21 minutes; nothing since
+  2026-08-21T23:55:28Z.
+- Exactly one `GET /friends/today`, at 2026-08-21T23:35:05Z, status 401 — the
+  deploy-verification probe from this runbook, one minute after the deploy, not
+  a client.
+- The served `main-*.js` contains zero references to `friends/today`, so no
+  current client can call it.
+
+Read honestly: near-zero traffic means the measurement mostly shows the site is
+quiet, not that stale tabs were proven absent. It points the same way as the
+elapsed-time reading (29h+, past one full release-to-release cycle) and the
+risk is bounded by there being almost no clients at all — but it is weaker
+evidence than the request count makes it look.
+
+**Live checks after deploying** (the inverse of the 2026-08-21 entry above):
+
+- `GET /api/v1/friends/today` -> **404** (unregistered), for a signed-in caller
+  as well as an anonymous one.
+- `GET /api/v1/leaderboard` -> 401 (still registered, auth-gated).
+- Served account privacy note no longer names a streak; served bundle greps
+  clean for `streak` on any friend surface.
+- **Manual check, still outstanding** (plan §Manual check before U4): open a
+  shared invite link in the old `#/friends/invite/<token>` form against the
+  deployed client and confirm it reaches the invite landing. The plan flags this
+  as the one regression that fails silently — an unrecognized hash lands on
+  Today with no error — so it cannot come from test output.
 
 ---
 

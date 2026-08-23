@@ -54,21 +54,23 @@ describe('share card link', () => {
 /* R9: removing FRIENDS' streaks (R8, U4) leaves the viewer's OWN streak
  * untouched, on the share card among other surfaces.
  *
- * U4's test scenarios say the share card "had no covering gate". That is not
- * accurate and the correction is worth keeping: `attempt.test.tsx:793` already
- * drives a streak-bearing result through the real flow and asserts the exact
- * clipboard string, flame included. It is the stronger test of the two and it
- * is not duplicated here.
+ * U4's test scenarios say the share card "had no covering gate". That is wrong,
+ * and so was this comment's first attempt at correcting it. Two integration
+ * tests already drive the real flow and assert the exact clipboard string:
+ * `attempt.test.tsx:793` with `streak: 4` (flame present) and
+ * `attempt.test.tsx:779` with a beta submit whose response carries no `streak`
+ * key at all (flame absent). Between them the present and undefined cases are
+ * covered end to end, and better than a unit test could.
  *
- * What it does not reach is the two ABSENT-ish values, which is where a flame
- * segment built by a `typeof === 'number'` check can go wrong without any
- * integration test noticing: `undefined` must produce no flame at all (a beta
- * result carries no streak key), and `0` must render as a number rather than
- * being swallowed by a falsy check. Those are this block's whole job. */
+ * What neither reaches is `0` — a known value that a falsy check silently
+ * swallows, which `typeof === 'number'` is specifically written to admit. That
+ * one case is this block's whole job; the undefined test beside it is kept only
+ * as its paired control, because "0 renders" means little without "undefined
+ * does not" asserted the same way. */
 describe('share card streak boundaries (R9)', () => {
   it('omits the flame segment entirely when no streak is known', () => {
-    // A beta result carries no streak key at all, so `undefined` is a real
-    // caller state and must not render "🔥 undefined" or a dangling flame.
+    // The control for the 0 case below. attempt.test.tsx:779 covers this same
+    // state end to end through a beta submit.
     const text = shareCardText('2026-08-14', 2, 65_000, undefined);
     expect(text).not.toContain('🔥');
     expect(text.split('\n')[1]).toBe('+2 (1:05)');

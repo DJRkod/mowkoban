@@ -8,7 +8,7 @@
  *   GET  /api/v1/results       recorded dates (archive)
  *   POST /api/v1/beacon        204
  * The solution stays server-side; only the stripped level is served (the
- * hidden-par rule holds even in dev).
+ * hidden-optimal rule holds even in dev).
  */
 import type { Plugin } from 'vite';
 /* Pregenerated with game-core's generateLevel — see dev/generate-fixture.ts.

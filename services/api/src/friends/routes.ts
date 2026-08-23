@@ -244,7 +244,25 @@ export function registerFriendRoutes(router: Router<FriendsDeps>): void {
    * reshaping the old response in place would have left the live client
    * reading a `friends` array that stopped existing. Retiring the old route in
    * a later release (KTD8/KTD9) is what made that compatibility window real
-   * rather than nominal. */
+   * rather than nominal.
+   *
+   * TWO THINGS THE RETIREMENT COSTS, recorded here because they are invisible
+   * from this file otherwise:
+   *
+   * 1. It is the one step in that plan a bundle rollback cannot undo. A tab
+   *    still on a pre-leaderboard bundle calls the deleted route, gets a 404,
+   *    and the old client's `catch` swallows it into "No friends yet" — a
+   *    silent false empty state, not an error, for a player who has friends.
+   *    Redeploying the previous bundle does not help; only restoring the route
+   *    does.
+   *
+   * 2. DEPLOY THE API BEFORE THE WEB BUNDLE. The account screen's privacy note
+   *    stopped promising that friends see your streak in the same commit that
+   *    deleted this route. API-first briefly overstates what is shared (the old
+   *    copy names a streak nothing serves) which is harmless; web-first ships
+   *    copy DENYING that streaks are shared while this route is still
+   *    registered and still deriving one per friend — a false privacy claim in
+   *    the understating direction. The orders are not symmetric. */
   router.register('GET', '/leaderboard', async (ctx: Ctx) => {
     const session = await requireSession(ctx);
     const date = requireDate(ctx.query['date']);

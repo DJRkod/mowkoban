@@ -395,6 +395,13 @@ describe('AccountView privacy note (R8)', () => {
     // `.toMatch(/streak/i)` for exactly as long as that route was registered.
     // The pairing is what stops the copy and the payload drifting apart, so if
     // a friend's streak is ever served again, this flips back in that commit.
+    //
+    // Name the other half, because this assertion cannot observe it: the
+    // payload side is pinned at services/api/test/leaderboard.test.ts by
+    // 'carries no streak anywhere (AE4 / R8)'. This check is a static string
+    // assertion and would stay green forever no matter what the API served, so
+    // that test is the one actually forcing the copy back into sync. If it is
+    // ever relaxed, this must flip in the same commit.
     const { container, findByText } = render(() => <AccountView />);
     await findByText(/what friends see/i);
     const note = [...container.querySelectorAll('.account__note')].find((p) =>

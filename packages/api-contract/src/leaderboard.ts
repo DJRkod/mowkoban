@@ -15,8 +15,11 @@
 //     newly added friend browse a player's whole back catalogue.
 //   - GATE: board fields are withheld from a requester holding no recorded
 //     result for the date (score/holdsLiveResult, shared with GET /solution).
-//     `displayName` and `you` survive it; the roster stays readable so the
-//     pre-result state can name who is playing.
+//     `displayName`, `you`, and `friendId` survive it — none is board-derived,
+//     the roster stays readable so the pre-result state can name who is
+//     playing, and it stays ACTIONABLE: the remove control keys on `friendId`,
+//     so withholding it would strip every Remove button before the viewer has
+//     played.
 //   - ORDER: the server sorts. Ordering is what a leaderboard IS, and deriving
 //     it per-client invites two clients to disagree — especially on the tie
 //     rule, which is arbitrary and therefore easy to implement differently

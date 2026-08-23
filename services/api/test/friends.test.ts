@@ -90,11 +90,11 @@ describe('GET /friends/today is retired (U4)', () => {
   it('is not registered, for a signed-in caller as much as an anonymous one', async () => {
     const h = makeHarness();
     const { alice } = await twoUsers(h);
-    // With a valid session, so the 404 cannot be an auth rejection wearing the
-    // wrong number. A REGISTERED route answers this call 200 or 400; only an
-    // absent one 404s. The anonymous case is the pair that proves the router
-    // 404s before it authenticates, which is what makes the signed-in 404 mean
-    // "no such route" rather than "no such route OR no session".
+    // The signed-in case is the load-bearing one: a registered /friends/today
+    // answers a valid session and a well-formed date with 200, so only an
+    // absent route can 404 here. The anonymous case is a cheap second reading —
+    // a registered session-required route would answer it 401, so a 404 there
+    // independently rules out registration.
     for (const cookie of [alice, undefined]) {
       const res = await call(h.app, 'GET', '/friends/today', {
         ...(cookie ? { cookie } : {}),

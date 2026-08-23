@@ -26,7 +26,7 @@ tags:
 
 ## Context
 
-Mowkoban deliberately stores no email addresses. The account screen makes that a user-facing promise — "Nothing else — no email is ever stored." (`apps/web/src/account/AccountView.tsx:165`). When the owner asked whether a second email address could be granted owner-level access to the private stats endpoint (`GET /owner/stats`), the honest answer was that the system *cannot* grant by email: there is no stored email to match against. The identity the API does hold is the opaque Google `sub` from sign-in, kept as `session.userId`.
+Mowkoban deliberately stores no email addresses. The account screen makes that a user-facing promise — "Nothing else. No email is ever stored." (`apps/web/src/account/AccountView.tsx:173`). When the owner asked whether a second email address could be granted owner-level access to the private stats endpoint (`GET /owner/stats`), the honest answer was that the system *cannot* grant by email: there is no stored email to match against. The identity the API does hold is the opaque Google `sub` from sign-in, kept as `session.userId`.
 
 The shipped solution (PR #22, merged, DJRkod/mowkoban) turns the single-owner gate into a comma-separated allowlist of Google subs, and makes the denial itself the enrollment mechanism.
 
@@ -128,7 +128,7 @@ Step 3 is one sentence to describe and two traps to execute. `put-parameter` **r
 - **Config parsing:** `services/api/src/lib/config.ts:50-55` — comma-split, trim, drop empties; mirrors the `SITE_ORIGIN` treatment at `config.ts:57-62` so single values keep working.
 - **The gate and self-identifying 403:** `services/api/src/counters/routes.ts:139-149` — `ctx.config.ownerSubs.includes(session.userId)` and the `ApiFailure` message quoting the caller's sub plus the exact SSM parameter to append it to.
 - **Test pins:** `services/api/test/counters.test.ts:33` (two-entry allowlist), `:290-293` (403 contains the caller's own sub), `:295-300` (second owner gets 200), `:385-404` (empty allowlist 403s even the owner sub).
-- **The privacy promise being upheld:** `apps/web/src/account/AccountView.tsx:165` — "Nothing else — no email is ever stored."
+- **The privacy promise being upheld:** `apps/web/src/account/AccountView.tsx:173` — "Nothing else. No email is ever stored."
 - **Provenance:** PR #22 (merged) in DJRkod/mowkoban.
 
 ## Related

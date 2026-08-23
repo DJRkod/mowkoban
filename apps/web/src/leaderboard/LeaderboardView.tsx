@@ -105,15 +105,15 @@ const InviteBlock: Component<{ token: string; onToken: (token: string) => void }
   );
 };
 
-/** One friend row: name, the result or the unplayed marker, streak, remove.
+/** One friend row: name, the result or the unplayed marker, remove.
  *
  * `gated` means "board fields are not confirmed safe to show" — either the
  * server withheld them because the viewer has not played, or the response
  * never said (an old API, a failed load). It is deliberately NOT the negation
  * of the notice's condition: absence must hide the board while leaving the
- * notice silent. The row then shows name, streak, and remove — and NOT the
- * unplayed marker, which asserts "this friend hasn't played" and would be a
- * false claim about a friend who has. */
+ * notice silent. The row then shows name and remove — and NOT the unplayed
+ * marker, which asserts "this friend hasn't played" and would be a false claim
+ * about a friend who has. */
 const LeaderboardRow: Component<{
   entry: LeaderboardEntry;
   gated: boolean;

@@ -11,15 +11,21 @@
  * U4 retired `/friends/today`, so the second half is no longer a two-route
  * AGREEMENT check. It is kept as a route-level sweep because agreement was
  * never the only thing it proved: it also pins the concrete displayed value per
- * late/beta case, which is what fails if `/leaderboard` stops calling the
- * shared helper or starts reimplementing it. That is the half worth keeping
- * when there is one caller, and it is the reason to re-pair rather than delete
- * if a second display surface ever appears.
+ * case, which is the reason to re-pair rather than delete if a second display
+ * surface ever appears.
+ *
+ * Be precise about what that half does and does not catch. `displayableResult`
+ * has FOUR behaviours (official, late-outside-beta, late-on-a-beta-date, and
+ * TTL-expired) and the route-level sweep exercises all four — the TTL case was
+ * added with U4, because without it an inline reimplementation of
+ * `row && (!row.late || isBetaDate(date))` that simply omitted the TTL branch
+ * would pass every route-level assertion in this file while the unit tests
+ * below stayed green on a helper that no longer had a caller.
  *
  * Two halves:
  *   1. The pure rule across the late/beta/TTL cross-product.
  *   2. A route-level sweep asserting `/leaderboard` reports the expected board
- *      result for each seeded row.
+ *      result for each seeded row, TTL included.
  */
 import { describe, expect, it } from 'vitest';
 import { OPEN_BETA_END_DATE } from '@mowkoban/api-contract';
@@ -71,7 +77,7 @@ describe('displayableResult', () => {
   });
 });
 
-/* ---- Route-level agreement ---------------------------------------------- */
+/* ---- Route-level application of the rule --------------------------------- */
 
 /** Alice (`sub-a`, the viewer) befriended to Fran (`sub-f`). */
 async function pair(h: Harness): Promise<string> {
@@ -121,7 +127,7 @@ describe('GET /leaderboard applies the shared display rule', () => {
       h.clock.now = c.now;
       const cookie = await pair(h);
       // The viewer holds a live result either way, so `showResults` is
-      // satisfied on both routes and the FRIEND's row is the only variable.
+      // satisfied and the FRIEND's row is the only variable.
       seedResult(h.ddb, 'sub-a', c.date, { moves: 20, timeMs: 60_000, late: c.late });
       seedResult(h.ddb, 'sub-f', c.date, { ...shown, late: c.late });
 
@@ -130,6 +136,25 @@ describe('GET /leaderboard applies the shared display rule', () => {
       expect(await franOnLeaderboard(h, cookie, c.date)).toEqual(c.expected);
     });
   }
+
+  /* The fourth `displayableResult` behaviour, at the route level.
+   *
+   * Without this the sweep exercised three of the helper's four branches, so an
+   * inline reimplementation of `row && (!row.late || isBetaDate(date))` that
+   * simply omitted the TTL check would pass every assertion in this file while
+   * the unit tests above stayed green on a helper that no longer had a caller.
+   *
+   * Distinct from the viewer-gate TTL case in leaderboard.test.ts: that one
+   * expires the VIEWER's row and closes the gate; this one expires the SUBJECT's
+   * row with the gate wide open. */
+  it('displays a TTL-expired row as absent even with the gate open', async () => {
+    const h = makeHarness();
+    const cookie = await pair(h);
+    seedResult(h.ddb, 'sub-a', TODAY, { moves: 20 }); // viewer live: gate open
+    seedResult(h.ddb, 'sub-f', TODAY, { ...shown, expiresAt: Math.floor(NOW / 1000) - 60 });
+
+    expect(await franOnLeaderboard(h, cookie, TODAY)).toBeNull();
+  });
 
   it('withholds every board field from an unplayed viewer', async () => {
     // The viewer has NOT played, so the route must withhold Fran's result even

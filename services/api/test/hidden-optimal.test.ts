@@ -110,8 +110,10 @@ const REVEALS_WHEN_PLAYED = [
  * the viewer alone and correctly carry no friend data at all.
  *
  * One entry since U4 retired GET /friends/today. A single-element list is not a
- * reason to collapse this into a bare assertion on `/leaderboard`: the value is
- * that a second fan-out route has to be added here deliberately.
+ * reason to collapse this into a bare assertion on `/leaderboard` — but keeping
+ * the list only helps if something notices when it is wrong, and until U4
+ * nothing did. See the corpus-completeness test that pins it non-empty and
+ * requires every entry to also be a reveal control.
  */
 const FANS_OUT_TO_FRIENDS = ['GET /leaderboard'] as const;
 
@@ -238,6 +240,33 @@ describe('hidden-optimal invariant: corpus completeness', () => {
     const registered = new Set(appRouteKeys());
     const stale = [...SWEPT, ...Object.keys(EXEMPT)].filter((k) => !registered.has(k));
     expect(stale, 'classified routes that no longer exist on the router').toEqual([]);
+  });
+
+  /* FANS_OUT_TO_FRIENDS was the one list here with no counter-pressure.
+   *
+   * SWEPT and EXEMPT are diffed against appRouteKeys() above, and
+   * REVEALS_WHEN_PLAYED is asserted with toEqual against the routes that
+   * actually revealed — shorten either and something fails. FANS_OUT_TO_FRIENDS
+   * is consumed only by a bare `for` loop, so emptying it makes that loop a
+   * no-op and the suite stays green. That matters more than it looks: the
+   * comment above REVEALS_WHEN_PLAYED records that its equality check is
+   * satisfiable with the fan-out entirely dead, because the viewer's own row
+   * carries the same date optimal. The fan-out loop is the only assertion tying
+   * the sweep to a FRIEND's row.
+   *
+   * U4 shortened this list from two entries to one, which is what made the
+   * missing pressure worth adding rather than merely noting. */
+  it('the fan-out proof cannot be emptied, and every fan-out route is a reveal control', () => {
+    expect(
+      FANS_OUT_TO_FRIENDS.length,
+      'the fan-out loop is the only assertion tying this sweep to a friend row; ' +
+        'an empty list makes it a silent no-op',
+    ).toBeGreaterThan(0);
+    expect(
+      REVEALS_WHEN_PLAYED,
+      'a fan-out route must also be a reveal control, or its loop asserts on a body ' +
+        'nothing proved was revealing in the first place',
+    ).toEqual(expect.arrayContaining([...FANS_OUT_TO_FRIENDS]));
   });
 });
 
