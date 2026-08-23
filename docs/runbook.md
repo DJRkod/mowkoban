@@ -356,7 +356,8 @@ a feature.
 
 ### `GET /friends/today` retirement (U4) — 2026-08-23 (plan 2026-08-20-002)
 
-**PENDING-DEPLOY.** Merged, not yet deployed. This is the one step in the
+**DEPLOYED 2026-08-23T20:36Z** (API), web bundle immediately after. Merged as
+PR #39 (`23cf2d8`). This is the one step in the
 leaderboard plan a bundle rollback cannot undo (KTD9): once the route is
 unregistered, a tab still on a pre-2026-08-21 bundle gets a 404 that the old
 client swallows into "No friends yet" — a silent false empty state, not an
@@ -391,13 +392,25 @@ elapsed-time reading (29h+, past one full release-to-release cycle) and the
 risk is bounded by there being almost no clients at all — but it is weaker
 evidence than the request count makes it look.
 
-**Live checks after deploying** (the inverse of the 2026-08-21 entry above):
+**Live checks after deploying** (the inverse of the 2026-08-21 entry above) —
+all PASS unless noted:
 
-- `GET /api/v1/friends/today` -> **404** (unregistered), for a signed-in caller
-  as well as an anonymous one.
-- `GET /api/v1/leaderboard` -> 401 (still registered, auth-gated).
-- Served account privacy note no longer names a streak; served bundle greps
-  clean for `streak` on any friend surface.
+- `GET /api/v1/friends/today` -> **404**. Was `401, still serving` in the
+  2026-08-21 entry above, so the before/after on the route itself is the
+  evidence, not the bare status code.
+- `GET /api/v1/leaderboard` -> 401 (still registered, auth-gated) — the control
+  that makes the 404 mean "retired" rather than "auth rejected".
+  (Do NOT use `/result` as that control: it is not session-required and 404s
+  anonymously as a business answer, "no result for that date".)
+- Served bundle `main-tJ7birdD.js`: contains the new privacy copy once, the old
+  "and your streak" zero times, and zero references to `friends/today`.
+- All 25 served objects 200 after the `--delete` sync.
+- Leaderboard page loads on the live client and its container text does not
+  match `/streak/i`.
+- **Account privacy note: NOT verified in the browser.** It renders only inside
+  the signed-in branch, and this session could not complete a real Google
+  sign-in. Evidence is the served-bundle grep plus `account.test.tsx`'s
+  assertion on the rendered note. Worth an eyeball next time someone signs in.
 - **Manual check — DONE 2026-08-23, before deploying.** (plan §Manual check
   before U4.) Both `#/friends/invite/<token>` and the canonical
   `#/leaderboard/invite/<token>` were opened against the deployed client at
