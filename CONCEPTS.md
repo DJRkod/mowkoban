@@ -54,6 +54,11 @@ The one-time transfer of an anonymous Identity's recorded history into an accoun
 
 A Claim is resumable and idempotent: it fills only dates the account has no result for, an account's existing result always wins a collision, and the anonymous ID is consumed so it can neither be claimed again nor accrue new results. Unknown, expired, and already-claimed IDs are indistinguishable in the response — a Claim reveals nothing about whether an ID ever existed.
 
+### Retention
+How long a recorded result survives. An anonymous Identity's results are kept for a fixed window from when they are recorded; an account's are kept indefinitely. A Claim removes the expiry rather than extending it — history stops being temporary the moment it belongs to someone.
+
+A lapsed result is treated as **absent**, not as old data, and the treatment is total: it does not satisfy the recorded-result test the Optimal rule turns on, does not anchor or extend a streak, does not reach stats or history, and cannot be claimed. Expiry deletion is best-effort, so a lapsed result may still physically exist for some time afterwards — which is why "does this Identity hold a result for this date" is never answered by the record's existence alone. Every read path asks whether it is live, not whether it is there.
+
 ### Owner
 An Identity permitted to read the private operational statistics: site-wide aggregates such as daily play counts and flagged-result totals, never any individual player's data. Ownership is held per signed-in account; there is no Owner among anonymous identities.
 
