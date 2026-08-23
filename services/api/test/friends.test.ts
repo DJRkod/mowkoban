@@ -8,20 +8,15 @@
  * Posture under test (KTD5 / R14 / R31):
  *   - the mutual edge is only ever created by the authenticated confirm POST
  *   - invite-info is a uniform 404 oracle-free lookup, rate-limited per IP
- *   - the today list carries official (late:false) results only; unplayed
- *     friends expose zero board information
+ *
+ * Scope note: this file covers the GRAPH. The daily list it used to observe
+ * through was GET /friends/today, retired in U4; the few tests that need to see
+ * an edge take the shortest route to that fact through GET /leaderboard, whose
+ * own ordering, gating, and result-display rules belong to leaderboard.test.ts.
  */
 import { describe, expect, it } from 'vitest';
 import { createMintLimiter } from '../src/score/rateLimit';
-import {
-  NOW,
-  TODAY,
-  call,
-  makeHarness,
-  seedResult,
-  signIn,
-  type Harness,
-} from './fakes/harness';
+import { TODAY, call, makeHarness, seedResult, signIn, type Harness } from './fakes/harness';
 
 const TOKEN = /^[0-9a-f]{32}$/;
 
@@ -79,7 +74,8 @@ describe('invite token lifecycle', () => {
       ['GET', '/friends/invite-info'],
       ['POST', '/friends/confirm'],
       ['POST', '/friends/remove'],
-      ['GET', '/friends/today'],
+      // The daily list left this set with GET /friends/today (U4); its own
+      // session requirement is pinned in leaderboard.test.ts.
     ] as const) {
       const res = await call(h.app, method, path, {
         query: { token: 'f'.repeat(32), date: TODAY },
@@ -90,8 +86,31 @@ describe('invite token lifecycle', () => {
   });
 });
 
+describe('GET /friends/today is retired (U4)', () => {
+  it('is not registered, for a signed-in caller as much as an anonymous one', async () => {
+    const h = makeHarness();
+    const { alice } = await twoUsers(h);
+    // With a valid session, so the 404 cannot be an auth rejection wearing the
+    // wrong number. A REGISTERED route answers this call 200 or 400; only an
+    // absent one 404s. The anonymous case is the pair that proves the router
+    // 404s before it authenticates, which is what makes the signed-in 404 mean
+    // "no such route" rather than "no such route OR no session".
+    for (const cookie of [alice, undefined]) {
+      const res = await call(h.app, 'GET', '/friends/today', {
+        ...(cookie ? { cookie } : {}),
+        query: { date: TODAY },
+      });
+      expect(res.status, cookie ? 'signed in' : 'anonymous').toBe(404);
+    }
+  });
+});
+
 describe('happy path: invite -> confirm -> mutual visibility', () => {
-  it('confirm creates the mutual edge, visible in both users today lists', async () => {
+  /* Observed through GET /leaderboard since U4 retired GET /friends/today.
+   * The claim under test is the GRAPH — that confirm creates a mutual edge each
+   * side can see — so it only needs a daily list that reflects the edge. The
+   * leaderboard's own ordering and gating rules are leaderboard.test.ts's. */
+  it('confirm creates the mutual edge, visible to both users', async () => {
     const h = makeHarness();
     const { alice, bob } = await twoUsers(h);
     seedResult(h.ddb, 'sub-a', TODAY, { moves: 11, optimalMoves: 10, timeMs: 42_000 });
@@ -100,34 +119,31 @@ describe('happy path: invite -> confirm -> mutual visibility', () => {
     seedResult(h.ddb, 'sub-b', TODAY, { moves: 15, optimalMoves: 10, timeMs: 51_000 });
     await befriend(h, alice, bob);
 
-    const forAlice = await call(h.app, 'GET', '/friends/today', {
+    const forAlice = await call(h.app, 'GET', '/leaderboard', {
       cookie: alice,
       query: { date: TODAY },
     });
     expect(forAlice.status).toBe(200);
     expect(forAlice.body.date).toBe(TODAY);
     expect(forAlice.body.viewerPlayed).toBe(true);
-    expect(forAlice.body.friends).toEqual([
-      {
-        friendId: 'sub-b',
-        displayName: 'Bob',
-        streak: 1,
-        result: { moves: 15, optimalMoves: 10, timeMs: 51_000 },
-      },
-    ]);
+    // The viewer is an ordinary entry, so Bob is the one with a friendId.
+    expect(forAlice.body.entries).toContainEqual({
+      friendId: 'sub-b',
+      displayName: 'Bob',
+      you: false,
+      result: { moves: 15, optimalMoves: 10, timeMs: 51_000 },
+    });
 
-    const forBob = await call(h.app, 'GET', '/friends/today', {
+    const forBob = await call(h.app, 'GET', '/leaderboard', {
       cookie: bob,
       query: { date: TODAY },
     });
-    expect(forBob.body.friends).toEqual([
-      {
-        friendId: 'sub-a',
-        displayName: 'Alice',
-        streak: 1,
-        result: { moves: 11, optimalMoves: 10, timeMs: 42_000 },
-      },
-    ]);
+    expect(forBob.body.entries).toContainEqual({
+      friendId: 'sub-a',
+      displayName: 'Alice',
+      you: false,
+      result: { moves: 11, optimalMoves: 10, timeMs: 42_000 },
+    });
   });
 
   it('confirm is idempotent: a repeat leaves exactly one edge pair', async () => {
@@ -152,11 +168,14 @@ describe('the connection is only ever created by the confirm POST', () => {
     expect(info.status).toBe(200);
     expect(info.body).toEqual({ displayName: 'Alice' }); // nothing else
     expect(edgeRows(h)).toHaveLength(0);
-    const today = await call(h.app, 'GET', '/friends/today', {
+    const list = await call(h.app, 'GET', '/leaderboard', {
       cookie: alice,
       query: { date: TODAY },
     });
-    expect(today.body.friends).toEqual([]);
+    // Nobody was added: the viewer is always an entry, so "no friends" is a
+    // list of exactly one, and that one is her (KTD14).
+    expect(list.body.entries).toHaveLength(1);
+    expect(list.body.entries[0].you).toBe(true);
   });
 });
 
@@ -254,8 +273,11 @@ describe('unfriend', () => {
     expect(edgeRows(h)).toHaveLength(0);
 
     for (const cookie of [alice, bob]) {
-      const today = await call(h.app, 'GET', '/friends/today', { cookie, query: { date: TODAY } });
-      expect(today.body.friends).toEqual([]);
+      const list = await call(h.app, 'GET', '/leaderboard', { cookie, query: { date: TODAY } });
+      // Each side is now alone on their own list — the viewer's own entry
+      // remains, so an emptied graph reads as length 1, not 0 (KTD14).
+      expect(list.body.entries).toHaveLength(1);
+      expect(list.body.entries[0].you).toBe(true);
     }
 
     const again = await call(h.app, 'POST', '/friends/remove', {
@@ -280,279 +302,3 @@ describe('unfriend', () => {
   });
 });
 
-describe('GET /friends/today', () => {
-  // The window this route gates on narrowed from ~26 hours to a single
-  // release-to-release span. Every existing case queries TODAY at a clock that
-  // always makes TODAY current, so none of them would notice if the predicate
-  // stopped narrowing at all. These two ask for a date that is NOT current.
-  it('shows nothing for a date that is no longer the current puzzle', async () => {
-    const h = makeHarness();
-    const { alice, bob } = await twoUsers(h);
-    await befriend(h, alice, bob);
-    seedResult(h.ddb, 'sub-b', '2026-09-13', { moves: 12, optimalMoves: 10 });
-
-    const res = await call(h.app, 'GET', '/friends/today', {
-      cookie: alice,
-      query: { date: '2026-09-13' },
-    });
-    expect(res.status).toBe(200);
-    expect(res.body.friends[0].result).toBeNull();
-  });
-
-  it('stops showing a result the instant its date stops being current', async () => {
-    const h = makeHarness();
-    const { alice, bob } = await twoUsers(h);
-    await befriend(h, alice, bob);
-    seedResult(h.ddb, 'sub-b', TODAY, { moves: 12, optimalMoves: 10 });
-    // Alice must hold her own result so the per-identity gate is open; this
-    // test isolates the WINDOW boundary, and without it both reads would be
-    // null for the other reason and the boundary would go unexercised.
-    seedResult(h.ddb, 'sub-a', TODAY);
-
-    // One millisecond before 2026-09-15 releases, TODAY is still current.
-    h.clock.now = Date.parse('2026-09-15T05:00:00Z') - 1;
-    const inside = await call(h.app, 'GET', '/friends/today', {
-      cookie: alice,
-      query: { date: TODAY },
-    });
-    expect(inside.body.friends[0].result).not.toBeNull();
-
-    h.clock.now = Date.parse('2026-09-15T05:00:00Z');
-    const outside = await call(h.app, 'GET', '/friends/today', {
-      cookie: alice,
-      query: { date: TODAY },
-    });
-    expect(outside.body.friends[0].result).toBeNull();
-  });
-
-  it('never shows a late/archive result: the friend reads as unplayed with zero board info', async () => {
-    const h = makeHarness();
-    const { alice, bob } = await twoUsers(h);
-    await befriend(h, alice, bob);
-    seedResult(h.ddb, 'sub-b', TODAY, { late: true, moves: 33, optimalMoves: 10 });
-    // Alice's own result opens the per-identity gate, so the LATE filter is the
-    // only thing left producing `result: null`. Without it this test passes
-    // with `!row.late` deleted from routes.ts — the gate hides the row before
-    // lateness is ever consulted, and this is the only post-launch coverage of
-    // late/archive hiding.
-    seedResult(h.ddb, 'sub-a', TODAY);
-
-    const res = await call(h.app, 'GET', '/friends/today', {
-      cookie: alice,
-      query: { date: TODAY },
-    });
-    expect(res.status).toBe(200);
-    const entry = res.body.friends[0];
-    // Exact shape: nothing but name, id, streak, and the unplayed marker.
-    expect(entry).toEqual({ friendId: 'sub-b', displayName: 'Bob', streak: 0, result: null });
-    expect(JSON.stringify(res.body)).not.toContain('33');
-  });
-
-  it('includes each friend\'s derived streak (official dates only)', async () => {
-    const h = makeHarness();
-    const { alice, bob } = await twoUsers(h);
-    await befriend(h, alice, bob);
-    seedResult(h.ddb, 'sub-b', '2026-09-12');
-    seedResult(h.ddb, 'sub-b', '2026-09-13');
-    seedResult(h.ddb, 'sub-b', TODAY);
-    // Alice's own result opens the per-identity gate so the `result` half of
-    // this assertion still exercises something. The `streak` half deliberately
-    // does not depend on it — see the gated-streak test below.
-    seedResult(h.ddb, 'sub-a', TODAY);
-    const res = await call(h.app, 'GET', '/friends/today', {
-      cookie: alice,
-      query: { date: TODAY },
-    });
-    expect(res.body.friends[0].streak).toBe(3);
-    expect(res.body.friends[0].result).toEqual({ moves: 12, optimalMoves: 10, timeMs: 60_000 });
-  });
-
-  it('renders cleanly when an edge references a user mid-deletion (no user row)', async () => {
-    const h = makeHarness();
-    const { alice, bob } = await twoUsers(h);
-    await befriend(h, alice, bob);
-    // A half-deleted third account: edge rows exist, user row already gone.
-    h.ddb.seed('friends', { userId: 'sub-a', friendId: 'sub-ghost', createdAt: 1 });
-    h.ddb.seed('friends', { userId: 'sub-ghost', friendId: 'sub-a', createdAt: 1 });
-    const res = await call(h.app, 'GET', '/friends/today', {
-      cookie: alice,
-      query: { date: TODAY },
-    });
-    expect(res.status).toBe(200);
-    expect(res.body.friends).toEqual([
-      { friendId: 'sub-b', displayName: 'Bob', streak: 0, result: null },
-    ]);
-  });
-
-  it('rejects a malformed date', async () => {
-    const h = makeHarness();
-    const { alice } = await twoUsers(h);
-    const res = await call(h.app, 'GET', '/friends/today', {
-      cookie: alice,
-      query: { date: 'nope' },
-    });
-    expect(res.status).toBe(400);
-  });
-});
-
-/* The per-identity gate (U1 / R1-R3).
- *
- * This is the coverage the suite never had. Before it, two assertions here
- * encoded the leak as the specification — they asserted `optimalMoves` came
- * back for a viewer with no result of their own, and they were correct about
- * the payload and wrong about what it should be.
- */
-describe('GET /friends/today per-identity gate', () => {
-  /** Alice and Bob are friends; Bob has played D at distinctive values. */
-  async function gated(date = TODAY) {
-    const h = makeHarness();
-    const { alice, bob } = await twoUsers(h);
-    await befriend(h, alice, bob);
-    seedResult(h.ddb, 'sub-b', date, { moves: 139, optimalMoves: 137, timeMs: 44_000 });
-    return { h, alice, bob };
-  }
-
-  it('withholds every board field while the viewer holds no result (AE1)', async () => {
-    const { h, alice } = await gated();
-    const res = await call(h.app, 'GET', '/friends/today', {
-      cookie: alice,
-      query: { date: TODAY },
-    });
-    expect(res.status).toBe(200);
-    expect(res.body.viewerPlayed).toBe(false);
-    expect(res.body.friends).toEqual([
-      { friendId: 'sub-b', displayName: 'Bob', streak: 1, result: null },
-    ]);
-    // Raw-body check, not a field check: a rename or a nested addition would
-    // slip past a parsed assertion.
-    expect(res.rawBody).not.toContain('137');
-    expect(res.rawBody).not.toContain('139');
-    expect(res.rawBody).not.toContain('44000');
-  });
-
-  it('opens once the viewer records their own result (AE2)', async () => {
-    const { h, alice } = await gated();
-    seedResult(h.ddb, 'sub-a', TODAY);
-    const res = await call(h.app, 'GET', '/friends/today', {
-      cookie: alice,
-      query: { date: TODAY },
-    });
-    expect(res.body.viewerPlayed).toBe(true);
-    expect(res.body.friends[0].result).toEqual({
-      moves: 139,
-      optimalMoves: 137,
-      timeMs: 44_000,
-    });
-  });
-
-  it('keeps streak on every gated entry — it is not board-derived (R3)', async () => {
-    const { h, alice } = await gated();
-    seedResult(h.ddb, 'sub-b', '2026-09-13');
-    const res = await call(h.app, 'GET', '/friends/today', {
-      cookie: alice,
-      query: { date: TODAY },
-    });
-    expect(res.body.viewerPlayed).toBe(false);
-    expect(res.body.friends[0].streak).toBe(2);
-    expect(res.body.friends[0].result).toBeNull();
-  });
-
-  it('a beta row satisfies the gate (AE3)', async () => {
-    // Beta results never count, but they ARE recorded results — the rule is
-    // about whether you have played, not whether it counted.
-    const h = makeHarness();
-    const { alice, bob } = await twoUsers(h);
-    await befriend(h, alice, bob);
-    h.clock.now = Date.parse('2026-08-15T12:00:00Z');
-    seedResult(h.ddb, 'sub-b', '2026-08-15', { moves: 139, optimalMoves: 137 });
-    seedResult(h.ddb, 'sub-a', '2026-08-15');
-    const res = await call(h.app, 'GET', '/friends/today', {
-      cookie: alice,
-      query: { date: '2026-08-15' },
-    });
-    expect(res.body.viewerPlayed).toBe(true);
-    expect(res.body.friends[0].result).not.toBeNull();
-  });
-
-  it('viewerPlayed reports the viewer alone, independent of the window (KTD6)', async () => {
-    // The scenario that fails if viewerPlayed is derived from the combined
-    // gate: a viewer who HAS played an out-of-window date must still read
-    // true, or the client tells them to go play something they finished.
-    const { h, alice } = await gated();
-    seedResult(h.ddb, 'sub-a', TODAY);
-    h.clock.now = Date.parse('2026-09-15T05:00:00Z'); // TODAY is now archive
-    const res = await call(h.app, 'GET', '/friends/today', {
-      cookie: alice,
-      query: { date: TODAY },
-    });
-    expect(res.body.viewerPlayed).toBe(true);
-    expect(res.body.friends[0].result).toBeNull();
-  });
-
-  it('a TTL-expired viewer row does not open the gate', async () => {
-    const { h, alice } = await gated();
-    seedResult(h.ddb, 'sub-a', TODAY, { expiresAt: Math.floor(NOW / 1000) - 1 });
-    const res = await call(h.app, 'GET', '/friends/today', {
-      cookie: alice,
-      query: { date: TODAY },
-    });
-    expect(res.body.viewerPlayed).toBe(false);
-    expect(res.body.friends[0].result).toBeNull();
-  });
-
-  it('a result for a different date does not open the gate', async () => {
-    const { h, alice } = await gated();
-    seedResult(h.ddb, 'sub-a', '2026-09-13');
-    const res = await call(h.app, 'GET', '/friends/today', {
-      cookie: alice,
-      query: { date: TODAY },
-    });
-    expect(res.body.viewerPlayed).toBe(false);
-    expect(res.body.friends[0].result).toBeNull();
-  });
-
-  it('both gates closed produces the ordinary shape, no double-gating artifact', async () => {
-    const { h, alice } = await gated();
-    h.clock.now = Date.parse('2026-09-15T05:00:00Z');
-    const res = await call(h.app, 'GET', '/friends/today', {
-      cookie: alice,
-      query: { date: TODAY },
-    });
-    expect(res.status).toBe(200);
-    expect(res.body.viewerPlayed).toBe(false);
-    expect(res.body.friends).toEqual([
-      { friendId: 'sub-b', displayName: 'Bob', streak: 1, result: null },
-    ]);
-  });
-
-  it('an unplayed friend still reads as unplayed once the gate is open', async () => {
-    // The most common real state, and it lost its coverage when the
-    // mutual-visibility test was reconciled by giving Bob a result. With the
-    // gate open, `result: null` must come from Bob genuinely not having played
-    // — a phantom or partial result object here would otherwise ship unseen.
-    const h = makeHarness();
-    const { alice, bob } = await twoUsers(h);
-    await befriend(h, alice, bob);
-    seedResult(h.ddb, 'sub-a', TODAY); // viewer only; Bob unseeded
-    const res = await call(h.app, 'GET', '/friends/today', {
-      cookie: alice,
-      query: { date: TODAY },
-    });
-    expect(res.body.viewerPlayed).toBe(true);
-    expect(res.body.friends).toEqual([
-      { friendId: 'sub-b', displayName: 'Bob', streak: 0, result: null },
-    ]);
-  });
-
-  it('changes nothing for a viewer with no friends (AE4)', async () => {
-    const h = makeHarness();
-    const { alice } = await twoUsers(h);
-    const res = await call(h.app, 'GET', '/friends/today', {
-      cookie: alice,
-      query: { date: TODAY },
-    });
-    expect(res.status).toBe(200);
-    expect(res.body.viewerPlayed).toBe(false);
-    expect(res.body.friends).toEqual([]);
-  });
-});

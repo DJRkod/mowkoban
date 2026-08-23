@@ -51,6 +51,36 @@ describe('share card link', () => {
   });
 });
 
+/* R9: removing FRIENDS' streaks (R8, U4) leaves the viewer's OWN streak
+ * untouched, on the share card among other surfaces.
+ *
+ * U4's test scenarios say the share card "had no covering gate". That is not
+ * accurate and the correction is worth keeping: `attempt.test.tsx:793` already
+ * drives a streak-bearing result through the real flow and asserts the exact
+ * clipboard string, flame included. It is the stronger test of the two and it
+ * is not duplicated here.
+ *
+ * What it does not reach is the two ABSENT-ish values, which is where a flame
+ * segment built by a `typeof === 'number'` check can go wrong without any
+ * integration test noticing: `undefined` must produce no flame at all (a beta
+ * result carries no streak key), and `0` must render as a number rather than
+ * being swallowed by a falsy check. Those are this block's whole job. */
+describe('share card streak boundaries (R9)', () => {
+  it('omits the flame segment entirely when no streak is known', () => {
+    // A beta result carries no streak key at all, so `undefined` is a real
+    // caller state and must not render "🔥 undefined" or a dangling flame.
+    const text = shareCardText('2026-08-14', 2, 65_000, undefined);
+    expect(text).not.toContain('🔥');
+    expect(text.split('\n')[1]).toBe('+2 (1:05)');
+  });
+
+  it('renders a zero streak as a number rather than dropping the segment', () => {
+    // 0 is a known value, not an absent one; `typeof === 'number'` is what
+    // keeps this distinct from the undefined case above.
+    expect(shareCardText('2026-08-14', 2, 65_000, 0)).toContain('🔥 0');
+  });
+});
+
 describe('reportBoot', () => {
   it('always fires the visit beacon (plain boot: visit only, URL untouched)', () => {
     stubFetch();

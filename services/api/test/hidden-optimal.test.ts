@@ -7,8 +7,9 @@
  * WHY THIS FILE EXISTS RATHER THAN A PER-ROUTE ASSERTION. The rule was already
  * tested — apps/web/test/attempt.test.tsx asserts the attempt flow's own
  * container never shows an optimal pre-result. That test was correct and could
- * not see GET /friends/today, which returned every friend's `optimalMoves` with
- * no check on the *requesting* identity. One surface enforced the rule, another
+ * not see the daily friends list, which returned every friend's `optimalMoves`
+ * with no check on the *requesting* identity (then GET /friends/today; that
+ * route is retired and GET /leaderboard is its successor). One surface enforced the rule, another
  * read the same field without it, and nothing evaluated the relationship. See
  * docs/solutions/best-practices/paired-boundaries-need-an-invariant-test.md.
  *
@@ -28,8 +29,8 @@ import { NOW, TODAY, call, makeHarness, seedResult, signIn, type Harness } from 
 
 /**
  * D is the date under test. It MUST be the current puzzle under the harness
- * clock: GET /friends/today returns `result: null` for every friend whenever
- * `isCurrentPuzzle` is false, so a D outside the window would make the friends
+ * clock: GET /leaderboard returns `result: null` for every entry whenever
+ * `isCurrentPuzzle` is false, so a D outside the window would make the fan-out
  * sweep pass green with the gate entirely absent. Asserted below, not assumed.
  */
 const D = TODAY;
@@ -80,7 +81,6 @@ const VIEWER_TIME_MS = 271_000;
 const SWEPT = [
   'GET /result',
   'GET /results',
-  'GET /friends/today',
   'GET /leaderboard',
   'GET /solution',
   'POST /score/submit',
@@ -100,17 +100,20 @@ const SWEPT = [
 const REVEALS_WHEN_PLAYED = [
   'GET /result',
   'GET /results',
-  'GET /friends/today',
   'GET /leaderboard',
 ] as const;
 
 /**
- * Of those, the routes that fan out over OTHER identities. These are the two
- * that can pass the optimal-reveal control using only the viewer's own row, so
- * they get the extra friend-fan-out assertion. `/result` and `/results` are
- * about the viewer alone and correctly carry no friend data at all.
+ * Of those, the routes that fan out over OTHER identities, which get the extra
+ * friend-fan-out assertion because they can otherwise pass the optimal-reveal
+ * control using only the viewer's own row. `/result` and `/results` are about
+ * the viewer alone and correctly carry no friend data at all.
+ *
+ * One entry since U4 retired GET /friends/today. A single-element list is not a
+ * reason to collapse this into a bare assertion on `/leaderboard`: the value is
+ * that a second fan-out route has to be added here deliberately.
  */
-const FANS_OUT_TO_FRIENDS = ['GET /friends/today', 'GET /leaderboard'] as const;
+const FANS_OUT_TO_FRIENDS = ['GET /leaderboard'] as const;
 
 /**
  * Routes that cannot carry a date's optimal count, with the reason. A route
@@ -188,7 +191,6 @@ async function sweep(h: Harness, cookie: string): Promise<Record<string, string>
   };
   await get('GET /result', '/result', { date: D });
   await get('GET /results', '/results');
-  await get('GET /friends/today', '/friends/today', { date: D });
   await get('GET /leaderboard', '/leaderboard', { date: D });
   await get('GET /solution', '/solution', { date: D });
   // A submit that fails validation must not leak the optimal on its way out.
@@ -241,8 +243,8 @@ describe('hidden-optimal invariant: corpus completeness', () => {
 
 describe('hidden-optimal invariant: no surface reveals an optimal pre-result', () => {
   it('D is the current puzzle under the harness clock', () => {
-    // Guards the guard: outside the window /friends/today hides everything
-    // anyway, so the friends assertion would pass with no gate at all.
+    // Guards the guard: outside the window /leaderboard hides everything
+    // anyway, so the fan-out assertion would pass with no gate at all.
     expect(isCurrentPuzzle(D, NOW)).toBe(true);
   });
 

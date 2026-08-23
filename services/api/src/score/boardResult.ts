@@ -2,7 +2,7 @@
  *
  * Sibling to holdsLiveResult, and here for the same reason. That function
  * exists because a per-identity gate written twice drifted, and the drift was
- * the leak. Introducing GET /leaderboard alongside GET /friends/today
+ * the leak. Introducing GET /leaderboard alongside the then-live GET /friends/today
  * immediately reproduced the same shape one level down: both routes computed
  * `showResults = isCurrentPuzzle(date) && holdsLiveResult(viewer)`, then both
  * applied `row && (!row.late || isBetaDate(date))` to turn a stored row into a

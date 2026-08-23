@@ -54,7 +54,7 @@ export function registerSolutionRoutes(router: Router<SolutionDeps>): void {
     if (!isRouteRevealed(date, ctx.now())) throw notFound();
 
     // Gate 2 (PER-IDENTITY): the identity must hold a recorded result. Shared
-    // with GET /friends/today via holdsLiveResult — one implementation, so the
+    // with the daily list via holdsLiveResult — one implementation, so the
     // two surfaces cannot drift apart (KTD2).
     const identityId = await resolveIdentity(ctx);
     if (!identityId) throw notFound();

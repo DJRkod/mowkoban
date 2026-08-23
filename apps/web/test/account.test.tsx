@@ -387,17 +387,14 @@ describe('AccountView privacy note (R8)', () => {
     meResponse = { signedIn: true, user: { displayName: 'Mo Ward' } };
   });
 
-  it('states what friends can actually see right now, streak included', async () => {
+  it('states what friends can actually see right now, streak excluded', async () => {
     // The one screen where the app states what is shared, so it must match the
-    // API as deployed rather than the API we are heading toward. The new
-    // leaderboard omits streaks (R8), but `GET /friends/today` is still
-    // registered and still returns them for the deploy-skew window, so a note
-    // saying "display name and results, nothing else" would be false for every
-    // client still on the old route.
-    //
-    // This assertion is deliberately the INVERSE of the U4 one. When U4 retires
-    // /friends/today, flip it to `.not.toMatch(/streak/i)` in the same commit —
-    // the pairing is what stops the copy and the payload drifting apart.
+    // API as deployed. U4 retired `GET /friends/today` — the last route that
+    // served another player's streak — so the note no longer promises one, and
+    // this assertion is the U4 side of a deliberate inversion: it read
+    // `.toMatch(/streak/i)` for exactly as long as that route was registered.
+    // The pairing is what stops the copy and the payload drifting apart, so if
+    // a friend's streak is ever served again, this flips back in that commit.
     const { container, findByText } = render(() => <AccountView />);
     await findByText(/what friends see/i);
     const note = [...container.querySelectorAll('.account__note')].find((p) =>
@@ -405,7 +402,7 @@ describe('AccountView privacy note (R8)', () => {
     )!;
     expect(note.textContent).toContain('your display name');
     expect(note.textContent).toContain('moves and time');
-    expect(note.textContent).toMatch(/streak/i);
+    expect(note.textContent).not.toMatch(/streak/i);
     // The adjacent standing promise must survive every edit to this note.
     expect(note.textContent).toContain('No email is ever stored');
   });

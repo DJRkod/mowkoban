@@ -6,15 +6,21 @@
  *   GET  /friends/invite-info        pre-confirmation info: inviter display name ONLY
  *   POST /friends/confirm            creates the MUTUAL edge (idempotent)
  *   POST /friends/remove             unfriend, both directions, idempotent
- *   GET  /friends/today              each friend's official result + streak for a date
+ *   GET  /leaderboard                the daily list, ranked, with the viewer in it
  *
- * The today list applies TWO gates before it will show any board field: the
+ * The daily list applies TWO gates before it will show any board field: the
  * date must be the current puzzle, AND the requesting identity must hold a
  * recorded result for it (score/holdsLiveResult, shared with GET /solution).
  * Without the second gate the list published the day's optimal count to a
  * player who had not played — the hidden-optimal rule broken by a surface that
- * never checked the viewer. Name, id, and streak are not board-derived and
- * survive both gates so the list stays usable.
+ * never checked the viewer. Name and id are not board-derived and survive both
+ * gates so the list stays usable.
+ *
+ * No friend's streak is derived here (R8/KTD4). `deriveStreak` deliberately has
+ * no caller in this module: a field no UI renders is a field nobody notices
+ * leaking, and each call walked the results table once per friend per load. The
+ * viewer's OWN streak is unaffected and still comes from the score and stats
+ * routes (R9).
  *
  * Table shapes MATCH the deletion sweep in auth/deleteAccount.ts (R31):
  *   edge:         { userId: A, friendId: B } + mirror { userId: B, friendId: A }
@@ -33,8 +39,6 @@ import {
   INVITE_TOKEN_PATTERN,
   type ConfirmFriendRequest,
   type ConfirmFriendResponse,
-  type FriendTodayEntry,
-  type FriendsTodayResponse,
   type InviteInfoResponse,
   type LeaderboardEntry,
   type LeaderboardResponse,
@@ -50,7 +54,6 @@ import { createMintLimiter, type MintLimiter } from '../score/rateLimit';
 import { holdsLiveResult } from '../score/holdsLiveResult';
 import { fetchBoardResult } from '../score/boardResult';
 import { isCurrentPuzzle, requireDate } from '../score/window';
-import { deriveStreak } from '../stats/streak';
 
 export interface FriendsDeps extends BaseDeps {
   ddb: DocClientLike;
@@ -234,73 +237,14 @@ export function registerFriendRoutes(router: Router<FriendsDeps>): void {
     return { status: 200, body: response };
   });
 
-  router.register('GET', '/friends/today', async (ctx: Ctx) => {
-    const session = await requireSession(ctx);
-    const date = requireDate(ctx.query['date']);
-    const nowMs = ctx.now();
-    // Only the live puzzle can show results at all (R27 window semantics);
-    // official (late:false) rows only, never archive.
-    const dateInWindow = isCurrentPuzzle(date, nowMs);
-    // PER-IDENTITY GATE: the same one GET /solution applies, shared so the two
-    // cannot drift (KTD2). Computed from the viewer's own row alone and
-    // deliberately NOT from `dateInWindow`, so it stays true for a viewer who
-    // played an out-of-window date — the client renders different copy for
-    // "you haven't played" than for "nobody has played yet".
-    const viewerPlayed = await holdsLiveResult(
-      ctx.ddb,
-      ctx.config.tables.results,
-      session.userId,
-      date,
-      nowMs,
-    );
-    // Board fields need BOTH gates. Friend name, id, and streak need neither:
-    // they carry nothing about this date's board, and the list has to stay
-    // usable (remove, onboarding) before the viewer has played.
-    const showResults = dateInWindow && viewerPlayed;
-
-    const rows = await partitionRows(ctx, session.userId);
-    const friendIds = rows
-      .map((r) => r.friendId)
-      .filter((id) => !id.startsWith(INVITE_PREFIX));
-
-    const entries = await Promise.all(
-      friendIds.map(async (friendId): Promise<FriendTodayEntry | undefined> => {
-        // The user row, the result row, and the streak are independent reads.
-        // The late/beta/TTL rule is score/boardResult's, shared with the
-        // superseding GET /leaderboard so the two live routes cannot disagree
-        // about what a stored row displays as (streaks stay beta-aware
-        // separately, via deriveStreak).
-        const [user, result, streak] = await Promise.all([
-          ctx.ddb.send(
-            new GetCommand({ TableName: ctx.config.tables.users, Key: { userId: friendId } }),
-          ),
-          showResults
-            ? fetchBoardResult(ctx.ddb, ctx.config.tables.results, friendId, date, nowMs)
-            : null,
-          deriveStreak(ctx.ddb, ctx.config.tables.results, friendId, nowMs),
-        ]);
-        const friend = user.Item as UserRow | undefined;
-        // An edge referencing a mid-deletion account renders as absent.
-        if (!friend) return undefined;
-        return { friendId, displayName: friend.displayName, streak, result };
-      }),
-    );
-
-    const response: FriendsTodayResponse = {
-      date,
-      viewerPlayed,
-      friends: entries.filter((e): e is FriendTodayEntry => e !== undefined),
-    };
-    return { status: 200, body: response };
-  });
-
   /* GET /leaderboard — the daily list, ranked, with the viewer in it.
    *
-   * Supersedes GET /friends/today. Both stay live for one release: the API and
-   * the web bundle deploy separately, so reshaping the old response in place
-   * would leave the live client reading a `friends` array that stopped
-   * existing. The old route is retired in a later release (KTD8/KTD9), which
-   * is what makes that compatibility window real rather than nominal. */
+   * Superseded GET /friends/today, now retired (U4). The two ran side by side
+   * for one release because the API and the web bundle deploy separately, so
+   * reshaping the old response in place would have left the live client
+   * reading a `friends` array that stopped existing. Retiring the old route in
+   * a later release (KTD8/KTD9) is what made that compatibility window real
+   * rather than nominal. */
   router.register('GET', '/leaderboard', async (ctx: Ctx) => {
     const session = await requireSession(ctx);
     const date = requireDate(ctx.query['date']);
@@ -320,11 +264,12 @@ export function registerFriendRoutes(router: Router<FriendsDeps>): void {
 
     /** The board result for one identity, or null when gated/unplayed/late.
      *
-     * The late/beta/TTL rule itself lives in score/boardResult so this route
-     * and GET /friends/today cannot disagree about what a stored row displays
-     * as — they are live at the same time during the compatibility window, so
-     * a divergence would mean two clients shown different results for the same
-     * day. score/boardResult.test.ts pins them together. */
+     * The late/beta/TTL rule itself lives in score/boardResult rather than
+     * here. That split was what kept this route and GET /friends/today from
+     * disagreeing about what a stored row displays as while both were live;
+     * with the old route retired it is now the seam this route shares with the
+     * result and archive surfaces. score/boardResult.test.ts pins them
+     * together. */
     const resultFor = async (identityId: string): Promise<LeaderboardResult | null> => {
       if (!showResults) return null;
       return fetchBoardResult(ctx.ddb, ctx.config.tables.results, identityId, date, nowMs);

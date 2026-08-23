@@ -73,11 +73,11 @@ export interface LeaderboardResponse {
    * current-puzzle window, so a viewer who HAS played an out-of-window date
    * reads `true` even though every `result` is null.
    *
-   * Always present on a 200 from THIS route. The identical field on
-   * FriendsTodayResponse documents absence as "an API build predating the
-   * gate omits it"; that reasoning does not transfer here, because no
-   * deployed API has ever served /leaderboard without it — an API old enough
-   * to lack the gate 404s this path entirely.
+   * Always present on a 200 from THIS route. The retired FriendsTodayResponse
+   * carried an identical field whose docs treated absence as "an API build
+   * predating the gate omits it"; that reasoning never transferred here,
+   * because no deployed API has ever served /leaderboard without it — an API
+   * old enough to lack the gate 404s this path entirely.
    *
    * Clients still model it as `boolean | undefined`, for a different and local
    * reason: before the response lands, and after one fails, the client holds no

@@ -5,7 +5,7 @@
  * likely to be implemented plausibly but wrongly — so the ordering scenarios
  * lead.
  *
- * The route is registered alongside GET /friends/today rather than replacing
+ * The route was registered alongside GET /friends/today rather than replacing
  * it: the API and the web bundle deploy separately, so the old client must
  * keep reading the shape it already knows until it is replaced (KTD8).
  */
@@ -247,25 +247,5 @@ describe('GET /leaderboard gating and shape', () => {
     const alice = await signIn(h, 'ok:sub-a:Alice');
     const res = await call(h.app, 'GET', '/leaderboard', { cookie: alice, query: { date: 'nope' } });
     expect(res.status).toBe(400);
-  });
-
-  it('leaves GET /friends/today untouched during the compatibility window', async () => {
-    const h = makeHarness();
-    const c = await friends(h, ['sub-b', 'Bo']);
-    seedResult(h.ddb, 'sub-a', TODAY);
-    seedResult(h.ddb, 'sub-b', TODAY, { moves: 11 });
-
-    const old = await call(h.app, 'GET', '/friends/today', {
-      cookie: c['sub-a']!,
-      query: { date: TODAY },
-    });
-    expect(old.status).toBe(200);
-    expect(old.body.friends[0]).toEqual({
-      friendId: 'sub-b',
-      displayName: 'Bo',
-      streak: 1,
-      result: { moves: 11, optimalMoves: 10, timeMs: 60_000 },
-    });
-    expect(NOW).toBeGreaterThan(0); // clock shared with the new route
   });
 });

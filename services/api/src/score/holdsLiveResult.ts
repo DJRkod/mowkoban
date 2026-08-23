@@ -2,7 +2,7 @@
  *
  * "Does this identity hold a recorded, non-expired result for this date?" is
  * asked by two surfaces — GET /solution before revealing a stored route, and
- * GET /friends/today before revealing anyone's board fields. It used to be
+ * the daily friends list before revealing anyone's board fields. It used to be
  * written out inline in one of them and absent from the other, which is how
  * the friends list came to publish `optimalMoves` to players who had not
  * played (see docs/plans/2026-08-20-001-fix-friends-list-reveals-optimal-plan.md).

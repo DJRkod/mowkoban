@@ -6,7 +6,6 @@
  *   POST /api/v1/attempt/*     { ok: true }
  *   POST /api/v1/score/submit  scores against the generated optimum
  *   GET  /api/v1/results       recorded dates (archive)
- *   GET  /api/v1/friends/today empty friends list
  *   POST /api/v1/beacon        204
  * The solution stays server-side; only the stripped level is served (the
  * hidden-par rule holds even in dev).
