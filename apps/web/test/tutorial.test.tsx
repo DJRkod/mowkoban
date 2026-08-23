@@ -1,41 +1,23 @@
 /* Tutorial tests.
  *
- * Three things are worth pinning here, and they are not the same kind of
- * claim:
+ * FIDELITY is the claim worth pinning here: the baked level really is the
+ * seed-1 generator output. The client may not contain the generator
+ * (bundle-guard), so the only place this can be checked is a test, where the
+ * generator IS importable. The rest is ordinary play behaviour.
  *
- *   1. FIDELITY — the baked level really is the seed-1 generator output. The
- *      client may not contain the generator (bundle-guard), so the only place
- *      this can be checked is a test, where the generator IS importable.
- *   2. COVERAGE — the legend explains every tile the engine can produce, and
- *      names only sprite slots the theme registry actually has. Adding a tile
- *      state or renaming a slot should fail here, not ship a legend with a
- *      hole in it.
- *   3. THEME PASS-THROUGH — the legend paints with the board's own classes and
- *      owns no art of its own, so a future theme restyles it for free.
+ * The legend coverage and theme pass-through suites moved to legend.test.tsx
+ * when the tutorial stopped rendering a legend.
  */
 import { describe, expect, it, afterEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@solidjs/testing-library';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { TILE_STATES } from '@mowkoban/game-core/engine';
 import { generateLevel } from '@mowkoban/game-core/generate';
-import { SPRITE_SLOTS } from '../src/styles/themes';
 import { VIEW_NAMES, viewHref } from '../src/router';
-import { LEGEND_ROWS } from '../src/tutorial/legend';
 import {
   TUTORIAL_GENERATOR_ARGS,
   TUTORIAL_LEVEL,
   TUTORIAL_OPTIMAL_MOVES,
 } from '../src/tutorial/level';
 import { TutorialView } from '../src/tutorial/TutorialView';
-
-// vitest runs with the package root (apps/web) as cwd
-// Comments stripped: they discuss sprite art, and the guard below is about
-// what the stylesheet DECLARES, not what it talks about.
-const tutorialCss = readFileSync(
-  resolve(process.cwd(), 'src/tutorial/tutorial.css'),
-  'utf8',
-).replace(/\/\*[\s\S]*?\*\//g, '');
 
 /** The optimal route for the tutorial lawn: D D R R U U D L D. */
 const OPTIMAL_KEYS = [
@@ -64,51 +46,6 @@ describe('tutorial level fidelity', () => {
   it('is the smallest board the generator will make', () => {
     expect(TUTORIAL_LEVEL.size).toEqual({ rows: 3, cols: 3 });
     expect(() => generateLevel(2, 2, 0.95, 0, { seed: 1 })).toThrow();
-  });
-});
-
-describe('tutorial legend', () => {
-  it('identifies every tile state the engine can produce', () => {
-    const explained = LEGEND_ROWS.flatMap((row) => (row.tile ? [row.tile] : []));
-    expect([...explained].sort()).toEqual([...TILE_STATES].sort());
-  });
-
-  it('also explains the two things that are not tiles', () => {
-    const ids = LEGEND_ROWS.map((row) => row.id);
-    expect(ids).toContain('fence');
-    expect(ids).toContain('mowrio');
-  });
-
-  it('names only sprite slots the theme registry actually has', () => {
-    for (const row of LEGEND_ROWS) {
-      expect(SPRITE_SLOTS).toContain(row.slot);
-    }
-  });
-
-  it('renders each row with the board class the active theme already styles', () => {
-    const { container } = render(() => <TutorialView />);
-
-    // A theme restyles the legend only if the legend uses the board's classes.
-    expect(container.querySelector('[data-legend="grass"] .tile--grass')).toBeTruthy();
-    expect(container.querySelector('[data-legend="tallgrass"] .tile--tallgrass')).toBeTruthy();
-    expect(container.querySelector('[data-legend="mowed"] .tile--mowed')).toBeTruthy();
-    expect(container.querySelector('[data-legend="rock"] .tile--rock')).toBeTruthy();
-    expect(container.querySelector('[data-legend="mowrio"] .board__player--d')).toBeTruthy();
-    // A fence lives BETWEEN tiles, so its swatch is the same half-sprite pair
-    // Board.tsx draws.
-    expect(container.querySelector('[data-legend="fence"] .board__fence--right')).toBeTruthy();
-    expect(container.querySelector('[data-legend="fence"] .board__fence--left')).toBeTruthy();
-  });
-
-  it('owns no art of its own, so a new theme needs no legend-side change', () => {
-    expect(tutorialCss).not.toContain('background-image');
-  });
-
-  it('gives every row a name and a rule', () => {
-    for (const row of LEGEND_ROWS) {
-      expect(row.name.length).toBeGreaterThan(0);
-      expect(row.rule.length).toBeGreaterThan(0);
-    }
   });
 });
 

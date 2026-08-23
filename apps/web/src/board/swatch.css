@@ -1,0 +1,38 @@
+/* Swatch: one board element at thumbnail size (see Swatch.tsx).
+ *
+ * These rules deliberately carry NO background-image of their own. They set
+ * the two custom properties board.css reads for geometry (--rows / --cols)
+ * and then host the board's real sprite classes, so the active theme's scoped
+ * CSS paints them without knowing swatches exist. A test asserts the absence
+ * of background-image here. */
+
+/* One board cell's worth of sprite. --rows/--cols are what board.css uses to
+ * size .board__fence and .board__player, so setting them to a 1x1 "board"
+ * makes those classes fill the swatch instead of a fraction of a real lawn. */
+.swatch {
+  --rows: 1;
+  --cols: 1;
+
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr;
+  flex: none;
+  width: var(--swatch-cell, 2.75rem);
+  border-radius: var(--radius-sm, 0.65rem);
+  overflow: hidden;
+}
+
+/* A fence sits between two tiles, so its swatch is two cells wide and the two
+ * half-fence sprites meet on the shared edge — exactly as Board.tsx pairs them. */
+.swatch--pair {
+  --cols: 2;
+
+  grid-template-columns: repeat(2, 1fr);
+  width: calc(var(--swatch-cell, 2.75rem) * 2);
+}
+
+/* The mower's transform transition is meaningless on a static swatch, and
+ * would otherwise animate on first paint. */
+.swatch .board__player {
+  transition: none;
+}

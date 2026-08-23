@@ -1,14 +1,14 @@
 /* The optional tutorial (`#/tutorial`), reached from How to Play.
  *
- * It exists for two failures the Ready screen's six bullets do not cover:
+ * It exists for the failure the Ready screen's rules do not cover: a
+ * newcomer's first board can be a 16x16 Sunday. The tutorial lawn is the
+ * smallest the generator makes (3x3, 9 optimal moves) — somewhere to learn the
+ * rules that isn't today's puzzle.
  *
- *   1. A newcomer's first board can be a 16x16 Sunday. The tutorial lawn is
- *      the smallest the generator makes (3x3, 9 optimal moves) — somewhere to
- *      learn the rules that isn't today's puzzle.
- *   2. The bullets NAME the tile types but never point at them. A player who
- *      cannot tell tall grass from grass burns moves and reads it as the
- *      game's fault. The legend identifies each one in the active theme's own
- *      art (see legend.ts for why it renders through the board's classes).
+ * It used to also carry a legend naming every tile and its rule. That moved:
+ * the Ready screen's How-to-play rules now show the art beside the rule that
+ * needs it (board/legend.ts, board/Swatch.tsx), which puts the picture where
+ * the player already is instead of behind a second navigation.
  *
  * Nothing here is scored: no clock, no persistence, no submission, no result.
  * Undo and restart are on, so a player can hunt the optimal route — the same
@@ -16,16 +16,7 @@
  * from the Ready screen cannot start the daily clock: the attempt's timer only
  * begins on Start, which lives on a screen this one has replaced.
  */
-import {
-  Component,
-  For,
-  Match,
-  Show,
-  Switch,
-  createSignal,
-  onCleanup,
-  onMount,
-} from 'solid-js';
+import { Component, Show, createSignal, onCleanup, onMount } from 'solid-js';
 import {
   applyMove,
   createBoardState,
@@ -35,68 +26,9 @@ import {
 } from '@mowkoban/game-core/engine';
 import { Board } from '../board/Board';
 import { DIRECTION_WORD, REJECT_WORD } from '../board/announce';
-import { tileClass } from '../styles/tiles';
 import { preloadAllThemeArt } from '../styles/themes';
-import { LEGEND_ROWS, type LegendRow } from './legend';
 import { TUTORIAL_LEVEL, TUTORIAL_OPTIMAL_MOVES } from './level';
 import './tutorial.css';
-
-/** One legend swatch, built from the board's own classes so the active theme
- * styles it with no lookup here. A fence needs two cells: it lives on the edge
- * BETWEEN tiles, which one cell cannot show. */
-const Swatch: Component<{ row: LegendRow }> = (props) => (
-  <Switch>
-    <Match when={props.row.swatch === 'tile'}>
-      <div class="tutorial-legend__swatch" aria-hidden="true">
-        <div class={props.row.className} />
-      </div>
-    </Match>
-    <Match when={props.row.swatch === 'player'}>
-      <div class="tutorial-legend__swatch" aria-hidden="true">
-        <div class={tileClass('mowed')} />
-        <div class={props.row.className} />
-      </div>
-    </Match>
-    <Match when={props.row.swatch === 'fence'}>
-      <div
-        class="tutorial-legend__swatch tutorial-legend__swatch--pair"
-        aria-hidden="true"
-      >
-        <div class={tileClass('grass')} />
-        <div class={tileClass('grass')} />
-        {/* Exactly how Board.tsx draws a fence: the near-edge half on each of
-            the two cells, meeting on the shared grid line. */}
-        <div
-          class={`${props.row.className} board__fence--right`}
-          style={{ top: '0%', left: '0%' }}
-        />
-        <div
-          class={`${props.row.className} board__fence--left`}
-          style={{ top: '0%', left: '50%' }}
-        />
-      </div>
-    </Match>
-  </Switch>
-);
-
-const Legend: Component = () => (
-  <section class="tutorial__legend" aria-labelledby="tutorial-legend-heading">
-    <h3 id="tutorial-legend-heading">What's on a lawn</h3>
-    <ul class="tutorial-legend">
-      <For each={LEGEND_ROWS}>
-        {(row) => (
-          <li class="tutorial-legend__row" data-legend={row.id}>
-            <Swatch row={row} />
-            <div class="tutorial-legend__text">
-              <strong>{row.name}</strong>
-              <span>{row.rule}</span>
-            </div>
-          </li>
-        )}
-      </For>
-    </ul>
-  </section>
-);
 
 export const TutorialView: Component = () => {
   // Full state history: index 0 is the fresh lawn, the last entry is current.
@@ -165,12 +97,8 @@ export const TutorialView: Component = () => {
     <section data-testid="view-tutorial" class="tutorial">
       <h2>Tutorial</h2>
       <p class="tutorial__intro">
-        The smallest practice lawn there is. Nothing here is scored or timed. Today's puzzle
-        stays untouched. Mow the whole lawn in {TUTORIAL_OPTIMAL_MOVES} moves to match the
-        optimal route.
+        Mow the whole lawn in {TUTORIAL_OPTIMAL_MOVES} moves to match the optimal route.
       </p>
-
-      <Legend />
 
       <div class="tutorial__hud">
         <span>
@@ -202,7 +130,7 @@ export const TutorialView: Component = () => {
         </p>
       </Show>
 
-      <p class="tutorial__hint">Arrow keys, WASD, tap a neighbouring tile, or swipe.</p>
+      <p class="tutorial__hint">Arrow keys, WASD, tap a neighboring tile, or swipe.</p>
 
       <div class="actions">
         <button type="button" onClick={undo} disabled={count() === 0}>

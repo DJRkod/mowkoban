@@ -29,9 +29,13 @@ describe('privacy policy page', () => {
     expect(text).toContain(
       'Deletion removes your identity, your friend connections, and your play history',
     );
-    // First-party counters with no identifiers; no trackers or ads at launch.
+    // First-party counters with no identifiers; no trackers, no ads.
     expect(text).toContain('No identifiers are attached');
-    expect(text).toContain('no third-party trackers and no ads at launch');
+    // Two commitments, checked separately and without the time qualifier the
+    // copy used to carry: whether the page says "at launch" is wording, but
+    // whether it still disclaims trackers and ads is the promise.
+    expect(text).toMatch(/no third-party trackers/i);
+    expect(text).toMatch(/no ads/i);
   });
 
   it('mounts at the #/privacy route', () => {

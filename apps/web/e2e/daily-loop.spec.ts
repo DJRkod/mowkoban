@@ -18,7 +18,9 @@ test('first visit completes the daily loop and copies a correct share card', asy
   const howto = page.locator('details.attempt__howto');
   await expect(howto).toBeVisible();
   await expect(howto).toHaveAttribute('open', '');
-  await expect(howto.getByText('Rocks block your way.')).toBeVisible();
+  await expect(howto.getByText('Rocks and fences block your way.')).toBeVisible();
+  // The rules that name a board element show it, in the theme's own art.
+  await expect(howto.locator('.attempt__howto-art [data-legend="rock"]')).toBeVisible();
 
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(page.getByRole('grid')).toBeVisible();

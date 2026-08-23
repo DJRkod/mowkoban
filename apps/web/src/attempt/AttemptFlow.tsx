@@ -44,6 +44,8 @@ import {
 import { isBetaDate, type ScoreSubmitRequest, type ScoreSubmitResponse } from '@mowkoban/api-contract';
 import { Board } from '../board/Board';
 import { DIRECTION_WORD, REJECT_WORD } from '../board/announce';
+import { legendRow } from '../board/legend';
+import { Swatch } from '../board/Swatch';
 import {
   fetchPuzzle,
   fetchResult,
@@ -53,12 +55,7 @@ import {
   submitScore,
 } from './api';
 import { isBetaNow, isCurrentPuzzle, isRouteRevealed, releaseInstantMs } from './date';
-import {
-  ClosingSoonNotice,
-  NextPuzzleCountdown,
-  localReleaseTime,
-  useNowTick,
-} from './NextPuzzle';
+import { ClosingSoonNotice, NextPuzzleCountdown, useNowTick } from './NextPuzzle';
 import { OptimalPath } from '../board/OptimalPath';
 import {
   clearAttempt,
@@ -527,7 +524,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     return (
       <section data-testid="attempt-ready" class="attempt__ready">
         <p class="attempt__date">{props.date}</p>
-        <p>Today's lawn is waiting. One scored try. Every move counts.</p>
+        <p>Today's lawn is waiting. Mow it as efficiently as possible.</p>
         <Show when={betaNow()}>
           <p class="attempt__beta">
             Open Beta. Results before Monday 17 Aug don't count toward streaks or history.
@@ -537,24 +534,38 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
             visit; viewing it never starts the clock. */}
         <details class="attempt__howto" open={firstVisit}>
           <summary>How to play</summary>
-          <ul>
-            <li>Step onto grass to mow it in one pass.</li>
-            <li>Tall grass needs two passes.</li>
-            <li>Rocks block your way.</li>
-            <li>Fences block the edge between two tiles.</li>
-            <li>Walking on already-cut grass wastes a move.</li>
-            <li>You get one scored try. No undo, no restart. The clock starts when you press Start.</li>
+          {/* Each rule that names a board element shows it, in the active
+              theme's own art (board/legend.ts). The swatches are aria-hidden:
+              the rule beside them already says what they are. */}
+          <ul class="attempt__howto-rules">
             <li>
-              A new puzzle arrives every day at {localReleaseTime()} your time. Everyone gets the
-              same one at the same moment.
+              <span class="attempt__howto-art">
+                <Swatch row={legendRow('grass')} />
+              </span>
+              <span>Move onto regular grass to mow it.</span>
+            </li>
+            <li>
+              <span class="attempt__howto-art">
+                <Swatch row={legendRow('tallgrass')} />
+              </span>
+              <span>Tall grass takes two passes.</span>
+            </li>
+            <li>
+              <span class="attempt__howto-art">
+                <Swatch row={legendRow('rock')} />
+                <Swatch row={legendRow('fence')} />
+              </span>
+              <span>Rocks and fences block your way.</span>
+            </li>
+            <li>
+              <span class="attempt__howto-art" />
+              <span>New puzzle at midnight central time every day.</span>
             </li>
           </ul>
           {/* The tutorial is a separate route, so opening it leaves the Ready
               screen without ever starting the clock (R28 holds). */}
           <p class="attempt__howto-tutorial">
-            Not sure what a tile looks like?{' '}
-            <a href={viewHref('tutorial')}>Try the tutorial</a>. It's a tiny practice lawn with
-            every tile named. Nothing there is timed or scored.
+            <a href={viewHref('tutorial')}>Tutorial</a>
           </p>
         </details>
         {/* Only on the live puzzle. The archive mounts this same flow for past
