@@ -33,8 +33,8 @@ export const StatsView: Component = () => {
         </Match>
         <Match when={!hasGames()}>
           <p data-testid="stats-empty" class="stats__empty">
-            No games yet. <a href={viewHref('today')}>Play your first puzzle</a> to start your
-            stats and streak.
+            <a href={viewHref('today')}>Play your first puzzle</a> to start your stats and
+            streak.
           </p>
         </Match>
         <Match when={hasGames()}>

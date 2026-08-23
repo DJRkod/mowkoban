@@ -239,6 +239,26 @@ describe('Ready screen (R7, R28)', () => {
     await second.findByRole('button', { name: /start/i });
     expect(second.container.querySelector('details')!.open).toBe(false);
   });
+
+  it('shows each rule that names a board element beside a picture of it', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    const r = renderFlow();
+    await r.findByRole('button', { name: /start/i });
+    const howto = r.container.querySelector('.attempt__howto')!;
+
+    // The rules that name something on the lawn point at it, in the active
+    // theme's art. Theme pass-through itself is legend.test.tsx's claim; this
+    // one is that the Ready screen is where the pictures landed.
+    for (const id of ['grass', 'tallgrass', 'rock', 'fence']) {
+      expect(howto.querySelector(`.attempt__howto-art [data-legend="${id}"]`)).toBeTruthy();
+    }
+
+    // The release rule has no art, and pictures never carry the meaning.
+    expect(howto.textContent).toMatch(/new puzzle at midnight central time every day/i);
+    for (const swatch of howto.querySelectorAll('[data-legend]')) {
+      expect(swatch.getAttribute('aria-hidden')).toBe('true');
+    }
+  });
 });
 
 describe('resume (R26 / AE8)', () => {

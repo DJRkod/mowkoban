@@ -2,8 +2,13 @@
  * system stores and does. Every commitment here traces to a shipped
  * mechanism: minimal collection (KTD5), 90-day anonymous TTL, claim-on-sign-in
  * (U12), self-service deletion (U11), first-party counters (U17/KTD11), and
- * no third-party trackers or ads at launch (R23). Keep this page in lockstep
- * with those mechanisms — it is a launch dependency, not marketing copy. */
+ * no third-party trackers or ads (R23). Keep this page in lockstep with those
+ * mechanisms — it is a launch dependency, not marketing copy.
+ *
+ * The ads sentence dropped its "at launch" qualifier, so it now reads as an
+ * unconditional promise. R23 is config-gated rather than permanent (see
+ * config.ts): the day ads are switched on, this sentence is the one that has
+ * to change with them. */
 import type { Component } from 'solid-js';
 
 export const PrivacyView: Component = () => (
@@ -37,7 +42,7 @@ export const PrivacyView: Component = () => (
     <h3>Counters, not tracking</h3>
     <p>
       We count a few daily totals ourselves: visits, returns, and share-link taps.
-      No identifiers are attached. There are no third-party trackers and no ads at launch.
+      No identifiers are attached. There are no third-party trackers and no ads.
     </p>
   </section>
 );

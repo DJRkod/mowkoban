@@ -39,13 +39,39 @@
   font-weight: 600;
 }
 
-.attempt__howto ul {
+/* Rules that name a board element show it, so a row is art-then-text rather
+ * than a disc bullet. The art column is fixed at the widest swatch (the
+ * two-cell fence, plus the rock that shares its row) so every rule's text
+ * starts on the same line whether or not it has a picture. */
+.attempt__howto-rules {
   margin: 0.5rem 0 0.25rem;
-  padding-inline-start: 1.25rem;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space, 0.75rem) * 0.5);
 }
 
-.attempt__howto li {
-  margin-block: 0.2rem;
+.attempt__howto-rules li {
+  display: grid;
+  grid-template-columns: calc(var(--swatch-cell, 2.75rem) * 3 + 0.35rem) 1fr;
+  align-items: center;
+  gap: var(--space, 0.75rem);
+}
+
+/* Art sits in the first column, right-aligned against the text so the gap
+ * stays constant however many swatches a rule shows. The rule with no art at
+ * all leaves the column empty rather than collapsing it. */
+.attempt__howto-art {
+  grid-column: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+
+.attempt__howto-rules li > span:last-child {
+  grid-column: 2;
 }
 
 .attempt__howto-tutorial {
