@@ -398,11 +398,18 @@ evidence than the request count makes it look.
 - `GET /api/v1/leaderboard` -> 401 (still registered, auth-gated).
 - Served account privacy note no longer names a streak; served bundle greps
   clean for `streak` on any friend surface.
-- **Manual check, still outstanding** (plan §Manual check before U4): open a
-  shared invite link in the old `#/friends/invite/<token>` form against the
-  deployed client and confirm it reaches the invite landing. The plan flags this
-  as the one regression that fails silently — an unrecognized hash lands on
-  Today with no error — so it cannot come from test output.
+- **Manual check — DONE 2026-08-23, before deploying.** (plan §Manual check
+  before U4.) Both `#/friends/invite/<token>` and the canonical
+  `#/leaderboard/invite/<token>` were opened against the deployed client at
+  mowkoban.com with a well-formed unknown token. Both settle on the invite
+  landing with identical copy — "Sign in to accept this friend invite. Head to
+  the Account page, then open this link again." — and neither falls through to
+  Today, which is the silent failure this check exists to catch. No uncaught
+  page errors. Two caveats worth carrying: it was run signed OUT, so the
+  signed-in `invite-info` display-name lookup was not exercised; and the token
+  was unknown by construction, so this proves the link is RECOGNIZED and looked
+  up, not that a valid invite completes. Routing is unaffected by U4 (an
+  API-only change plus account copy), so the result holds after the deploy.
 
 ---
 
