@@ -7,8 +7,9 @@
  * WHY THIS FILE EXISTS RATHER THAN A PER-ROUTE ASSERTION. The rule was already
  * tested — apps/web/test/attempt.test.tsx asserts the attempt flow's own
  * container never shows an optimal pre-result. That test was correct and could
- * not see GET /friends/today, which returned every friend's `optimalMoves` with
- * no check on the *requesting* identity. One surface enforced the rule, another
+ * not see the daily friends list, which returned every friend's `optimalMoves`
+ * with no check on the *requesting* identity (then GET /friends/today; that
+ * route is retired and GET /leaderboard is its successor). One surface enforced the rule, another
  * read the same field without it, and nothing evaluated the relationship. See
  * docs/solutions/best-practices/paired-boundaries-need-an-invariant-test.md.
  *
@@ -28,8 +29,8 @@ import { NOW, TODAY, call, makeHarness, seedResult, signIn, type Harness } from 
 
 /**
  * D is the date under test. It MUST be the current puzzle under the harness
- * clock: GET /friends/today returns `result: null` for every friend whenever
- * `isCurrentPuzzle` is false, so a D outside the window would make the friends
+ * clock: GET /leaderboard returns `result: null` for every entry whenever
+ * `isCurrentPuzzle` is false, so a D outside the window would make the fan-out
  * sweep pass green with the gate entirely absent. Asserted below, not assumed.
  */
 const D = TODAY;
@@ -80,7 +81,6 @@ const VIEWER_TIME_MS = 271_000;
 const SWEPT = [
   'GET /result',
   'GET /results',
-  'GET /friends/today',
   'GET /leaderboard',
   'GET /solution',
   'POST /score/submit',
@@ -100,17 +100,22 @@ const SWEPT = [
 const REVEALS_WHEN_PLAYED = [
   'GET /result',
   'GET /results',
-  'GET /friends/today',
   'GET /leaderboard',
 ] as const;
 
 /**
- * Of those, the routes that fan out over OTHER identities. These are the two
- * that can pass the optimal-reveal control using only the viewer's own row, so
- * they get the extra friend-fan-out assertion. `/result` and `/results` are
- * about the viewer alone and correctly carry no friend data at all.
+ * Of those, the routes that fan out over OTHER identities, which get the extra
+ * friend-fan-out assertion because they can otherwise pass the optimal-reveal
+ * control using only the viewer's own row. `/result` and `/results` are about
+ * the viewer alone and correctly carry no friend data at all.
+ *
+ * One entry since U4 retired GET /friends/today. A single-element list is not a
+ * reason to collapse this into a bare assertion on `/leaderboard` — but keeping
+ * the list only helps if something notices when it is wrong, and until U4
+ * nothing did. See the corpus-completeness test that pins it non-empty and
+ * requires every entry to also be a reveal control.
  */
-const FANS_OUT_TO_FRIENDS = ['GET /friends/today', 'GET /leaderboard'] as const;
+const FANS_OUT_TO_FRIENDS = ['GET /leaderboard'] as const;
 
 /**
  * Routes that cannot carry a date's optimal count, with the reason. A route
@@ -188,7 +193,6 @@ async function sweep(h: Harness, cookie: string): Promise<Record<string, string>
   };
   await get('GET /result', '/result', { date: D });
   await get('GET /results', '/results');
-  await get('GET /friends/today', '/friends/today', { date: D });
   await get('GET /leaderboard', '/leaderboard', { date: D });
   await get('GET /solution', '/solution', { date: D });
   // A submit that fails validation must not leak the optimal on its way out.
@@ -237,12 +241,39 @@ describe('hidden-optimal invariant: corpus completeness', () => {
     const stale = [...SWEPT, ...Object.keys(EXEMPT)].filter((k) => !registered.has(k));
     expect(stale, 'classified routes that no longer exist on the router').toEqual([]);
   });
+
+  /* FANS_OUT_TO_FRIENDS was the one list here with no counter-pressure.
+   *
+   * SWEPT and EXEMPT are diffed against appRouteKeys() above, and
+   * REVEALS_WHEN_PLAYED is asserted with toEqual against the routes that
+   * actually revealed — shorten either and something fails. FANS_OUT_TO_FRIENDS
+   * is consumed only by a bare `for` loop, so emptying it makes that loop a
+   * no-op and the suite stays green. That matters more than it looks: the
+   * comment above REVEALS_WHEN_PLAYED records that its equality check is
+   * satisfiable with the fan-out entirely dead, because the viewer's own row
+   * carries the same date optimal. The fan-out loop is the only assertion tying
+   * the sweep to a FRIEND's row.
+   *
+   * U4 shortened this list from two entries to one, which is what made the
+   * missing pressure worth adding rather than merely noting. */
+  it('the fan-out proof cannot be emptied, and every fan-out route is a reveal control', () => {
+    expect(
+      FANS_OUT_TO_FRIENDS.length,
+      'the fan-out loop is the only assertion tying this sweep to a friend row; ' +
+        'an empty list makes it a silent no-op',
+    ).toBeGreaterThan(0);
+    expect(
+      REVEALS_WHEN_PLAYED,
+      'a fan-out route must also be a reveal control, or its loop asserts on a body ' +
+        'nothing proved was revealing in the first place',
+    ).toEqual(expect.arrayContaining([...FANS_OUT_TO_FRIENDS]));
+  });
 });
 
 describe('hidden-optimal invariant: no surface reveals an optimal pre-result', () => {
   it('D is the current puzzle under the harness clock', () => {
-    // Guards the guard: outside the window /friends/today hides everything
-    // anyway, so the friends assertion would pass with no gate at all.
+    // Guards the guard: outside the window /leaderboard hides everything
+    // anyway, so the fan-out assertion would pass with no gate at all.
     expect(isCurrentPuzzle(D, NOW)).toBe(true);
   });
 

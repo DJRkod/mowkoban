@@ -2,10 +2,10 @@
  *
  * Extracted from friends.test.ts so hidden-optimal.test.ts imports ONE clock
  * definition instead of copying it. That matters more than ordinary reuse:
- * `GET /friends/today` returns `result: null` for every friend whenever the
- * requested date is not the current puzzle, so a suite whose `D` drifts
- * outside the window would pass green with the gate entirely absent. Sharing
- * `NOW`/`TODAY` makes that drift impossible rather than unlikely.
+ * the daily list returns `result: null` for every entry whenever the requested
+ * date is not the current puzzle, so a suite whose `D` drifts outside the
+ * window would pass green with the gate entirely absent. Sharing `NOW`/`TODAY`
+ * makes that drift impossible rather than unlikely.
  */
 import { API_PREFIX } from '@mowkoban/api-contract';
 import { FakeDdb } from './ddb';

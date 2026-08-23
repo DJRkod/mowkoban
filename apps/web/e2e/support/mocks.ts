@@ -3,9 +3,8 @@
  * tiny in-test handler map mimicking the @mowkoban/api-contract shapes:
  *   GET  /result      404 until a submit recorded the date, then the result
  *   POST /attempt/*   { ok: true }
- *   POST /score/submit  scores against the fixture par, records, returns streak
+ *   POST /score/submit  scores against the fixture optimum, records, returns streak
  *   GET  /results     the configured played-dates list (archive)
- *   GET  /friends/today  the configured friends list
  *   POST /beacon      204
  */
 import type { Page } from '@playwright/test';
@@ -25,7 +24,7 @@ import { currentPuzzleDate, type Fixture } from './fixture';
 export interface MockOptions {
   /** Rows GET /results returns (archive list). Default: empty. */
   resultsList?: ResultListEntry[];
-  /** Rows GET /friends/today returns. Default: empty. */
+  /** Rows the daily list returns. Default: empty. */
   leaderboardEntries?: LeaderboardEntry[];
   /** Whether the viewer holds a result for the date; gates board fields. */
   viewerPlayed?: boolean;

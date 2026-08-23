@@ -161,17 +161,16 @@ export const AccountView: Component<{
                   Save
                 </button>
                 {/* The one place the app states what is shared, so it must
-                    describe what the API actually serves TODAY — not what the
-                    new leaderboard alone serves. `GET /friends/today` is still
-                    registered and still returns streaks through the deploy-skew
-                    compatibility window; dropping the streak clause now would
-                    ship a privacy claim that is false for as long as that route
-                    lives. The clause comes out in U4, in the same commit that
-                    retires the route, so the copy and the payload change
-                    together. */}
+                    describe what the API actually serves TODAY. The streak
+                    clause came out here in U4, in the same commit that retired
+                    `GET /friends/today` — that route was the last thing serving
+                    another player's streak, and while it lived, dropping the
+                    clause would have shipped a false privacy claim. Copy and
+                    payload changed together, which is the only way they stay
+                    honest. `account.test.tsx` asserts the absence. */}
                 <p class="account__note">
-                  What friends see: only your display name, your daily results (moves and time), and
-                  your streak. Nothing else. No email is ever stored.
+                  What friends see: only your display name and your daily results (moves and time).
+                  Nothing else. No email is ever stored.
                 </p>
                 <button type="button" onClick={() => void signOut()}>
                   Sign out

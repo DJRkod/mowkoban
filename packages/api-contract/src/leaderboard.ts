@@ -15,8 +15,11 @@
 //     newly added friend browse a player's whole back catalogue.
 //   - GATE: board fields are withheld from a requester holding no recorded
 //     result for the date (score/holdsLiveResult, shared with GET /solution).
-//     `displayName` and `you` survive it; the roster stays readable so the
-//     pre-result state can name who is playing.
+//     `displayName`, `you`, and `friendId` survive it — none is board-derived,
+//     the roster stays readable so the pre-result state can name who is
+//     playing, and it stays ACTIONABLE: the remove control keys on `friendId`,
+//     so withholding it would strip every Remove button before the viewer has
+//     played.
 //   - ORDER: the server sorts. Ordering is what a leaderboard IS, and deriving
 //     it per-client invites two clients to disagree — especially on the tie
 //     rule, which is arbitrary and therefore easy to implement differently
@@ -73,11 +76,11 @@ export interface LeaderboardResponse {
    * current-puzzle window, so a viewer who HAS played an out-of-window date
    * reads `true` even though every `result` is null.
    *
-   * Always present on a 200 from THIS route. The identical field on
-   * FriendsTodayResponse documents absence as "an API build predating the
-   * gate omits it"; that reasoning does not transfer here, because no
-   * deployed API has ever served /leaderboard without it — an API old enough
-   * to lack the gate 404s this path entirely.
+   * Always present on a 200 from THIS route. The retired FriendsTodayResponse
+   * carried an identical field whose docs treated absence as "an API build
+   * predating the gate omits it"; that reasoning never transferred here,
+   * because no deployed API has ever served /leaderboard without it — an API
+   * old enough to lack the gate 404s this path entirely.
    *
    * Clients still model it as `boolean | undefined`, for a different and local
    * reason: before the response lands, and after one fails, the client holds no

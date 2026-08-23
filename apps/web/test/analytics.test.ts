@@ -51,6 +51,38 @@ describe('share card link', () => {
   });
 });
 
+/* R9: removing FRIENDS' streaks (R8, U4) leaves the viewer's OWN streak
+ * untouched, on the share card among other surfaces.
+ *
+ * U4's test scenarios say the share card "had no covering gate". That is wrong,
+ * and so was this comment's first attempt at correcting it. Two integration
+ * tests already drive the real flow and assert the exact clipboard string:
+ * `attempt.test.tsx:793` with `streak: 4` (flame present) and
+ * `attempt.test.tsx:779` with a beta submit whose response carries no `streak`
+ * key at all (flame absent). Between them the present and undefined cases are
+ * covered end to end, and better than a unit test could.
+ *
+ * What neither reaches is `0` — a known value that a falsy check silently
+ * swallows, which `typeof === 'number'` is specifically written to admit. That
+ * one case is this block's whole job; the undefined test beside it is kept only
+ * as its paired control, because "0 renders" means little without "undefined
+ * does not" asserted the same way. */
+describe('share card streak boundaries (R9)', () => {
+  it('omits the flame segment entirely when no streak is known', () => {
+    // The control for the 0 case below. attempt.test.tsx:779 covers this same
+    // state end to end through a beta submit.
+    const text = shareCardText('2026-08-14', 2, 65_000, undefined);
+    expect(text).not.toContain('🔥');
+    expect(text.split('\n')[1]).toBe('+2 (1:05)');
+  });
+
+  it('renders a zero streak as a number rather than dropping the segment', () => {
+    // 0 is a known value, not an absent one; `typeof === 'number'` is what
+    // keeps this distinct from the undefined case above.
+    expect(shareCardText('2026-08-14', 2, 65_000, 0)).toContain('🔥 0');
+  });
+});
+
 describe('reportBoot', () => {
   it('always fires the visit beacon (plain boot: visit only, URL untouched)', () => {
     stubFetch();

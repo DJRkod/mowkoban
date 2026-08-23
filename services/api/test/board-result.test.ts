@@ -1,21 +1,31 @@
-/* The late/beta/TTL display rule, and the agreement between the two live
- * routes that apply it.
+/* The late/beta/TTL display rule, and the route that applies it.
  *
- * Why this file exists: GET /friends/today and GET /leaderboard are live at the
- * SAME TIME during the compatibility window (KTD8/KTD9). Until this change each
- * had its own copy of `row && (!row.late || isBetaDate(date))`, with nothing
- * asserting the two copies agreed — the same configuration that produced the
- * 001 leak, reintroduced one level down. Editing one copy would have shown two
- * clients different results for the same day, and every existing test would
- * have stayed green.
+ * Why this file exists: GET /friends/today and GET /leaderboard were once live
+ * at the SAME TIME (KTD8/KTD9), and each had its own copy of
+ * `row && (!row.late || isBetaDate(date))` with nothing asserting the copies
+ * agreed — the same configuration that produced the 001 leak, one level down.
+ * Editing one copy would have shown two clients different results for the same
+ * day, and every existing test would have stayed green. The fix was to extract
+ * the rule; this file is what holds it extracted.
+ *
+ * U4 retired `/friends/today`, so the second half is no longer a two-route
+ * AGREEMENT check. It is kept as a route-level sweep because agreement was
+ * never the only thing it proved: it also pins the concrete displayed value per
+ * case, which is the reason to re-pair rather than delete if a second display
+ * surface ever appears.
+ *
+ * Be precise about what that half does and does not catch. `displayableResult`
+ * has FOUR behaviours (official, late-outside-beta, late-on-a-beta-date, and
+ * TTL-expired) and the route-level sweep exercises all four — the TTL case was
+ * added with U4, because without it an inline reimplementation of
+ * `row && (!row.late || isBetaDate(date))` that simply omitted the TTL branch
+ * would pass every route-level assertion in this file while the unit tests
+ * below stayed green on a helper that no longer had a caller.
  *
  * Two halves:
  *   1. The pure rule across the late/beta/TTL cross-product.
- *   2. A route-level sweep asserting both endpoints report the SAME board
- *      result for the same seeded row. This half fails if either route stops
- *      calling the shared helper. It is also the only coverage `/leaderboard`
- *      has of the beta branch — beta.test.ts predates the route and exercises
- *      `/friends/today` only.
+ *   2. A route-level sweep asserting `/leaderboard` reports the expected board
+ *      result for each seeded row, TTL included.
  */
 import { describe, expect, it } from 'vitest';
 import { OPEN_BETA_END_DATE } from '@mowkoban/api-contract';
@@ -67,7 +77,7 @@ describe('displayableResult', () => {
   });
 });
 
-/* ---- Route-level agreement ---------------------------------------------- */
+/* ---- Route-level application of the rule --------------------------------- */
 
 /** Alice (`sub-a`, the viewer) befriended to Fran (`sub-f`). */
 async function pair(h: Harness): Promise<string> {
@@ -84,26 +94,20 @@ async function pair(h: Harness): Promise<string> {
 
 type Board = { moves: number; optimalMoves: number; timeMs: number } | null;
 
-/** Fran's board result as each of the two live routes reports it. */
-async function franOnBothRoutes(h: Harness, cookie: string, date: string) {
-  const [old, next] = await Promise.all([
-    call(h.app, 'GET', '/friends/today', { cookie, query: { date } }),
-    call(h.app, 'GET', '/leaderboard', { cookie, query: { date } }),
-  ]);
-  expect(old.status, '/friends/today').toBe(200);
-  expect(next.status, '/leaderboard').toBe(200);
-  const oldRow = (old.body.friends as { displayName: string; result: Board }[]).find(
-    (f) => f.displayName === 'Fran',
-  );
-  const nextRow = (next.body.entries as { displayName: string; result: Board }[]).find(
+/** Fran's board result as the daily list reports it. */
+async function franOnLeaderboard(h: Harness, cookie: string, date: string): Promise<Board> {
+  const res = await call(h.app, 'GET', '/leaderboard', { cookie, query: { date } });
+  expect(res.status, '/leaderboard').toBe(200);
+  const row = (res.body.entries as { displayName: string; result: Board }[]).find(
     (e) => e.displayName === 'Fran',
   );
-  expect(oldRow, 'Fran on /friends/today').toBeDefined();
-  expect(nextRow, 'Fran on /leaderboard').toBeDefined();
-  return { old: oldRow!.result, next: nextRow!.result };
+  // Fran must be PRESENT and her result withheld — an absent row would satisfy
+  // a null assertion for the wrong reason.
+  expect(row, 'Fran on /leaderboard').toBeDefined();
+  return row!.result;
 }
 
-describe('GET /friends/today and GET /leaderboard agree on the display rule', () => {
+describe('GET /leaderboard applies the shared display rule', () => {
   const shown = { moves: 12, optimalMoves: 9, timeMs: 30_000 };
   const cases = [
     { name: 'an official row', late: false, date: TODAY, now: NOW, expected: shown },
@@ -118,34 +122,47 @@ describe('GET /friends/today and GET /leaderboard agree on the display rule', ()
   ] as const;
 
   for (const c of cases) {
-    it(`agree on ${c.name}`, async () => {
+    it(`displays ${c.name} as the shared rule says`, async () => {
       const h = makeHarness();
       h.clock.now = c.now;
       const cookie = await pair(h);
       // The viewer holds a live result either way, so `showResults` is
-      // satisfied on both routes and the FRIEND's row is the only variable.
+      // satisfied and the FRIEND's row is the only variable.
       seedResult(h.ddb, 'sub-a', c.date, { moves: 20, timeMs: 60_000, late: c.late });
       seedResult(h.ddb, 'sub-f', c.date, { ...shown, late: c.late });
 
-      const { old, next } = await franOnBothRoutes(h, cookie, c.date);
-      // Agreement is the property the shared helper exists for...
-      expect(next).toEqual(old);
-      // ...but agreement alone is satisfied by both returning null always, so
-      // pin the concrete value too.
-      expect(next).toEqual(c.expected);
+      // The concrete value, not merely "some value": a rule that returned
+      // null in every case would satisfy a looser assertion in two of three.
+      expect(await franOnLeaderboard(h, cookie, c.date)).toEqual(c.expected);
     });
   }
 
-  it('agree that an unplayed viewer sees no board fields at all', async () => {
-    // The viewer has NOT played, so both routes must withhold Fran's row even
-    // though Fran's own row would display fine. This is the 001 gate, asserted
-    // across both live surfaces at once.
+  /* The fourth `displayableResult` behaviour, at the route level.
+   *
+   * Without this the sweep exercised three of the helper's four branches, so an
+   * inline reimplementation of `row && (!row.late || isBetaDate(date))` that
+   * simply omitted the TTL check would pass every assertion in this file while
+   * the unit tests above stayed green on a helper that no longer had a caller.
+   *
+   * Distinct from the viewer-gate TTL case in leaderboard.test.ts: that one
+   * expires the VIEWER's row and closes the gate; this one expires the SUBJECT's
+   * row with the gate wide open. */
+  it('displays a TTL-expired row as absent even with the gate open', async () => {
+    const h = makeHarness();
+    const cookie = await pair(h);
+    seedResult(h.ddb, 'sub-a', TODAY, { moves: 20 }); // viewer live: gate open
+    seedResult(h.ddb, 'sub-f', TODAY, { ...shown, expiresAt: Math.floor(NOW / 1000) - 60 });
+
+    expect(await franOnLeaderboard(h, cookie, TODAY)).toBeNull();
+  });
+
+  it('withholds every board field from an unplayed viewer', async () => {
+    // The viewer has NOT played, so the route must withhold Fran's result even
+    // though Fran's own row would display fine. This is the 001 gate.
     const h = makeHarness();
     const cookie = await pair(h);
     seedResult(h.ddb, 'sub-f', TODAY, shown);
 
-    const { old, next } = await franOnBothRoutes(h, cookie, TODAY);
-    expect(next).toEqual(old);
-    expect(next).toBeNull();
+    expect(await franOnLeaderboard(h, cookie, TODAY)).toBeNull();
   });
 });

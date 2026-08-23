@@ -263,7 +263,17 @@ describe('late beta result (AE6)', () => {
 });
 
 describe('friends during beta (scenario 5)', () => {
-  it('a friend with only a beta result still shows that result, with beta-aware streak 0', async () => {
+  /* Beta results DISPLAY everywhere; they are only excluded from counting
+   * (KTD2). Observed through GET /leaderboard since U4 retired
+   * GET /friends/today.
+   *
+   * These two tests no longer assert a friend's streak — the leaderboard never
+   * carried one (R8) and the retired route was the last that did. Beta streak
+   * semantics are not thereby unguarded: they are pinned directly on the
+   * viewer's own streak in 'mixed beta/official history (AE2)' above, which is
+   * where the rule actually lives.
+   */
+  it('a friend with only a beta result still shows that result', async () => {
     const h = makeHarness();
     const alice = await signIn(h, 'ok:sub-a:Alice');
     const bob = await signIn(h, 'ok:sub-b:Bob');
@@ -275,22 +285,19 @@ describe('friends during beta (scenario 5)', () => {
     seedResult(h.ddb, 'sub-b', TODAY); // beta-date official-window play
     // Alice's own beta row opens the per-identity gate. A beta result IS a
     // recorded result — the hidden-optimal rule asks whether you played, not
-    // whether it counted. This test is about beta STREAK semantics, so the
-    // gate has to be open for it to reach them.
+    // whether it counted. Without it she would see nothing to assert on.
     seedResult(h.ddb, 'sub-a', TODAY);
-    const res = await call(h.app, 'GET', '/friends/today', { cookie: alice, query: { date: TODAY } });
+    const res = await call(h.app, 'GET', '/leaderboard', { cookie: alice, query: { date: TODAY } });
     expect(res.status).toBe(200);
-    expect(res.body.friends).toEqual([
-      {
-        friendId: 'sub-b',
-        displayName: 'Bob',
-        streak: 0, // beta-aware: the beta result never anchors a streak
-        result: { moves: 12, optimalMoves: 10, timeMs: 60_000 },
-      },
-    ]);
+    expect(res.body.entries).toContainEqual({
+      friendId: 'sub-b',
+      displayName: 'Bob',
+      you: false,
+      result: { moves: 12, optimalMoves: 10, timeMs: 60_000 },
+    });
   });
 
-  it('a friend\'s LATE result on a beta date still shows on /friends/today (beta visibility overrides late-hiding)', async () => {
+  it("a friend's LATE result on a beta date still shows (beta visibility overrides late-hiding)", async () => {
     const h = makeHarness();
     const alice = await signIn(h, 'ok:sub-a:Alice');
     const bob = await signIn(h, 'ok:sub-b:Bob');
@@ -299,21 +306,19 @@ describe('friends during beta (scenario 5)', () => {
     const confirm = await call(h.app, 'POST', '/friends/confirm', { cookie: bob, body: { token } });
     expect(confirm.status).toBe(200);
 
-    // late:true would normally hide a result (see friends.test.ts), but during
-    // Open Beta results display everywhere (KTD2) — beta only excludes from
-    // counting, never from display.
+    // late:true would normally hide a result, but during Open Beta results
+    // display everywhere (KTD2) — beta only excludes from counting, never from
+    // display.
     seedResult(h.ddb, 'sub-b', TODAY, { late: true, moves: 15, optimalMoves: 10 });
     seedResult(h.ddb, 'sub-a', TODAY); // opens the per-identity gate (see above)
-    const res = await call(h.app, 'GET', '/friends/today', { cookie: alice, query: { date: TODAY } });
+    const res = await call(h.app, 'GET', '/leaderboard', { cookie: alice, query: { date: TODAY } });
     expect(res.status).toBe(200);
-    expect(res.body.friends).toEqual([
-      {
-        friendId: 'sub-b',
-        displayName: 'Bob',
-        streak: 0,
-        result: { moves: 15, optimalMoves: 10, timeMs: 60_000 },
-      },
-    ]);
+    expect(res.body.entries).toContainEqual({
+      friendId: 'sub-b',
+      displayName: 'Bob',
+      you: false,
+      result: { moves: 15, optimalMoves: 10, timeMs: 60_000 },
+    });
   });
 });
 

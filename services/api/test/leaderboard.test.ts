@@ -5,7 +5,7 @@
  * likely to be implemented plausibly but wrongly — so the ordering scenarios
  * lead.
  *
- * The route is registered alongside GET /friends/today rather than replacing
+ * The route was registered alongside GET /friends/today rather than replacing
  * it: the API and the web bundle deploy separately, so the old client must
  * keep reading the shape it already knows until it is replaced (KTD8).
  */
@@ -144,6 +144,14 @@ describe('GET /leaderboard gating and shape', () => {
     expect(res.body.entries.length).toBe(2);
     expect(res.body.entries.every((e: { displayName: string }) => e.displayName.length > 0)).toBe(true);
     expect(res.body.entries.every((e: { result: unknown }) => e.result === null)).toBe(true);
+    // `friendId` survives the gate too, and the roster has to stay ACTIONABLE:
+    // the remove control keys on it, so withholding it here would strip every
+    // Remove button from a viewer who simply has not played yet.
+    expect(
+      res.body.entries
+        .filter((e: { you: boolean }) => !e.you)
+        .every((e: { friendId?: string }) => typeof e.friendId === 'string'),
+    ).toBe(true);
     expect(res.rawBody).not.toContain('137');
     expect(res.rawBody).not.toContain('139');
     expect(res.rawBody).not.toContain('44000');
@@ -158,6 +166,55 @@ describe('GET /leaderboard gating and shape', () => {
 
     const res = await board(h, c['sub-a']!);
     expect(res.rawBody).not.toContain('streak');
+  });
+
+  /* The TTL branch of the per-identity gate.
+   *
+   * This case lived in friends.test.ts's `GET /friends/today per-identity gate`
+   * block until U4 deleted it with the route. The property did NOT die with the
+   * route: `holdsLiveResult` still gates this endpoint and GET /solution
+   * (KTD2), and a row past its `expiresAt` must not open either. Nothing else
+   * in the suite covers it — every other viewer seeding is TTL-less, and
+   * board-result.test.ts's TTL case exercises `displayableResult` on the
+   * SUBJECT's row, not the gate on the VIEWER's.
+   *
+   * Verified by mutation: replacing `liveItem(...)` with `res.Item !== undefined`
+   * in holdsLiveResult.ts leaves the rest of the API suite green and fails only
+   * this test. */
+  it('a TTL-expired viewer row does not open the gate', async () => {
+    const h = makeHarness();
+    const c = await friends(h, ['sub-b', 'Bo']);
+    seedResult(h.ddb, 'sub-b', TODAY, { moves: 139, optimalMoves: 137, timeMs: 44_000 });
+    // Lapsed one second ago: present in the table, but not a live result.
+    seedResult(h.ddb, 'sub-a', TODAY, { expiresAt: Math.floor(NOW / 1000) - 1 });
+
+    const res = await board(h, c['sub-a']!);
+    expect(res.body.viewerPlayed).toBe(false);
+    // Non-empty with names, so the assertion below cannot pass vacuously.
+    expect(res.body.entries.length).toBe(2);
+    expect(res.body.entries.every((e: { result: unknown }) => e.result === null)).toBe(true);
+    expect(res.rawBody).not.toContain('137');
+    expect(res.rawBody).not.toContain('139');
+    expect(res.rawBody).not.toContain('44000');
+  });
+
+  /* The other half of the gate's discrimination: it is keyed on the REQUESTED
+   * date, not on "has this viewer ever played". solution.test.ts covers this
+   * for the shared helper; this pins it at THIS route's call site, where the
+   * date is threaded through separately. */
+  it('a result for a different date does not open the gate', async () => {
+    const h = makeHarness();
+    const c = await friends(h, ['sub-b', 'Bo']);
+    seedResult(h.ddb, 'sub-b', TODAY, { moves: 139, optimalMoves: 137, timeMs: 44_000 });
+    seedResult(h.ddb, 'sub-a', '2026-09-13'); // played, but not today
+
+    const res = await board(h, c['sub-a']!);
+    expect(res.body.viewerPlayed).toBe(false);
+    expect(res.body.entries.length).toBe(2);
+    expect(res.body.entries.every((e: { result: unknown }) => e.result === null)).toBe(true);
+    expect(res.rawBody).not.toContain('137');
+    expect(res.rawBody).not.toContain('139');
+    expect(res.rawBody).not.toContain('44000');
   });
 
   it('returns just the viewer when they have no friends', async () => {
@@ -247,25 +304,5 @@ describe('GET /leaderboard gating and shape', () => {
     const alice = await signIn(h, 'ok:sub-a:Alice');
     const res = await call(h.app, 'GET', '/leaderboard', { cookie: alice, query: { date: 'nope' } });
     expect(res.status).toBe(400);
-  });
-
-  it('leaves GET /friends/today untouched during the compatibility window', async () => {
-    const h = makeHarness();
-    const c = await friends(h, ['sub-b', 'Bo']);
-    seedResult(h.ddb, 'sub-a', TODAY);
-    seedResult(h.ddb, 'sub-b', TODAY, { moves: 11 });
-
-    const old = await call(h.app, 'GET', '/friends/today', {
-      cookie: c['sub-a']!,
-      query: { date: TODAY },
-    });
-    expect(old.status).toBe(200);
-    expect(old.body.friends[0]).toEqual({
-      friendId: 'sub-b',
-      displayName: 'Bo',
-      streak: 1,
-      result: { moves: 11, optimalMoves: 10, timeMs: 60_000 },
-    });
-    expect(NOW).toBeGreaterThan(0); // clock shared with the new route
   });
 });
