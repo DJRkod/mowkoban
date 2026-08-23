@@ -19,3 +19,5 @@ Daily lawn-mowing puzzle at mowkoban.com. pnpm monorepo: `packages/game-core` (r
 ## Checks
 
 `pnpm typecheck` · `pnpm lint` · `pnpm test` · `pnpm --filter @mowkoban/web e2e` — all green is the bar for every change.
+
+Run them as written; a fan-out or filtered subset is not the gate (see `docs/solutions/best-practices/`). Prerequisites are Node 24+ and pnpm via corepack, per `README.md` — nothing in the project needs Python, which is an agent-tooling dependency only. Some environments keep Node, `gh`, `aws`, or `python3` off the default PATH or behind shims, and none of those paths are recorded in this repo because they are per-machine. If a tool looks unavailable, establish whether it is *absent* or merely *unresolved* before working around it or writing the limitation down: a stub that resolves and refuses reads like a broken tool and is usually a missing one.
