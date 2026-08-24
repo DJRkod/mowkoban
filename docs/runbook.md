@@ -145,7 +145,14 @@ Run in order; every step is idempotent.
 
    **After a generator change**, the same two scheduling constraints apply to
    `refresh-calendar`, which moves already-assigned future dates off boards
-   the old generator built. Puzzles carry a `generatorVersion`; boards
+   the old generator built. **Run `reassign-calendar` to convergence first**
+   if any size rule also changed: `refresh-calendar` draws each replacement
+   from the bucket the date is already on, so a date that is both wrong-size
+   and stale gets a corrected board of the *old* size, which
+   `reassign-calendar` then displaces again. Nothing is corrupted either way
+   — refresh never creates a size mismatch, only preserves one — but doing
+   it in that order wastes corrected inventory in the buckets you just
+   topped up, and can turn into a shortage. Puzzles carry a `generatorVersion`; boards
    without the current one are not assignable, so `depth-report` stops
    counting them as spares and reports them separately as superseded.
 

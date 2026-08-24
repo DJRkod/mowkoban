@@ -14,6 +14,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { GENERATOR_VERSION } from '@mowkoban/game-core/generate';
 
+import { REAL_CLIENT_DRY_RUN, REWRITE_FLAGS, USAGE } from '../src/commands.js';
 import { runGenerate } from '../src/generate.js';
 import { runAssignCalendar } from '../src/assign.js';
 import { runRefreshCalendar } from '../src/refresh.js';
@@ -73,6 +74,38 @@ function rewritableDates(): string[] {
   for (let i = HORIZON_SKIPS + 1; i <= SCANNED_DAYS; i++) out.push(addDaysISO(TODAY, i));
   return out;
 }
+
+describe('the dry-run pre-flight gate', () => {
+  /**
+   * `--dry-run` on a calendar-rewrite command must reach the REAL table.
+   * Over the in-memory fakes it would report zeros against an empty
+   * table — which reads exactly like a clean pre-flight, immediately
+   * before a rewrite of every unplayed future date. The failure is
+   * silent, destructive, and one token wide, so it gets a test.
+   */
+  it('routes both calendar-rewrite commands to the real clients', () => {
+    expect(REAL_CLIENT_DRY_RUN.has('refresh-calendar')).toBe(true);
+    expect(REAL_CLIENT_DRY_RUN.has('reassign-calendar')).toBe(true);
+  });
+
+  it('does not route the ordinary commands there, which do want the fakes', () => {
+    for (const command of ['generate', 'assign-calendar', 'publish', 'verify', 'depth-report', 'all']) {
+      expect(REAL_CLIENT_DRY_RUN.has(command), `${command} must keep the fake swap`).toBe(false);
+    }
+  });
+
+  it('warns the operator in the usage text, naming every command it applies to', () => {
+    for (const command of REAL_CLIENT_DRY_RUN) {
+      expect(USAGE, `${command} is missing from the usage note`).toContain(command);
+    }
+    expect(USAGE).toContain('read-only pass over the REAL table');
+    expect(USAGE).toContain('refresh-calendar|all');
+  });
+
+  it('lists the flags the rewrite commands consume', () => {
+    expect([...REWRITE_FLAGS].sort()).toEqual(['--bucket', '--dry-run', '--table', '--today']);
+  });
+});
 
 describe('refresh-calendar', () => {
   let fx: Fixture;
