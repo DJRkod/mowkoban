@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { generateLevel } from '@mowkoban/game-core/generate';
+import { generateLevel, GENERATOR_VERSION } from '@mowkoban/game-core/generate';
 import { bucketForSize, sizeForDate } from '@mowkoban/game-core/difficulty';
 
 import { runGenerate, type GenerateDeps } from '../src/generate.js';
 import { runAssignCalendar } from '../src/assign.js';
 import { runPublish, runVerify } from '../src/publish.js';
 import { runDepthReport } from '../src/depth.js';
-import { addDaysISO, isPoolItem, type PoolItem } from '../src/layout.js';
-import { dayItems, makeDeps } from './helpers.js';
+import { addDaysISO, pickBankRecordFields, type BankRecordFields } from '../src/layout.js';
+import { FakeBankTable } from './fakes/dynamo.js';
+import { dayItems, makeDeps, poolItems } from './helpers.js';
 
 const TODAY = '2026-09-07';
 
@@ -24,7 +25,7 @@ describe('generate', () => {
     expect(report.banked + report.rejected.length + report.duplicates).toBe(140);
     expect(report.rejected).toHaveLength(0);
     // Every banked pool item is stored under its pool keyspace with a full record.
-    const pools = [...bank.items.values()].filter(isPoolItem) as unknown as PoolItem[];
+    const pools = poolItems(bank);
     expect(pools).toHaveLength(report.banked);
     for (const item of pools) {
       expect(item.date).toBe(`pool#${item.bucket}#${item.signature}`);
@@ -54,7 +55,7 @@ describe('generate', () => {
     const { deps, bank } = makeDeps();
     const report = await runGenerate(deps, { count: 12, baseSeed: 555, onlySize: 14 });
     expect(report.banked).toBeGreaterThan(0);
-    const pools = [...bank.items.values()].filter(isPoolItem) as unknown as PoolItem[];
+    const pools = poolItems(bank);
     for (const item of pools) {
       expect(item.level.size).toEqual({ rows: 14, cols: 14 });
       expect(item.bucket).toBe(8);
@@ -90,6 +91,177 @@ describe('generate', () => {
     for (const item of bank.items.values()) {
       expect(item['signature']).not.toBe(corruptedSignature);
     }
+  });
+});
+
+describe('generator version stamp', () => {
+  it('the version constant is a real value, so the assertions below cannot pass vacuously', () => {
+    // Without this, an unexported or renamed GENERATOR_VERSION imports as
+    // undefined and every `toBe(GENERATOR_VERSION)` below compares
+    // undefined to undefined and goes green against a field that was never
+    // written. Observed while building this block.
+    expect(typeof GENERATOR_VERSION).toBe('string');
+    expect(GENERATOR_VERSION.length).toBeGreaterThan(0);
+  });
+
+  it('every banked pool item records the generator that built it', async () => {
+    const { deps, bank } = makeDeps();
+    await runGenerate(deps, { count: 12, baseSeed: 4242 });
+    const pools = poolItems(bank);
+    expect(pools.length).toBeGreaterThan(0);
+    for (const item of pools) {
+      expect(item.generatorVersion).toBeDefined();
+      expect(item.generatorVersion).toBe(GENERATOR_VERSION);
+    }
+  });
+
+  it('the stamp survives the pool-to-day copy on assignment', async () => {
+    const { deps, bank } = makeDeps();
+    await seedBank(deps);
+    await runAssignCalendar(deps, { startDate: TODAY, days: 7 });
+    const days = dayItems(bank);
+    expect(days).toHaveLength(7);
+    for (const day of days) {
+      expect(day.generatorVersion, `${day.date} lost the stamp on assignment`).toBeDefined();
+      expect(day.generatorVersion).toBe(GENERATOR_VERSION);
+    }
+  });
+
+  it('copies exactly the shared bank record fields, no more and no less', () => {
+    // Pinned as a key set rather than spot-checked: this function is the
+    // single copy point from pool item to day item, so a field added to
+    // BankRecordFields and forgotten here vanishes silently at assignment.
+    const record: BankRecordFields = {
+      signature: 'sig',
+      bucket: 0,
+      seed: 1,
+      level: { size: { rows: 6, cols: 6 }, grid: [], start: { row: 0, col: 0 }, fences: [] },
+      solution: { cells: [], directions: [] },
+      moves: 1,
+      optimalMoves: 1,
+      metrics: {
+        tallGrassCount: 0,
+        fenceCount: 0,
+        routeSelfCrossings: 0,
+        decisionPointDensity: 0,
+      },
+      score: 0,
+      weightsVersion: 'v1',
+      generatorVersion: GENERATOR_VERSION,
+    };
+    expect(Object.keys(pickBankRecordFields(record)).sort()).toEqual([
+      'bucket',
+      'generatorVersion',
+      'level',
+      'metrics',
+      'moves',
+      'optimalMoves',
+      'score',
+      'seed',
+      'signature',
+      'solution',
+      'weightsVersion',
+    ]);
+
+    // An unstamped record must omit the key entirely rather than carry an
+    // explicit undefined: the pipeline's DocumentClient does not set
+    // removeUndefinedValues, so an undefined value throws at marshalling
+    // and every pre-stamp item would fail to assign. The in-memory fake
+    // does not marshal, so this key-absence assertion is the only thing
+    // standing in for that failure.
+    const unstamped: BankRecordFields = { ...record };
+    delete unstamped.generatorVersion;
+    expect('generatorVersion' in pickBankRecordFields(unstamped)).toBe(false);
+  });
+
+  it('a pre-stamp pool item reads without throwing, and its absence is detectable', async () => {
+    // The bank holds ~1,410 items written before this field existed.
+    // Absence is the pre-fix signal the refresh command reads, not a gap
+    // to backfill, so nothing may throw on it. Whether such a board is
+    // *assignable* is a separate question, answered by the
+    // stale-generator block below — it is not.
+    const { deps, bank } = makeDeps();
+    await seedBank(deps);
+    for (const [key, item] of bank.items) {
+      if (key.startsWith('pool#')) delete (item as Record<string, unknown>)['generatorVersion'];
+    }
+    const pools = poolItems(bank);
+    expect(pools.length).toBeGreaterThan(0);
+    for (const item of pools) {
+      expect(item.generatorVersion).toBeUndefined();
+      expect(item.generatorVersion === GENERATOR_VERSION).toBe(false);
+    }
+    // Reads that do not care about the stamp keep working over it.
+    await expect(runDepthReport(deps, { today: TODAY, thresholdDays: 1 })).resolves.toBeDefined();
+  });
+});
+
+/** Strip the stamp from banked pool items, making them read as pre-fix. */
+function makeStale(
+  bank: FakeBankTable,
+  predicate: (signature: string) => boolean = () => true,
+): number {
+  let staled = 0;
+  for (const [key, item] of bank.items) {
+    if (!key.startsWith('pool#')) continue;
+    const signature = String(item['signature']);
+    if (!predicate(signature)) continue;
+    delete item['generatorVersion'];
+    staled++;
+  }
+  return staled;
+}
+
+describe('stale-generator boards are never assigned to a fresh date', () => {
+  it('a pool of only pre-fix boards produces a shortage, not an assignment', async () => {
+    const { deps, bank, logs } = makeDeps();
+    await seedBank(deps);
+    expect(makeStale(bank)).toBeGreaterThan(0);
+
+    const report = await runAssignCalendar(deps, { startDate: TODAY, days: 5 });
+    expect(report.assigned).toBe(0);
+    expect(report.shortages).toHaveLength(5);
+    expect(dayItems(bank)).toHaveLength(0);
+    expect(logs.some((l) => l.includes('SHORTAGE'))).toBe(true);
+  });
+
+  it('picks a current board over a pre-fix one that comes first in candidate order', async () => {
+    const { deps, bank } = makeDeps();
+    await seedBank(deps);
+
+    // Bucket 0 (6x6) serves TODAY, a Monday. Stale every candidate in that
+    // bucket except the last one in index order, so the only assignable
+    // board is the one the walk reaches last.
+    const size = sizeForDate(TODAY);
+    const bucket = bucketForSize(size, size);
+    const index = bank.get('pool-index') as unknown as { buckets: Record<string, string[]> };
+    const candidates = index.buckets[String(bucket)]!;
+    expect(candidates.length).toBeGreaterThan(1);
+    const survivor = candidates[candidates.length - 1]!;
+    makeStale(bank, (signature) => signature !== survivor);
+
+    const report = await runAssignCalendar(deps, { startDate: TODAY, days: 1 });
+    expect(report.assigned).toBe(1);
+    const days = dayItems(bank);
+    expect(days).toHaveLength(1);
+    expect(days[0]!.signature).toBe(survivor);
+    expect(days[0]!.generatorVersion).toBe(GENERATOR_VERSION);
+  });
+
+  it('an already-filled date is still skipped rather than re-examined', async () => {
+    const { deps, bank } = makeDeps();
+    await seedBank(deps);
+    const first = await runAssignCalendar(deps, { startDate: TODAY, days: 2 });
+    expect(first.assigned).toBe(2);
+
+    // Everything left in the pool goes stale; the two filled dates must be
+    // untouched rather than re-evaluated against the new filter.
+    makeStale(bank);
+    const second = await runAssignCalendar(deps, { startDate: TODAY, days: 2 });
+    expect(second.skippedExisting).toBe(2);
+    expect(second.assigned).toBe(0);
+    expect(second.shortages).toHaveLength(0);
+    expect(dayItems(bank)).toHaveLength(2);
   });
 });
 
@@ -296,6 +468,81 @@ describe('depth-report', () => {
   });
 });
 
+describe('spare inventory counts only assignable boards', () => {
+  it('excludes superseded-generator boards from poolCounts and tallies them separately', async () => {
+    const { deps, bank } = makeDeps();
+    const generated = await seedBank(deps);
+    const staled = makeStale(bank, (signature) => signature.startsWith('0') || signature.startsWith('1'));
+    expect(staled).toBeGreaterThan(0);
+    expect(staled).toBeLessThan(generated.banked);
+
+    const report = await runDepthReport(deps, { today: TODAY, thresholdDays: 1 });
+    const assignable = report.poolCounts.reduce((a, b) => a + b, 0);
+    const stale = report.stalePoolCounts.reduce((a, b) => a + b, 0);
+
+    expect(assignable).toBe(generated.banked - staled);
+    expect(stale).toBe(staled);
+    // The two together account for every unscheduled item, so an operator
+    // seeing spares drop can tell retired inventory from lost inventory.
+    expect(assignable + stale).toBe(generated.banked);
+  });
+
+  it('a bucket whose only spares are superseded reports zero and trips the low-reservoir notice', async () => {
+    const { deps, bank } = makeDeps();
+    await seedBank(deps);
+    makeStale(bank);
+
+    const report = await runDepthReport(deps, { today: TODAY, thresholdDays: 1 });
+    expect(report.poolCounts.every((c) => c === 0)).toBe(true);
+    expect(report.stalePoolCounts.reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
+
+    const { composeReservoirNotice } = await import('../src/metrics.js');
+    const notice = composeReservoirNotice(report);
+    expect(notice, 'an all-superseded pool must not read as healthy').toBeDefined();
+    expect(notice).toContain('Only 0 new 6x6');
+  });
+
+  it('the emitted PoolSpareLevels metric carries the narrowed count, not the raw unscheduled count', async () => {
+    // The report is not the thing that pages anyone — the metric is.
+    const { publishAndVerify } = await import('../src/handler.js');
+    const { deps, bank } = makeDeps();
+    await seedBank(deps, 90);
+    await runAssignCalendar(deps, { startDate: TODAY, days: 30 });
+    makeStale(bank);
+
+    const putInputs: Array<Record<string, unknown>> = [];
+    const cw = {
+      send: (command: { input: Record<string, unknown> }) => {
+        putInputs.push(command.input);
+        return Promise.resolve({});
+      },
+    };
+    await publishAndVerify(deps, TODAY, cw as never);
+    const input = putInputs[0]! as {
+      MetricData: Array<{ MetricName: string; Value: number }>;
+    };
+    const poolMetrics = input.MetricData.filter((m) => m.MetricName === 'PoolSpareLevels');
+    expect(poolMetrics).toHaveLength(11);
+    for (const metric of poolMetrics) {
+      expect(metric.Value, 'a superseded board must not be reported as a spare').toBe(0);
+    }
+  });
+
+  it('leaves futureDays and the threshold semantics alone', async () => {
+    const { deps, bank } = makeDeps();
+    await seedBank(deps);
+    await runAssignCalendar(deps, { startDate: TODAY, days: 30 });
+    makeStale(bank);
+
+    const below = await runDepthReport(deps, { today: TODAY, thresholdDays: 31 });
+    expect(below.futureDays).toBe(30);
+    expect(below.ok).toBe(false);
+    const at = await runDepthReport(deps, { today: TODAY, thresholdDays: 30 });
+    expect(at.futureDays).toBe(30);
+    expect(at.ok).toBe(true);
+  });
+});
+
 describe('depth metrics (daily Lambda)', () => {
   it('publishAndVerify publishes BankFutureDays and 11 PoolSpareLevels series', async () => {
     const { publishAndVerify } = await import('../src/handler.js');
@@ -354,6 +601,7 @@ describe('human-readable reservoir notices', () => {
       composeReservoirNotice({
         futureDays: 1095,
         poolCounts: [15, 15, 16, 15, 15, 14, 14, 12, 13, 12, 11],
+        stalePoolCounts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         ok: true,
       }),
     ).toBeUndefined();
@@ -364,6 +612,7 @@ describe('human-readable reservoir notices', () => {
     const notice = composeReservoirNotice({
       futureDays: 1095,
       poolCounts: [8, 15, 16, 15, 15, 14, 1, 12, 2, 13, 12],
+      stalePoolCounts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       ok: true,
     })!;
     expect(notice).toContain('Only 8 new 6x6 (Monday) puzzles remain');
@@ -381,6 +630,7 @@ describe('human-readable reservoir notices', () => {
     const notice = composeReservoirNotice({
       futureDays: 90,
       poolCounts: [15, 15, 16, 15, 15, 14, 14, 12, 13, 12, 11],
+      stalePoolCounts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       ok: false,
     })!;
     expect(notice).toContain('Only 90 future days of the puzzle calendar remain assigned');
@@ -398,16 +648,16 @@ describe('human-readable reservoir notices', () => {
     const logs: string[] = [];
     const log = (line: string) => logs.push(line);
 
-    await notifyIfLow(sns as never, 'arn:topic', { futureDays: 1095, poolCounts: [15, 15, 16, 15, 15, 14, 14, 12, 13, 12, 11], ok: true }, log);
+    await notifyIfLow(sns as never, 'arn:topic', { futureDays: 1095, poolCounts: [15, 15, 16, 15, 15, 14, 14, 12, 13, 12, 11], stalePoolCounts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], ok: true }, log);
     expect(published).toHaveLength(0);
 
-    await notifyIfLow(sns as never, 'arn:topic', { futureDays: 1095, poolCounts: [9, 15, 16, 15, 15, 14, 14, 12, 13, 12, 11], ok: true }, log);
+    await notifyIfLow(sns as never, 'arn:topic', { futureDays: 1095, poolCounts: [9, 15, 16, 15, 15, 14, 14, 12, 13, 12, 11], stalePoolCounts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], ok: true }, log);
     expect(published).toHaveLength(1);
     expect(published[0]!['TopicArn']).toBe('arn:topic');
     expect(published[0]!['Subject']).toBe('Mowkoban: level reservoir low');
     expect(published[0]!['Message']).toContain('Only 9 new 6x6 (Monday) puzzles remain');
 
-    await notifyIfLow(sns as never, undefined, { futureDays: 1095, poolCounts: [9, 15, 16, 15, 15, 14, 14, 12, 13, 12, 11], ok: true }, log);
+    await notifyIfLow(sns as never, undefined, { futureDays: 1095, poolCounts: [9, 15, 16, 15, 15, 14, 14, 12, 13, 12, 11], stalePoolCounts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], ok: true }, log);
     expect(published).toHaveLength(1);
     expect(logs.some((l) => l.includes('ALARM_TOPIC_ARN unset'))).toBe(true);
   });

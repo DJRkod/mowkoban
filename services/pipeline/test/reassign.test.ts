@@ -15,7 +15,6 @@ import { runAssignCalendar } from '../src/assign.js';
 import { runReassignCalendar } from '../src/reassign.js';
 import {
   addDaysISO,
-  isPoolItem,
   pickBankRecordFields,
   poolKey,
   type DayItem,
@@ -23,7 +22,7 @@ import {
   type PoolItem,
 } from '../src/layout.js';
 import { FakeBankTable } from './fakes/dynamo.js';
-import { dayItems, makeDeps } from './helpers.js';
+import { dayItems, makeDeps, poolItems, raw } from './helpers.js';
 
 /**
  * Tuesday; the walk starts tomorrow (2026-09-02). Chosen so the first
@@ -37,17 +36,6 @@ const TODAY = '2026-09-01';
  * fixture spans every ramp step 13..16 and two month boundaries.
  */
 const CALENDAR_DAYS = 91;
-
-function poolItems(bank: FakeBankTable): PoolItem[] {
-  return [...bank.items.values()].filter(isPoolItem) as unknown as PoolItem[];
-}
-
-/** Raw (uncloned) item — fixture mutations go straight into the fake. */
-function raw(bank: FakeBankTable, key: string): Record<string, unknown> {
-  const item = bank.items.get(key);
-  if (item === undefined) throw new Error(`Fixture expected item ${key}`);
-  return item;
-}
 
 /**
  * Rewrite every ramped Sunday (correct size 13..16) in the assigned
@@ -236,6 +224,20 @@ describe('reassign-calendar', () => {
     expect(dry.skippedPublished).toEqual(real.skippedPublished);
     expect(dry.skippedHorizon).toEqual(real.skippedHorizon);
     expect(dry.shortages).toEqual(real.shortages);
+  });
+
+  it('dry-run and real reports match on every field, walk length included', async () => {
+    // The parity test above compares the five classification fields and
+    // omits `scanned`, so a divergence in walk length alone would not trip
+    // it. Comparing the whole object closes that hole: a gate that can
+    // drift from the run it authorizes is worse than no gate.
+    const { deps, bank } = fx;
+    const before = bank.snapshot();
+    const dry = await runReassignCalendar(deps, { today: TODAY, dryRun: true });
+    expect(bank.snapshot()).toBe(before);
+    const real = await runReassignCalendar(deps, { today: TODAY });
+    expect(dry).toEqual(real);
+    expect(dry.scanned).toBeGreaterThan(0);
   });
 
   it('never rewrites a wrong-size date inside the publish horizon, even unpublished', async () => {

@@ -21,13 +21,10 @@
  * injected clients — zero writes — so the pre-flight gate inspects the
  * real table, not a fake.
  */
-import { TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { bucketForSize, sizeForDate } from '@mowkoban/game-core/difficulty';
 
-import { getDayItem, getPoolIndex, getPoolItem, isConditionFailure } from './bankIo.js';
-import { send, type PipelineDeps } from './deps.js';
-import { addDaysISO, pickBankRecordFields, poolKey, type DayItem } from './layout.js';
-import { HORIZON_DAYS } from './publish.js';
+import { type PipelineDeps } from './deps.js';
+import { formatBySize, formatDates, rewriteCalendar } from './rewriteCalendar.js';
 
 export interface ReassignOpts {
   /** The walk starts the day AFTER this date (YYYY-MM-DD, UTC calendar). */
@@ -56,15 +53,12 @@ export interface ReassignReport {
   shortages: string[];
 }
 
-const MAX_LOOKAHEAD_DAYS = 4000;
-
 export async function runReassignCalendar(
   deps: PipelineDeps,
   opts: ReassignOpts,
 ): Promise<ReassignReport> {
   const dryRun = opts.dryRun === true;
   const tag = dryRun ? '[dry-run] ' : '';
-  const index = await getPoolIndex(deps);
   const report: ReassignReport = {
     scanned: 0,
     alreadyCorrect: 0,
@@ -73,155 +67,50 @@ export async function runReassignCalendar(
     skippedHorizon: [],
     shortages: [],
   };
-  // First date safely beyond the publish horizon (see skippedHorizon).
-  const horizonEnd = addDaysISO(opts.today, HORIZON_DAYS);
-  const assignedAt = new Date().toISOString();
-  // Signatures consumed in this run (in dry-run: would-be consumed, so the
-  // simulated picks match what a real run would take).
-  const consumed = new Set<string>();
 
-  for (let i = 1; i <= MAX_LOOKAHEAD_DAYS; i++) {
-    const date = addDaysISO(opts.today, i);
-    const day = await getDayItem(deps, date);
-    if (day === undefined) break; // end of the contiguous calendar
-    report.scanned++;
-
-    const size = sizeForDate(date);
-    if (day.level.size.rows === size) {
-      report.alreadyCorrect++;
-      continue;
-    }
-    if (date < horizonEnd) {
-      // Inside the publish horizon the S3 file may already exist even
-      // when publishedAt is absent (publish crashed between upload and
-      // stamp) — never rewrite what the CDN may already serve.
-      report.skippedHorizon.push(date);
-      deps.log(
-        `${tag}VIOLATION: ${date} is inside the publish horizon at ${day.level.size.rows}x` +
-          `${day.level.size.cols} but should be ${size}x${size} — left untouched`,
-      );
-      continue;
-    }
-    if (day.publishedAt !== undefined) {
-      report.skippedPublished.push(date);
-      deps.log(
-        `${tag}VIOLATION: ${date} is published at ${day.level.size.rows}x` +
-          `${day.level.size.cols} but should be ${size}x${size} — left untouched`,
-      );
-      continue;
-    }
-
-    // Pick the easiest unscheduled board in the target size's pool
-    // (the pool index's insertion order, same as assign-calendar).
-    const bucket = bucketForSize(size, size);
-    const candidates = index.buckets[String(bucket)] ?? [];
-    let reassigned = false;
-    // Set when a mid-run race put the date off-limits (published): not a
-    // reassignment, but not a shortage either.
-    let abandoned = false;
-    for (const signature of candidates) {
-      if (consumed.has(signature)) continue;
-      const key = poolKey(bucket, signature);
-      const pool = await getPoolItem(deps, key);
-      if (pool === undefined || pool.scheduled !== undefined) continue;
-
-      if (!dryRun) {
-        const dayItem: DayItem = {
-          date,
-          kind: 'day',
-          ...pickBankRecordFields(pool),
-          assignedAt,
-        };
-        try {
-          await send(
-            deps.bank,
-            new TransactWriteCommand({
-              TransactItems: [
-                {
-                  // The signature guard pins the day item to the exact board
-                  // this run read: a concurrent writer (a second reassign
-                  // run, or recalibrate via the CLI) that swapped the board
-                  // in between cancels the transaction instead of being
-                  // silently clobbered.
-                  Put: {
-                    TableName: deps.tableName,
-                    Item: dayItem as unknown as Record<string, unknown>,
-                    ConditionExpression: 'attribute_not_exists(publishedAt) AND #sig = :oldSig',
-                    ExpressionAttributeNames: { '#sig': 'signature' },
-                    ExpressionAttributeValues: { ':oldSig': day.signature },
-                  },
-                },
-                {
-                  Update: {
-                    TableName: deps.tableName,
-                    Key: { date: key },
-                    UpdateExpression: 'SET #s = :d',
-                    ConditionExpression: 'attribute_not_exists(#s)',
-                    ExpressionAttributeNames: { '#s': 'scheduled' },
-                    ExpressionAttributeValues: { ':d': date },
-                  },
-                },
-                {
-                  // Freeing the displaced board is guarded on it still being
-                  // scheduled to THIS date, so a raced REMOVE can never
-                  // unschedule a board another date now legitimately holds.
-                  Update: {
-                    TableName: deps.tableName,
-                    Key: { date: poolKey(day.bucket, day.signature) },
-                    UpdateExpression: 'REMOVE #s',
-                    ConditionExpression: '#s = :d',
-                    ExpressionAttributeNames: { '#s': 'scheduled' },
-                    ExpressionAttributeValues: { ':d': date },
-                  },
-                },
-              ],
-            }),
-          );
-        } catch (err) {
-          if (isConditionFailure(err)) {
-            // Raced: the date published, was corrected by a concurrent
-            // run, or this board got taken. Re-check the date.
-            const now = await getDayItem(deps, date);
-            if (now?.publishedAt !== undefined) {
-              report.skippedPublished.push(date);
-              abandoned = true;
-              break;
-            }
-            if (now !== undefined && now.level.size.rows === size) {
-              report.alreadyCorrect++;
-              abandoned = true;
-              break;
-            }
-            continue;
-          }
-          throw err;
+  report.scanned = await rewriteCalendar(deps, {
+    today: opts.today,
+    dryRun,
+    // A date is wrong when the board it serves is not the size its date
+    // rule calls for.
+    needsRewrite: (day, date) => day.level.size.rows !== sizeForDate(date),
+    targetBucket: (_day, date) => {
+      const size = sizeForDate(date);
+      return bucketForSize(size, size);
+    },
+    describeMismatch: (day, date) => {
+      const size = sizeForDate(date);
+      return `at ${day.level.size.rows}x${day.level.size.cols} but should be ${size}x${size}`;
+    },
+    candidateNoun: 'unscheduled',
+    onEvent: (event) => {
+      switch (event.outcome) {
+        case 'alreadyCorrect':
+          report.alreadyCorrect++;
+          break;
+        case 'skippedHorizon':
+          report.skippedHorizon.push(event.date);
+          break;
+        case 'skippedPublished':
+          report.skippedPublished.push(event.date);
+          break;
+        case 'rewritten': {
+          const size = event.bucket + 6;
+          report.reassignedBySize[String(size)] = (report.reassignedBySize[String(size)] ?? 0) + 1;
+          break;
         }
+        case 'shortage':
+          report.shortages.push(event.date);
+          break;
       }
-      // Shared bookkeeping for dry-run and real writes — one path, so the
-      // dry-run counts can never drift from what a real run reports.
-      consumed.add(signature);
-      report.reassignedBySize[String(size)] = (report.reassignedBySize[String(size)] ?? 0) + 1;
-      reassigned = true;
-      break;
-    }
-    if (!reassigned && !abandoned) {
-      report.shortages.push(date);
-      deps.log(
-        `${tag}SHORTAGE: no unscheduled ${size}x${size} puzzle left (bucket ${bucket}) for ${date}`,
-      );
-    }
-  }
+    },
+  });
 
-  const bySize = Object.entries(report.reassignedBySize)
-    .sort((a, b) => Number(a[0]) - Number(b[0]))
-    .map(([size, count]) => `${size}x${size}=${count}`)
-    .join(' ');
   deps.log(
     `${tag}reassign-calendar: scanned=${report.scanned} alreadyCorrect=${report.alreadyCorrect} ` +
-      `reassigned{${bySize}} skippedPublished=${report.skippedPublished.length}` +
-      `${report.skippedPublished.length > 0 ? ` [${report.skippedPublished.join(', ')}]` : ''} ` +
-      `skippedHorizon=${report.skippedHorizon.length}` +
-      `${report.skippedHorizon.length > 0 ? ` [${report.skippedHorizon.join(', ')}]` : ''} ` +
+      `reassigned{${formatBySize(report.reassignedBySize)}} ` +
+      `skippedPublished=${report.skippedPublished.length}${formatDates(report.skippedPublished)} ` +
+      `skippedHorizon=${report.skippedHorizon.length}${formatDates(report.skippedHorizon)} ` +
       `shortages=${report.shortages.length}`,
   );
   return report;

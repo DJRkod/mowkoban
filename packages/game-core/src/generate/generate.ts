@@ -16,6 +16,26 @@ import { fences as buildFences } from './fences.js';
 import { attachLoops } from './loops.js';
 import { Prng } from './prng.js';
 
+/**
+ * Which generator built a level, stamped onto every banked puzzle beside
+ * `weightsVersion` (services/pipeline/src/layout.ts).
+ *
+ * `v1` is never written: it is the original generator, which shipped
+ * before this constant existed, so **absence means v1**. Roughly 1,410
+ * banked items carry no stamp and are read as v1 rather than backfilled.
+ * `v2` is the first generator whose boards carry the grass density they
+ * were asked for.
+ *
+ * THIS VALUE AND THE GENERATOR'S BEHAVIOUR ARE A HAND-MAINTAINED PAIR.
+ * Nothing can test that a future change remembers to bump it, and the
+ * failure is silent in three places at once: the refresh command's
+ * predicate stops finding stale dates, `assign-calendar` keeps handing out
+ * boards it should skip, and `depth-report` counts them as assignable. If
+ * you change what a level looks like for a given seed and arguments, bump
+ * this. See docs/solutions/best-practices/paired-boundaries-need-an-invariant-test.md.
+ */
+export const GENERATOR_VERSION = 'v2';
+
 /** Thrown for boards smaller than 3x3: they leave nothing to generate. */
 export class BoardTooSmallError extends Error {
   constructor(rows: number, cols: number) {
@@ -116,7 +136,15 @@ export function generateLevel(
   // Splicing loops turns rocks back into grass, so the first path has to be
   // carved smaller than the target. How much smaller depends on which loops
   // happen to fit, so aim, measure, correct - and keep the closest attempt.
-  const target = clip(Math.round(d * area), 2, area);
+  //
+  // The route is one tile longer than the lawn it produces: `target` is
+  // measured against route-covered tiles (`playable` below), but the start
+  // tile is turned to Mowed afterwards and stops being grass. Aim one tile
+  // high so the finished board carries the requested count. Without the +1
+  // every board came out about 1.5 tiles short of what it was asked for.
+  // At d = 1 the clip absorbs the extra and the board lands one short, which
+  // is correct - the player has to stand somewhere, and that tile is mowed.
+  const target = clip(Math.round(d * area) + 1, 2, area);
   const reserve = t > 0 ? Math.max(4, Math.ceil(2.5 * t)) : 0;
   const lo = 2;
   const hi = Math.max(2, area - reserve);
