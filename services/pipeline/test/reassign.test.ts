@@ -238,6 +238,20 @@ describe('reassign-calendar', () => {
     expect(dry.shortages).toEqual(real.shortages);
   });
 
+  it('dry-run and real reports match on every field, walk length included', async () => {
+    // The parity test above compares the five classification fields and
+    // omits `scanned`, so a divergence in walk length alone would not trip
+    // it. Comparing the whole object closes that hole: a gate that can
+    // drift from the run it authorizes is worse than no gate.
+    const { deps, bank } = fx;
+    const before = bank.snapshot();
+    const dry = await runReassignCalendar(deps, { today: TODAY, dryRun: true });
+    expect(bank.snapshot()).toBe(before);
+    const real = await runReassignCalendar(deps, { today: TODAY });
+    expect(dry).toEqual(real);
+    expect(dry.scanned).toBeGreaterThan(0);
+  });
+
   it('never rewrites a wrong-size date inside the publish horizon, even unpublished', async () => {
     // Simulates the crashed-publish window: the S3 file may exist with no
     // publishedAt stamp, so horizon dates are off-limits regardless.
