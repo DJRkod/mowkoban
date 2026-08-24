@@ -143,6 +143,40 @@ Run in order; every step is idempotent.
    concurrent reassignment (or disable the DailyPublish EventBridge rule for
    the duration and re-enable after `verify`).
 
+   **After a generator change**, the same two scheduling constraints apply to
+   `refresh-calendar`, which moves already-assigned future dates off boards
+   the old generator built. Puzzles carry a `generatorVersion`; boards
+   without the current one are not assignable, so `depth-report` stops
+   counting them as spares and reports them separately as superseded.
+
+   ```sh
+   pnpm --filter @mowkoban/pipeline exec tsx src/cli.ts depth-report
+   pnpm --filter @mowkoban/pipeline exec tsx src/cli.ts generate --size N --count M   # per size
+   pnpm --filter @mowkoban/pipeline exec tsx src/cli.ts refresh-calendar --dry-run    # REAL table, zero writes
+   pnpm --filter @mowkoban/pipeline exec tsx src/cli.ts refresh-calendar
+   ```
+
+   Size the top-up with **three** terms, not one:
+
+   1. **Unplayed future dates of that size** — the dates to be moved. Sizes
+      6x6–11x11 each serve one weekday, so they carry roughly a seventh of
+      the calendar apiece; 12x12–16x16 each serve one Sunday ordinal and
+      carry far fewer.
+   2. **Margin for losses** — `generate` drops duplicate signatures and
+      validation rejects; its report counts both, so check them after the
+      run rather than assuming the requested count landed.
+   3. **Headroom the refresh will not consume.** This is the one people
+      miss: the refresh is designed to spend the entire corrected pool, so
+      its success state is otherwise an alarm state. Every bucket lands near
+      zero spares, trips `PoolSpareAlarm` at its threshold of 10, and fires
+      the low-reservoir email the next morning. Leave each bucket well above
+      10, plus whatever `assign-calendar` will draw before the next top-up.
+
+   Expect a full refresh of a three-year calendar to rewrite on the order of
+   a thousand dates. Review the dry run's per-size counts against that before
+   authorising the real pass; a number far below it means the top-up was
+   undersized and the run will report shortages instead.
+
 6. **Verify alarms are armed** (`infra/lib/jobs-stack.ts`): `BankDepthAlarm`
    (fewer than 180 validated future days, KTD13 — treats missing data as
    breaching), `PublishFailureAlarm` (publish Lambda errors), `BillingAlarm`
