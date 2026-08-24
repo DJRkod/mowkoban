@@ -7,14 +7,9 @@ import { runGenerate, type GenerateDeps } from '../src/generate.js';
 import { runAssignCalendar } from '../src/assign.js';
 import { runPublish, runVerify } from '../src/publish.js';
 import { runDepthReport } from '../src/depth.js';
-import {
-  addDaysISO,
-  isPoolItem,
-  pickBankRecordFields,
-  type BankRecordFields,
-  type PoolItem,
-} from '../src/layout.js';
-import { dayItems, makeDeps } from './helpers.js';
+import { addDaysISO, pickBankRecordFields, type BankRecordFields } from '../src/layout.js';
+import { FakeBankTable } from './fakes/dynamo.js';
+import { dayItems, makeDeps, poolItems } from './helpers.js';
 
 const TODAY = '2026-09-07';
 
@@ -30,7 +25,7 @@ describe('generate', () => {
     expect(report.banked + report.rejected.length + report.duplicates).toBe(140);
     expect(report.rejected).toHaveLength(0);
     // Every banked pool item is stored under its pool keyspace with a full record.
-    const pools = [...bank.items.values()].filter(isPoolItem) as unknown as PoolItem[];
+    const pools = poolItems(bank);
     expect(pools).toHaveLength(report.banked);
     for (const item of pools) {
       expect(item.date).toBe(`pool#${item.bucket}#${item.signature}`);
@@ -60,7 +55,7 @@ describe('generate', () => {
     const { deps, bank } = makeDeps();
     const report = await runGenerate(deps, { count: 12, baseSeed: 555, onlySize: 14 });
     expect(report.banked).toBeGreaterThan(0);
-    const pools = [...bank.items.values()].filter(isPoolItem) as unknown as PoolItem[];
+    const pools = poolItems(bank);
     for (const item of pools) {
       expect(item.level.size).toEqual({ rows: 14, cols: 14 });
       expect(item.bucket).toBe(8);
@@ -112,7 +107,7 @@ describe('generator version stamp', () => {
   it('every banked pool item records the generator that built it', async () => {
     const { deps, bank } = makeDeps();
     await runGenerate(deps, { count: 12, baseSeed: 4242 });
-    const pools = [...bank.items.values()].filter(isPoolItem) as unknown as PoolItem[];
+    const pools = poolItems(bank);
     expect(pools.length).toBeGreaterThan(0);
     for (const item of pools) {
       expect(item.generatorVersion).toBeDefined();
@@ -190,7 +185,7 @@ describe('generator version stamp', () => {
     for (const [key, item] of bank.items) {
       if (key.startsWith('pool#')) delete (item as Record<string, unknown>)['generatorVersion'];
     }
-    const pools = [...bank.items.values()].filter(isPoolItem) as unknown as PoolItem[];
+    const pools = poolItems(bank);
     expect(pools.length).toBeGreaterThan(0);
     for (const item of pools) {
       expect(item.generatorVersion).toBeUndefined();
@@ -202,7 +197,10 @@ describe('generator version stamp', () => {
 });
 
 /** Strip the stamp from banked pool items, making them read as pre-fix. */
-function makeStale(bank: { items: Map<string, Record<string, unknown>> }, predicate: (signature: string) => boolean = () => true): number {
+function makeStale(
+  bank: FakeBankTable,
+  predicate: (signature: string) => boolean = () => true,
+): number {
   let staled = 0;
   for (const [key, item] of bank.items) {
     if (!key.startsWith('pool#')) continue;

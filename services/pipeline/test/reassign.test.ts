@@ -15,7 +15,6 @@ import { runAssignCalendar } from '../src/assign.js';
 import { runReassignCalendar } from '../src/reassign.js';
 import {
   addDaysISO,
-  isPoolItem,
   pickBankRecordFields,
   poolKey,
   type DayItem,
@@ -23,7 +22,7 @@ import {
   type PoolItem,
 } from '../src/layout.js';
 import { FakeBankTable } from './fakes/dynamo.js';
-import { dayItems, makeDeps } from './helpers.js';
+import { dayItems, makeDeps, poolItems, raw } from './helpers.js';
 
 /**
  * Tuesday; the walk starts tomorrow (2026-09-02). Chosen so the first
@@ -37,17 +36,6 @@ const TODAY = '2026-09-01';
  * fixture spans every ramp step 13..16 and two month boundaries.
  */
 const CALENDAR_DAYS = 91;
-
-function poolItems(bank: FakeBankTable): PoolItem[] {
-  return [...bank.items.values()].filter(isPoolItem) as unknown as PoolItem[];
-}
-
-/** Raw (uncloned) item — fixture mutations go straight into the fake. */
-function raw(bank: FakeBankTable, key: string): Record<string, unknown> {
-  const item = bank.items.get(key);
-  if (item === undefined) throw new Error(`Fixture expected item ${key}`);
-  return item;
-}
 
 /**
  * Rewrite every ramped Sunday (correct size 13..16) in the assigned

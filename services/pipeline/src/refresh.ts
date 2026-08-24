@@ -26,7 +26,7 @@
 import { GENERATOR_VERSION } from '@mowkoban/game-core/generate';
 
 import { type PipelineDeps } from './deps.js';
-import { rewriteCalendar } from './rewriteCalendar.js';
+import { formatBySize, formatDates, rewriteCalendar } from './rewriteCalendar.js';
 
 export interface RefreshOpts {
   /** The walk starts the day AFTER this date (YYYY-MM-DD, UTC calendar). */
@@ -78,7 +78,6 @@ export async function runRefreshCalendar(
   report.scanned = await rewriteCalendar(deps, {
     today: opts.today,
     dryRun,
-    label: 'refresh-calendar',
     needsRewrite: (day) => day.generatorVersion !== GENERATOR_VERSION,
     // Same size, same pool: this command changes which board a date
     // serves, never what size it is.
@@ -110,16 +109,11 @@ export async function runRefreshCalendar(
     },
   });
 
-  const bySize = Object.entries(report.refreshedBySize)
-    .sort((a, b) => Number(a[0]) - Number(b[0]))
-    .map(([size, count]) => `${size}x${size}=${count}`)
-    .join(' ');
   deps.log(
     `${tag}refresh-calendar: scanned=${report.scanned} alreadyCurrent=${report.alreadyCurrent} ` +
-      `refreshed{${bySize}} skippedPublished=${report.skippedPublished.length}` +
-      `${report.skippedPublished.length > 0 ? ` [${report.skippedPublished.join(', ')}]` : ''} ` +
-      `skippedHorizon=${report.skippedHorizon.length}` +
-      `${report.skippedHorizon.length > 0 ? ` [${report.skippedHorizon.join(', ')}]` : ''} ` +
+      `refreshed{${formatBySize(report.refreshedBySize)}} ` +
+      `skippedPublished=${report.skippedPublished.length}${formatDates(report.skippedPublished)} ` +
+      `skippedHorizon=${report.skippedHorizon.length}${formatDates(report.skippedHorizon)} ` +
       `shortages=${report.shortages.length}`,
   );
   return report;

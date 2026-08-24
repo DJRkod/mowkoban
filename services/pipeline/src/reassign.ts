@@ -24,7 +24,7 @@
 import { bucketForSize, sizeForDate } from '@mowkoban/game-core/difficulty';
 
 import { type PipelineDeps } from './deps.js';
-import { rewriteCalendar } from './rewriteCalendar.js';
+import { formatBySize, formatDates, rewriteCalendar } from './rewriteCalendar.js';
 
 export interface ReassignOpts {
   /** The walk starts the day AFTER this date (YYYY-MM-DD, UTC calendar). */
@@ -71,7 +71,6 @@ export async function runReassignCalendar(
   report.scanned = await rewriteCalendar(deps, {
     today: opts.today,
     dryRun,
-    label: 'reassign-calendar',
     // A date is wrong when the board it serves is not the size its date
     // rule calls for.
     needsRewrite: (day, date) => day.level.size.rows !== sizeForDate(date),
@@ -107,16 +106,11 @@ export async function runReassignCalendar(
     },
   });
 
-  const bySize = Object.entries(report.reassignedBySize)
-    .sort((a, b) => Number(a[0]) - Number(b[0]))
-    .map(([size, count]) => `${size}x${size}=${count}`)
-    .join(' ');
   deps.log(
     `${tag}reassign-calendar: scanned=${report.scanned} alreadyCorrect=${report.alreadyCorrect} ` +
-      `reassigned{${bySize}} skippedPublished=${report.skippedPublished.length}` +
-      `${report.skippedPublished.length > 0 ? ` [${report.skippedPublished.join(', ')}]` : ''} ` +
-      `skippedHorizon=${report.skippedHorizon.length}` +
-      `${report.skippedHorizon.length > 0 ? ` [${report.skippedHorizon.join(', ')}]` : ''} ` +
+      `reassigned{${formatBySize(report.reassignedBySize)}} ` +
+      `skippedPublished=${report.skippedPublished.length}${formatDates(report.skippedPublished)} ` +
+      `skippedHorizon=${report.skippedHorizon.length}${formatDates(report.skippedHorizon)} ` +
       `shortages=${report.shortages.length}`,
   );
   return report;

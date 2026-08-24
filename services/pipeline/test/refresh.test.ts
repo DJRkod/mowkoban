@@ -17,30 +17,12 @@ import { GENERATOR_VERSION } from '@mowkoban/game-core/generate';
 import { runGenerate } from '../src/generate.js';
 import { runAssignCalendar } from '../src/assign.js';
 import { runRefreshCalendar } from '../src/refresh.js';
-import {
-  addDaysISO,
-  isPoolItem,
-  poolKey,
-  type DayItem,
-  type PoolItem,
-} from '../src/layout.js';
-import { FakeBankTable } from './fakes/dynamo.js';
-import { dayItems, makeDeps } from './helpers.js';
+import { addDaysISO, poolKey, type DayItem } from '../src/layout.js';
+import { dayItems, makeDeps, poolItems, raw } from './helpers.js';
 
 /** Tuesday; the walk starts tomorrow (2026-09-02). */
 const TODAY = '2026-09-01';
 const CALENDAR_DAYS = 40;
-
-function poolItems(bank: FakeBankTable): PoolItem[] {
-  return [...bank.items.values()].filter(isPoolItem) as unknown as PoolItem[];
-}
-
-/** Raw (uncloned) item — fixture mutations go straight into the fake. */
-function raw(bank: FakeBankTable, key: string): Record<string, unknown> {
-  const item = bank.items.get(key);
-  if (item === undefined) throw new Error(`Fixture expected item ${key}`);
-  return item;
-}
 
 /**
  * Bank + calendar assigned from pre-fix boards, plus current spares.
@@ -171,13 +153,11 @@ describe('refresh-calendar', () => {
   it('never hands a released superseded board back out later in the same run', async () => {
     const { deps, bank } = fx;
     await runRefreshCalendar(deps, { today: TODAY });
-    const served = dayItems(bank)
-      .filter((d) => d.date >= addDaysISO(TODAY, 7))
-      .map((d) => d.signature);
-    expect(new Set(served).size).toBe(served.length);
-    for (const signature of served) {
-      const day = dayItems(bank).find((d) => d.signature === signature)!;
-      expect(raw(bank, poolKey(day.bucket, signature))['generatorVersion']).toBe(
+    const served = dayItems(bank).filter((d) => d.date >= addDaysISO(TODAY, HORIZON_SKIPS + 1));
+    const signatures = served.map((d) => d.signature);
+    expect(new Set(signatures).size, 'a board was served on two dates').toBe(signatures.length);
+    for (const day of served) {
+      expect(raw(bank, poolKey(day.bucket, day.signature))['generatorVersion']).toBe(
         GENERATOR_VERSION,
       );
     }

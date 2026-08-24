@@ -35,6 +35,19 @@ import { HORIZON_DAYS } from './publish.js';
 
 const MAX_LOOKAHEAD_DAYS = 4000;
 
+/** `{ '13': 37, '14': 35 }` -> `13x13=37 14x14=35`, for a command's summary line. */
+export function formatBySize(counts: Record<string, number>): string {
+  return Object.entries(counts)
+    .sort((a, b) => Number(a[0]) - Number(b[0]))
+    .map(([size, count]) => `${size}x${size}=${count}`)
+    .join(' ');
+}
+
+/** `[a, b]` -> ` [a, b]` for a summary line, or nothing when empty. */
+export function formatDates(dates: string[]): string {
+  return dates.length > 0 ? ` [${dates.join(', ')}]` : '';
+}
+
 /** What the walk decided about one date. Exactly one per scanned date. */
 export type RewriteOutcome =
   | 'alreadyCorrect'
@@ -59,8 +72,6 @@ export interface RewriteSpec {
   today: string;
   /** Read-only mode: classify and count, write nothing. */
   dryRun?: boolean;
-  /** Command name, for log lines. */
-  label: string;
   /** True when this date is serving the wrong board and should be swapped. */
   needsRewrite(day: DayItem, date: string): boolean;
   /** Which pool the replacement must come from. */
