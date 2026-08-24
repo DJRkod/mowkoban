@@ -470,6 +470,81 @@ describe('depth-report', () => {
   });
 });
 
+describe('spare inventory counts only assignable boards', () => {
+  it('excludes superseded-generator boards from poolCounts and tallies them separately', async () => {
+    const { deps, bank } = makeDeps();
+    const generated = await seedBank(deps);
+    const staled = makeStale(bank, (signature) => signature.startsWith('0') || signature.startsWith('1'));
+    expect(staled).toBeGreaterThan(0);
+    expect(staled).toBeLessThan(generated.banked);
+
+    const report = await runDepthReport(deps, { today: TODAY, thresholdDays: 1 });
+    const assignable = report.poolCounts.reduce((a, b) => a + b, 0);
+    const stale = report.stalePoolCounts.reduce((a, b) => a + b, 0);
+
+    expect(assignable).toBe(generated.banked - staled);
+    expect(stale).toBe(staled);
+    // The two together account for every unscheduled item, so an operator
+    // seeing spares drop can tell retired inventory from lost inventory.
+    expect(assignable + stale).toBe(generated.banked);
+  });
+
+  it('a bucket whose only spares are superseded reports zero and trips the low-reservoir notice', async () => {
+    const { deps, bank } = makeDeps();
+    await seedBank(deps);
+    makeStale(bank);
+
+    const report = await runDepthReport(deps, { today: TODAY, thresholdDays: 1 });
+    expect(report.poolCounts.every((c) => c === 0)).toBe(true);
+    expect(report.stalePoolCounts.reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
+
+    const { composeReservoirNotice } = await import('../src/metrics.js');
+    const notice = composeReservoirNotice(report);
+    expect(notice, 'an all-superseded pool must not read as healthy').toBeDefined();
+    expect(notice).toContain('Only 0 new 6x6');
+  });
+
+  it('the emitted PoolSpareLevels metric carries the narrowed count, not the raw unscheduled count', async () => {
+    // The report is not the thing that pages anyone — the metric is.
+    const { publishAndVerify } = await import('../src/handler.js');
+    const { deps, bank } = makeDeps();
+    await seedBank(deps, 90);
+    await runAssignCalendar(deps, { startDate: TODAY, days: 30 });
+    makeStale(bank);
+
+    const putInputs: Array<Record<string, unknown>> = [];
+    const cw = {
+      send: (command: { input: Record<string, unknown> }) => {
+        putInputs.push(command.input);
+        return Promise.resolve({});
+      },
+    };
+    await publishAndVerify(deps, TODAY, cw as never);
+    const input = putInputs[0]! as {
+      MetricData: Array<{ MetricName: string; Value: number }>;
+    };
+    const poolMetrics = input.MetricData.filter((m) => m.MetricName === 'PoolSpareLevels');
+    expect(poolMetrics).toHaveLength(11);
+    for (const metric of poolMetrics) {
+      expect(metric.Value, 'a superseded board must not be reported as a spare').toBe(0);
+    }
+  });
+
+  it('leaves futureDays and the threshold semantics alone', async () => {
+    const { deps, bank } = makeDeps();
+    await seedBank(deps);
+    await runAssignCalendar(deps, { startDate: TODAY, days: 30 });
+    makeStale(bank);
+
+    const below = await runDepthReport(deps, { today: TODAY, thresholdDays: 31 });
+    expect(below.futureDays).toBe(30);
+    expect(below.ok).toBe(false);
+    const at = await runDepthReport(deps, { today: TODAY, thresholdDays: 30 });
+    expect(at.futureDays).toBe(30);
+    expect(at.ok).toBe(true);
+  });
+});
+
 describe('depth metrics (daily Lambda)', () => {
   it('publishAndVerify publishes BankFutureDays and 11 PoolSpareLevels series', async () => {
     const { publishAndVerify } = await import('../src/handler.js');
@@ -528,6 +603,7 @@ describe('human-readable reservoir notices', () => {
       composeReservoirNotice({
         futureDays: 1095,
         poolCounts: [15, 15, 16, 15, 15, 14, 14, 12, 13, 12, 11],
+        stalePoolCounts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         ok: true,
       }),
     ).toBeUndefined();
@@ -538,6 +614,7 @@ describe('human-readable reservoir notices', () => {
     const notice = composeReservoirNotice({
       futureDays: 1095,
       poolCounts: [8, 15, 16, 15, 15, 14, 1, 12, 2, 13, 12],
+      stalePoolCounts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       ok: true,
     })!;
     expect(notice).toContain('Only 8 new 6x6 (Monday) puzzles remain');
@@ -555,6 +632,7 @@ describe('human-readable reservoir notices', () => {
     const notice = composeReservoirNotice({
       futureDays: 90,
       poolCounts: [15, 15, 16, 15, 15, 14, 14, 12, 13, 12, 11],
+      stalePoolCounts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       ok: false,
     })!;
     expect(notice).toContain('Only 90 future days of the puzzle calendar remain assigned');
@@ -572,16 +650,16 @@ describe('human-readable reservoir notices', () => {
     const logs: string[] = [];
     const log = (line: string) => logs.push(line);
 
-    await notifyIfLow(sns as never, 'arn:topic', { futureDays: 1095, poolCounts: [15, 15, 16, 15, 15, 14, 14, 12, 13, 12, 11], ok: true }, log);
+    await notifyIfLow(sns as never, 'arn:topic', { futureDays: 1095, poolCounts: [15, 15, 16, 15, 15, 14, 14, 12, 13, 12, 11], stalePoolCounts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], ok: true }, log);
     expect(published).toHaveLength(0);
 
-    await notifyIfLow(sns as never, 'arn:topic', { futureDays: 1095, poolCounts: [9, 15, 16, 15, 15, 14, 14, 12, 13, 12, 11], ok: true }, log);
+    await notifyIfLow(sns as never, 'arn:topic', { futureDays: 1095, poolCounts: [9, 15, 16, 15, 15, 14, 14, 12, 13, 12, 11], stalePoolCounts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], ok: true }, log);
     expect(published).toHaveLength(1);
     expect(published[0]!['TopicArn']).toBe('arn:topic');
     expect(published[0]!['Subject']).toBe('Mowkoban: level reservoir low');
     expect(published[0]!['Message']).toContain('Only 9 new 6x6 (Monday) puzzles remain');
 
-    await notifyIfLow(sns as never, undefined, { futureDays: 1095, poolCounts: [9, 15, 16, 15, 15, 14, 14, 12, 13, 12, 11], ok: true }, log);
+    await notifyIfLow(sns as never, undefined, { futureDays: 1095, poolCounts: [9, 15, 16, 15, 15, 14, 14, 12, 13, 12, 11], stalePoolCounts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], ok: true }, log);
     expect(published).toHaveLength(1);
     expect(logs.some((l) => l.includes('ALARM_TOPIC_ARN unset'))).toBe(true);
   });
