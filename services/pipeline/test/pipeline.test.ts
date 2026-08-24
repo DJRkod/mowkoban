@@ -179,20 +179,91 @@ describe('generator version stamp', () => {
     expect('generatorVersion' in pickBankRecordFields(unstamped)).toBe(false);
   });
 
-  it('a pre-stamp pool item still reads and assigns, and reaches the day item unstamped', async () => {
+  it('a pre-stamp pool item reads without throwing, and its absence is detectable', async () => {
     // The bank holds ~1,410 items written before this field existed.
     // Absence is the pre-fix signal the refresh command reads, not a gap
-    // to backfill, so nothing may throw on it.
+    // to backfill, so nothing may throw on it. Whether such a board is
+    // *assignable* is a separate question, answered by the
+    // stale-generator block below — it is not.
     const { deps, bank } = makeDeps();
     await seedBank(deps);
     for (const [key, item] of bank.items) {
       if (key.startsWith('pool#')) delete (item as Record<string, unknown>)['generatorVersion'];
     }
-    const report = await runAssignCalendar(deps, { startDate: TODAY, days: 3 });
-    expect(report.assigned).toBe(3);
-    for (const day of dayItems(bank)) {
-      expect(day.generatorVersion).toBeUndefined();
+    const pools = [...bank.items.values()].filter(isPoolItem) as unknown as PoolItem[];
+    expect(pools.length).toBeGreaterThan(0);
+    for (const item of pools) {
+      expect(item.generatorVersion).toBeUndefined();
+      expect(item.generatorVersion === GENERATOR_VERSION).toBe(false);
     }
+    // Reads that do not care about the stamp keep working over it.
+    await expect(runDepthReport(deps, { today: TODAY, thresholdDays: 1 })).resolves.toBeDefined();
+  });
+});
+
+/** Strip the stamp from banked pool items, making them read as pre-fix. */
+function makeStale(bank: { items: Map<string, Record<string, unknown>> }, predicate: (signature: string) => boolean = () => true): number {
+  let staled = 0;
+  for (const [key, item] of bank.items) {
+    if (!key.startsWith('pool#')) continue;
+    const signature = String(item['signature']);
+    if (!predicate(signature)) continue;
+    delete item['generatorVersion'];
+    staled++;
+  }
+  return staled;
+}
+
+describe('stale-generator boards are never assigned to a fresh date', () => {
+  it('a pool of only pre-fix boards produces a shortage, not an assignment', async () => {
+    const { deps, bank, logs } = makeDeps();
+    await seedBank(deps);
+    expect(makeStale(bank)).toBeGreaterThan(0);
+
+    const report = await runAssignCalendar(deps, { startDate: TODAY, days: 5 });
+    expect(report.assigned).toBe(0);
+    expect(report.shortages).toHaveLength(5);
+    expect(dayItems(bank)).toHaveLength(0);
+    expect(logs.some((l) => l.includes('SHORTAGE'))).toBe(true);
+  });
+
+  it('picks a current board over a pre-fix one that comes first in candidate order', async () => {
+    const { deps, bank } = makeDeps();
+    await seedBank(deps);
+
+    // Bucket 0 (6x6) serves TODAY, a Monday. Stale every candidate in that
+    // bucket except the last one in index order, so the only assignable
+    // board is the one the walk reaches last.
+    const size = sizeForDate(TODAY);
+    const bucket = bucketForSize(size, size);
+    const index = bank.get('pool-index') as unknown as { buckets: Record<string, string[]> };
+    const candidates = index.buckets[String(bucket)]!;
+    expect(candidates.length).toBeGreaterThan(1);
+    const survivor = candidates[candidates.length - 1]!;
+    makeStale(bank, (signature) => signature !== survivor);
+
+    const report = await runAssignCalendar(deps, { startDate: TODAY, days: 1 });
+    expect(report.assigned).toBe(1);
+    const days = dayItems(bank);
+    expect(days).toHaveLength(1);
+    expect(days[0]!.signature).toBe(survivor);
+    expect(days[0]!.generatorVersion).toBe(GENERATOR_VERSION);
+  });
+
+  it('an already-filled date is still skipped rather than re-examined', async () => {
+    const { deps, bank } = makeDeps();
+    await seedBank(deps);
+    const first = await runAssignCalendar(deps, { startDate: TODAY, days: 2 });
+    expect(first.assigned).toBe(2);
+
+    // Everything left in the pool goes stale; the two filled dates must be
+    // untouched rather than re-evaluated against the new filter.
+    makeStale(bank);
+    const second = await runAssignCalendar(deps, { startDate: TODAY, days: 2 });
+    expect(second.skippedExisting).toBe(2);
+    expect(second.assigned).toBe(0);
+    expect(second.shortages).toHaveLength(0);
+    expect(dayItems(bank)).toHaveLength(2);
   });
 });
 

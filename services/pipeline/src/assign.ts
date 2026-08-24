@@ -14,6 +14,7 @@
  */
 import { TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { bucketForSize, sizeForDate } from '@mowkoban/game-core/difficulty';
+import { GENERATOR_VERSION } from '@mowkoban/game-core/generate';
 
 import { getDayItem, getPoolIndex, getPoolItem, isConditionFailure } from './bankIo.js';
 import { send, type PipelineDeps } from './deps.js';
@@ -60,7 +61,15 @@ export async function runAssignCalendar(
       if (consumed.has(signature)) continue;
       const key = poolKey(bucket, signature);
       const pool = await getPoolItem(deps, key);
+      // A board built by a superseded generator is not assignable, even
+      // though it is unscheduled and otherwise valid. `refresh-calendar`
+      // releases such boards back to spare when it swaps a date off them;
+      // without this filter they would be handed straight back out to the
+      // next unfilled date, reintroducing exactly what the swap removed.
+      // An all-stale bucket therefore presents as a shortage, which the
+      // report and the CLI's nonzero exit already handle.
       if (pool === undefined || pool.scheduled !== undefined) continue;
+      if (pool.generatorVersion !== GENERATOR_VERSION) continue;
 
       const dayItem: DayItem = {
         date,
