@@ -467,6 +467,65 @@ all PASS unless noted:
 
 ---
 
+### Grass-density correction + calendar refresh — 2026-08-24 (plan 2026-08-23-001)
+
+**SWAP COMPLETED 2026-08-24, Jobs Lambda DEPLOYED 15:43Z.** Merged as PR #40
+(`66555b6`). The generator was producing ~1.4 tiles less grass than requested
+on every board; the fix plus a `refresh-calendar` pass moved the whole unplayed
+calendar onto corrected puzzles.
+
+**Sequence run:** `depth-report` → `generate --size N --count M` (eleven runs,
+one per size, sequential — never concurrent) → `refresh-calendar --dry-run` →
+`refresh-calendar` → `cdk deploy MowkobanJobs` → verification.
+
+**Numbers.** Top-up generated 1,469 puzzles, 0 duplicates, 0 rejects. The swap
+rewrote **1,080** dates: `6x6=155 7x7=155 8x8=154 9x9=154 10x10=154 11x11=154
+12x12=36 13x13=36 14x14=35 15x15=35 16x16=12`, with `shortages=0`,
+`skippedPublished=0`, `skippedHorizon=6`. Served density went **78.14% →
+79.23%** across the calendar (79.28% over the 1,080 rewritten dates).
+
+**The dry run and the real run reported identically, field for field** — the
+parity `test/refresh.test.ts` asserts, observed in production.
+
+**Sixteen dates keep their pre-fix boards, permanently and correctly:** the ten
+already played or current (2026-08-15..24) and the six inside the publish
+horizon (2026-08-25..30). Horizon dates may already have an immutable file at
+the CDN with no `publishedAt` stamp, which is exactly why the fence is the
+window and not the flag. Do not "fix" them later; they will simply be served.
+
+**Deploy scope was `--exclusively`, and that mattered.** `MowkobanJobs` depends
+transitively on `MowkobanEdge` → `MowkobanApi`, so a bare
+`cdk deploy MowkobanJobs` pulls the API stack into the deployment. A diff with
+full recovered context showed `MowkobanApi` wanting to **replace** the
+`HttpApi/ANY--api--{proxy+}` Lambda permission — its `SourceArn` moving from
+`${AWS::Region}`/`${AWS::AccountId}` tokens to literals, a side effect of
+`domainEnabled=true` pinning the env. That is **pre-existing drift, still
+undeployed**, unrelated to this change, and replacing a live API Gateway
+permission risks 5xx during the swap-out. `--exclusively` confined the deploy
+to the one stack that needed it. **Anyone running `cdk deploy --all` will hit
+that replacement — decide about it deliberately, not as a side effect.**
+
+**Context recovered before deploying, per section 1 step 2:** two alarm
+subscribers and `domainEnabled=true`. Both subscriptions were confirmed present
+*after* the deploy, and all alarms re-checked `OK` with actions enabled.
+
+**Verification run:** 1,096 day items carry 1,096 distinct signatures (no board
+serves two dates); per-size date counts unchanged (sizes preserved); 1,080 items
+stamped `generatorVersion=v2` and exactly the 16 untouchable dates left at v1.
+Final assignable spares `[41,41,41,41,41,41,29,29,29,29,27]`, every bucket well
+above the `PoolSpareAlarm` threshold of 10, with 1,394 superseded boards
+correctly reported as not assignable.
+
+**Known cost: the refresh is O(dates × pool-index size).** For each date the
+candidate loop restarts at index position 0 and issues a `GetItem` for every
+already-scheduled board before reaching a usable one. At 1,080 dates against a
+doubled index that is roughly 190,000 sequential reads, ~25 minutes per pass at
+~1,000 RCU/min. Fine at this scale, and the dry run gives an accurate estimate
+of the real run. If the calendar or the index grows much further, batch the
+candidate reads or prune scheduled entries from the index before re-running.
+
+---
+
 ## 3. Art-swap procedure
 
 The placeholder tile art is a pure-CSS pattern system; the swap procedure is
