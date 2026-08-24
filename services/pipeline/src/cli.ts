@@ -29,6 +29,7 @@ import { realDeps } from './handler.js';
 import { isoDateUTC } from './layout.js';
 import { runPublish, runVerify } from './publish.js';
 import { runReassignCalendar } from './reassign.js';
+import { runRefreshCalendar } from './refresh.js';
 import { MIN_RESULTS_DEFAULT, runRecalibrate, type RecalibrateDeps } from './recalibrate/index.js';
 
 interface Flags {
@@ -133,13 +134,25 @@ async function makeRecalibrateDeps(flags: Flags, deps: PipelineDeps): Promise<Re
   };
 }
 
+/**
+ * Commands whose `--dry-run` is their own read-only pass over the REAL
+ * table rather than the in-memory-fake swap. One set drives the dep
+ * choice, the flag warning, and the USAGE note below — three separate
+ * `command === '...'` checks would be free to drift apart as commands are
+ * added.
+ */
+const REAL_CLIENT_DRY_RUN = new Set(['reassign-calendar', 'refresh-calendar']);
+
+/** Flags the calendar-rewrite commands actually consume. */
+const REWRITE_FLAGS = ['--dry-run', '--today', '--table', '--bucket'];
+
 const USAGE =
   'usage: cli.ts <generate|assign-calendar|publish|verify|depth-report|recalibrate|' +
-  'reassign-calendar|all> [flags]\n' +
+  'reassign-calendar|refresh-calendar|all> [flags]\n' +
   'flags: --dry-run --count N --seed N --size N --years X --start YYYY-MM-DD --min-days N ' +
   '--min-results N --today YYYY-MM-DD --table T --bucket B\n' +
-  'note: for reassign-calendar, --dry-run is a read-only pass over the REAL table ' +
-  '(zero writes), not the in-memory-fake swap the other commands use';
+  `note: for ${[...REAL_CLIENT_DRY_RUN].join(' and ')}, --dry-run is a read-only pass over ` +
+  'the REAL table (zero writes), not the in-memory-fake swap the other commands use';
 
 async function main(): Promise<number> {
   const { command: parsed, flags, seen } = parseArgs(process.argv.slice(2));
@@ -149,22 +162,23 @@ async function main(): Promise<number> {
     console.error(USAGE);
     return 1;
   }
-  if (command === 'reassign-calendar') {
+  if (REAL_CLIENT_DRY_RUN.has(command)) {
     // The neighboring bank commands all take --start etc.; warn instead of
     // silently ignoring a flag this command does not consume.
-    const consumed = new Set(['--dry-run', '--today', '--table', '--bucket']);
+    const consumed = new Set(REWRITE_FLAGS);
     for (const flag of seen) {
       if (!consumed.has(flag)) {
-        console.error(`warning: reassign-calendar ignores ${flag} (it takes --today, --dry-run, --table)`);
+        console.error(`warning: ${command} ignores ${flag} (it takes --today, --dry-run, --table)`);
       }
     }
   }
-  // reassign-calendar's --dry-run is the command's own read-only mode over
-  // the real clients (KTD4 pre-flight gate) — never the fake swap.
-  const deps =
-    command === 'reassign-calendar'
-      ? await makeDeps({ ...flags, dryRun: false })
-      : await makeDeps(flags);
+  // For the calendar-rewrite commands, --dry-run is the command's own
+  // read-only mode over the real clients (KTD4 pre-flight gate) — never
+  // the fake swap, which would report zeros over an empty table and
+  // manufacture confidence right before a destructive step.
+  const deps = REAL_CLIENT_DRY_RUN.has(command)
+    ? await makeDeps({ ...flags, dryRun: false })
+    : await makeDeps(flags);
   const days = Math.max(1, Math.round(flags.years * 365.25));
   if (flags.dryRun) {
     console.log(
@@ -228,6 +242,14 @@ async function main(): Promise<number> {
     }
     case 'reassign-calendar': {
       const report = await runReassignCalendar(deps, {
+        today: flags.today,
+        dryRun: flags.dryRun,
+      });
+      if (report.shortages.length > 0) failed = true;
+      break;
+    }
+    case 'refresh-calendar': {
+      const report = await runRefreshCalendar(deps, {
         today: flags.today,
         dryRun: flags.dryRun,
       });
