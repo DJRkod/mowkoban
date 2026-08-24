@@ -97,6 +97,11 @@ Naming a slot is therefore how one part of the app declares a dependency on anot
 ### Bank
 The durable store of generated, solver-validated levels and their calendar assignments. Levels enter the Bank in batches from the generator and never leave; assignment marks them scheduled rather than removing them. The Bank is the source of truth for both what can be served (Pools) and what will be served (the assigned calendar).
 
+### Grass density
+The fraction of a level's finished board that is grass or tall grass — that is, mowable — with rock making up the rest. Counted after the tile the player starts on becomes mowed floor, so a level generated at 85% on a 6x6 board carries 30 or 31 mowable tiles out of 36, never 31 plus the start tile. The generator takes a requested density per level and the Bank generates against a fixed set of density and tall-grass recipes, so density is a property chosen per level rather than a global setting.
+
+Density is not the same thing as difficulty, but the two are correlated: a grassier board has fewer rocks, so more tiles are reachable, more steps offer a real choice, and more edges are available to be fenced.
+
 ### Pool
 A board size's reservoir of banked levels not yet assigned to a date — one Pool per square size, 6x6 through 16x16. Monday through Saturday each draw from one fixed size's Pool (6x6 smallest, growing one size per day to 11x11); Sundays draw from the 12x12–16x16 Pools by which Sunday of the month the date is (the Sunday ramp). A drained Pool means no fresh levels of that size remain. Levels leave a Pool only by being assigned to a calendar date whose size rule matches.
 *Avoid:* reservoir, bucket (as user-facing terms)
