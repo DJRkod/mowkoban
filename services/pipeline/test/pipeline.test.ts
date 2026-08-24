@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
-import { generateLevel } from '@mowkoban/game-core/generate';
+import { generateLevel, GENERATOR_VERSION } from '@mowkoban/game-core/generate';
 import { bucketForSize, sizeForDate } from '@mowkoban/game-core/difficulty';
 
 import { runGenerate, type GenerateDeps } from '../src/generate.js';
 import { runAssignCalendar } from '../src/assign.js';
 import { runPublish, runVerify } from '../src/publish.js';
 import { runDepthReport } from '../src/depth.js';
-import { addDaysISO, isPoolItem, type PoolItem } from '../src/layout.js';
+import {
+  addDaysISO,
+  isPoolItem,
+  pickBankRecordFields,
+  type BankRecordFields,
+  type PoolItem,
+} from '../src/layout.js';
 import { dayItems, makeDeps } from './helpers.js';
 
 const TODAY = '2026-09-07';
@@ -89,6 +95,103 @@ describe('generate', () => {
     expect(report.banked).toBe(19);
     for (const item of bank.items.values()) {
       expect(item['signature']).not.toBe(corruptedSignature);
+    }
+  });
+});
+
+describe('generator version stamp', () => {
+  it('the version constant is a real value, so the assertions below cannot pass vacuously', () => {
+    // Without this, an unexported or renamed GENERATOR_VERSION imports as
+    // undefined and every `toBe(GENERATOR_VERSION)` below compares
+    // undefined to undefined and goes green against a field that was never
+    // written. Observed while building this block.
+    expect(typeof GENERATOR_VERSION).toBe('string');
+    expect(GENERATOR_VERSION.length).toBeGreaterThan(0);
+  });
+
+  it('every banked pool item records the generator that built it', async () => {
+    const { deps, bank } = makeDeps();
+    await runGenerate(deps, { count: 12, baseSeed: 4242 });
+    const pools = [...bank.items.values()].filter(isPoolItem) as unknown as PoolItem[];
+    expect(pools.length).toBeGreaterThan(0);
+    for (const item of pools) {
+      expect(item.generatorVersion).toBeDefined();
+      expect(item.generatorVersion).toBe(GENERATOR_VERSION);
+    }
+  });
+
+  it('the stamp survives the pool-to-day copy on assignment', async () => {
+    const { deps, bank } = makeDeps();
+    await seedBank(deps);
+    await runAssignCalendar(deps, { startDate: TODAY, days: 7 });
+    const days = dayItems(bank);
+    expect(days).toHaveLength(7);
+    for (const day of days) {
+      expect(day.generatorVersion, `${day.date} lost the stamp on assignment`).toBeDefined();
+      expect(day.generatorVersion).toBe(GENERATOR_VERSION);
+    }
+  });
+
+  it('copies exactly the shared bank record fields, no more and no less', () => {
+    // Pinned as a key set rather than spot-checked: this function is the
+    // single copy point from pool item to day item, so a field added to
+    // BankRecordFields and forgotten here vanishes silently at assignment.
+    const record: BankRecordFields = {
+      signature: 'sig',
+      bucket: 0,
+      seed: 1,
+      level: { size: { rows: 6, cols: 6 }, grid: [], start: { row: 0, col: 0 }, fences: [] },
+      solution: { cells: [], directions: [] },
+      moves: 1,
+      optimalMoves: 1,
+      metrics: {
+        tallGrassCount: 0,
+        fenceCount: 0,
+        routeSelfCrossings: 0,
+        decisionPointDensity: 0,
+      },
+      score: 0,
+      weightsVersion: 'v1',
+      generatorVersion: GENERATOR_VERSION,
+    };
+    expect(Object.keys(pickBankRecordFields(record)).sort()).toEqual([
+      'bucket',
+      'generatorVersion',
+      'level',
+      'metrics',
+      'moves',
+      'optimalMoves',
+      'score',
+      'seed',
+      'signature',
+      'solution',
+      'weightsVersion',
+    ]);
+
+    // An unstamped record must omit the key entirely rather than carry an
+    // explicit undefined: the pipeline's DocumentClient does not set
+    // removeUndefinedValues, so an undefined value throws at marshalling
+    // and every pre-stamp item would fail to assign. The in-memory fake
+    // does not marshal, so this key-absence assertion is the only thing
+    // standing in for that failure.
+    const unstamped: BankRecordFields = { ...record };
+    delete unstamped.generatorVersion;
+    expect('generatorVersion' in pickBankRecordFields(unstamped)).toBe(false);
+  });
+
+  it('a pre-stamp pool item still reads and assigns, and reaches the day item unstamped', async () => {
+    // The bank holds ~1,410 items written before this field existed.
+    // Absence is the pre-fix signal the refresh command reads, not a gap
+    // to backfill, so nothing may throw on it.
+    const { deps, bank } = makeDeps();
+    await seedBank(deps);
+    for (const [key, item] of bank.items) {
+      if (key.startsWith('pool#')) delete (item as Record<string, unknown>)['generatorVersion'];
+    }
+    const report = await runAssignCalendar(deps, { startDate: TODAY, days: 3 });
+    expect(report.assigned).toBe(3);
+    for (const day of dayItems(bank)) {
+      expect(day.generatorVersion).toBeUndefined();
     }
   });
 });

@@ -13,7 +13,12 @@ import {
   difficultyScore,
   type SizeBucket,
 } from '@mowkoban/game-core/difficulty';
-import { generateLevel, validateLevel, type GeneratedLevel } from '@mowkoban/game-core/generate';
+import {
+  generateLevel,
+  GENERATOR_VERSION,
+  validateLevel,
+  type GeneratedLevel,
+} from '@mowkoban/game-core/generate';
 
 import { getPoolIndex, putItem } from './bankIo.js';
 import type { PipelineDeps } from './deps.js';
@@ -173,6 +178,7 @@ export async function runGenerate(deps: PipelineDeps, opts: GenerateOpts): Promi
           metrics: item.metrics,
           score: item.score,
           weightsVersion: DEFAULT_WEIGHTS_V1.version,
+          generatorVersion: GENERATOR_VERSION,
           createdAt,
         };
         return putItem(deps, poolItem as unknown as Record<string, unknown>);

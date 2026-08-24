@@ -50,6 +50,13 @@ export interface BankRecordFields {
   metrics: DifficultyMetrics;
   score: number;
   weightsVersion: string;
+  /**
+   * Which generator built this board (`GENERATOR_VERSION`). Optional
+   * because the field postdates the bank: items written before it exists
+   * carry no stamp, and that absence is a meaningful value — it marks a
+   * board built by the pre-density-fix generator. Never backfill it.
+   */
+  generatorVersion?: string;
 }
 
 export interface PoolItem extends BankRecordFields {
@@ -90,6 +97,14 @@ export function pickBankRecordFields(item: BankRecordFields): BankRecordFields {
     metrics: item.metrics,
     score: item.score,
     weightsVersion: item.weightsVersion,
+    // Spread rather than assigned: the pipeline's DocumentClient does not
+    // set `removeUndefinedValues` (handler.ts), so writing an explicit
+    // `undefined` throws at marshalling. Every pre-stamp pool item would
+    // fail to assign. The in-memory fake does not marshal and would not
+    // catch it, so the shape has to be right here.
+    ...(item.generatorVersion !== undefined
+      ? { generatorVersion: item.generatorVersion }
+      : {}),
   };
 }
 

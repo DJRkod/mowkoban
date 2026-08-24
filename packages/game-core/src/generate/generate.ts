@@ -16,6 +16,26 @@ import { fences as buildFences } from './fences.js';
 import { attachLoops } from './loops.js';
 import { Prng } from './prng.js';
 
+/**
+ * Which generator built a level, stamped onto every banked puzzle beside
+ * `weightsVersion` (services/pipeline/src/layout.ts).
+ *
+ * `v1` is never written: it is the original generator, which shipped
+ * before this constant existed, so **absence means v1**. Roughly 1,410
+ * banked items carry no stamp and are read as v1 rather than backfilled.
+ * `v2` is the first generator whose boards carry the grass density they
+ * were asked for.
+ *
+ * THIS VALUE AND THE GENERATOR'S BEHAVIOUR ARE A HAND-MAINTAINED PAIR.
+ * Nothing can test that a future change remembers to bump it, and the
+ * failure is silent in three places at once: the refresh command's
+ * predicate stops finding stale dates, `assign-calendar` keeps handing out
+ * boards it should skip, and `depth-report` counts them as assignable. If
+ * you change what a level looks like for a given seed and arguments, bump
+ * this. See docs/solutions/best-practices/paired-boundaries-need-an-invariant-test.md.
+ */
+export const GENERATOR_VERSION = 'v2';
+
 /** Thrown for boards smaller than 3x3: they leave nothing to generate. */
 export class BoardTooSmallError extends Error {
   constructor(rows: number, cols: number) {

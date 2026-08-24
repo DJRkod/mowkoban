@@ -5,6 +5,7 @@ export { Prng, splitmix32 } from './prng.js';
 export {
   BoardTooSmallError,
   generateLevel,
+  GENERATOR_VERSION,
   InvalidDensityError,
   type GeneratedLevel,
   type GenerateOptions,
