@@ -167,3 +167,119 @@ describe('tall-grass targeting', () => {
     }
   });
 });
+
+/**
+ * The four density/tall-grass recipes the daily bank generates from
+ * (`services/pipeline/src/generate.ts`), across the eleven banked square
+ * sizes. This is the exact population the density assertions below are
+ * calibrated against — not a random sweep.
+ */
+const BANK_RECIPES: readonly { d: number; t: number }[] = [
+  { d: 0.85, t: 2 },
+  { d: 0.7, t: 4 },
+  { d: 0.9, t: 6 },
+  { d: 0.75, t: 8 },
+];
+const BANK_SIZES: readonly number[] = Array.from({ length: 11 }, (_, i) => i + 6);
+const DENSITY_SEEDS = 12;
+
+/** Mowable tiles on the finished board: grass plus tall grass, start tile excluded. */
+function mowableCount(gl: GeneratedLevel): number {
+  const { grass, tall } = countTiles(gl);
+  return grass + tall;
+}
+
+/** What the generator was asked for, in whole tiles. */
+function requestedTiles(size: number, d: number): number {
+  return Math.round(d * size * size);
+}
+
+/**
+ * `d` is the fraction of the FINISHED board that is mowable — counted after
+ * the tile the player starts on is turned to Mowed. Nothing asserted this
+ * until now, which is why a deterministic every-board shortfall survived
+ * three years: the sibling `t` parameter has an exactness test above, `d`
+ * had none.
+ *
+ * Mutation that kills these tests: drop the `+ 1` from `target` in
+ * `src/generate/generate.ts`. Run 2026-08-23 — mean signed error goes to
+ * -1.542 tiles over 528 boards, and exactly three tests fail, all of them
+ * in this block. The rest of the repo stays green: pipeline 44/44, api
+ * 216/216, web 243/243, and the other 43 tests in this package. So these
+ * are the only guards in the repo standing between the generator and a
+ * silent density drift.
+ */
+describe('density targeting', () => {
+  it('lands unbiased against the requested tile count across the bank recipes', () => {
+    const errors: number[] = [];
+    for (const { d, t } of BANK_RECIPES) {
+      for (const size of BANK_SIZES) {
+        const asked = requestedTiles(size, d);
+        for (let seed = 1; seed <= DENSITY_SEEDS; seed++) {
+          errors.push(mowableCount(generateLevel(size, size, d, t, { seed })) - asked);
+        }
+      }
+    }
+    const mean = errors.reduce((a, b) => a + b, 0) / errors.length;
+    expect(
+      Math.abs(mean),
+      `mean signed error ${mean.toFixed(3)} tiles over ${errors.length} boards`,
+    ).toBeLessThanOrEqual(0.5);
+  }, PROPERTY_TIMEOUT_MS);
+
+  it('no single size-and-recipe combination drifts past the convergence tolerance', () => {
+    for (const { d, t } of BANK_RECIPES) {
+      for (const size of BANK_SIZES) {
+        const asked = requestedTiles(size, d);
+        // The generator accepts any attempt within 1% of board area
+        // (src/generate/generate.ts:141) and keeps its closest of three, so
+        // a combination may sit up to that tolerance off, plus one tile of
+        // rounding. Beyond that is a convergence regression the population
+        // mean above would average away.
+        const bound = Math.max(1, Math.round(0.01 * size * size)) + 1;
+        let total = 0;
+        for (let seed = 1; seed <= DENSITY_SEEDS; seed++) {
+          total += mowableCount(generateLevel(size, size, d, t, { seed })) - asked;
+        }
+        const mean = total / DENSITY_SEEDS;
+        expect(Math.abs(mean), `${size}x${size} d=${d} mean error ${mean.toFixed(2)}`).toBeLessThanOrEqual(bound);
+      }
+    }
+  }, PROPERTY_TIMEOUT_MS);
+
+  it('centres on the requested count where the board cannot represent the request exactly', () => {
+    // 85% of 36 is 30.6, which rounds to 31 mowable tiles. The smallest
+    // board is the hardest case: one tile is 2.8% of it, and splicing a
+    // loop adds tiles two at a time, so the reachable counts near the
+    // target are 29 / 31 / 33 - 30 and 32 do not occur at all. The right
+    // property is therefore distributional, not per-board (see KTD3): the
+    // requested count is where boards land, and the misses sit one loop
+    // either side. Measured over 200 seeds: 29 x20, 31 x178, 33 x2,
+    // mean 30.82. The pre-fix generator averaged 29.97 and never centred.
+    const asked = requestedTiles(6, 0.85);
+    const counts: number[] = [];
+    for (let seed = 1; seed <= 60; seed++) {
+      counts.push(mowableCount(generateLevel(6, 6, 0.85, 2, { seed })));
+    }
+    const onTarget = counts.filter((c) => c === asked).length;
+    expect(onTarget / counts.length, `${onTarget}/${counts.length} boards hit ${asked} exactly`).toBeGreaterThan(0.75);
+
+    const mean = counts.reduce((a, b) => a + b, 0) / counts.length;
+    expect(Math.abs(mean - asked), `mean ${mean.toFixed(2)} vs asked ${asked}`).toBeLessThanOrEqual(0.5);
+
+    // A miss is one spliced loop off, never a systematic drift downward.
+    for (const [i, c] of counts.entries()) {
+      expect(Math.abs(c - asked), `seed ${i + 1} landed on ${c}`).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it('at d=1.0 falls exactly one tile short, because the player has to stand somewhere', () => {
+    // Not a defect and not fixable: the start tile is always Mowed, so a
+    // board can never be 100% mowable. Pinned so a future sweep that runs
+    // up to d=1.0 reads this as the boundary rather than as this bug.
+    for (const size of [6, 9, 12]) {
+      const gl = generateLevel(size, size, 1, 0, { seed: 7 });
+      expect(mowableCount(gl), `${size}x${size} at d=1.0`).toBe(size * size - 1);
+    }
+  });
+});

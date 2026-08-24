@@ -116,7 +116,15 @@ export function generateLevel(
   // Splicing loops turns rocks back into grass, so the first path has to be
   // carved smaller than the target. How much smaller depends on which loops
   // happen to fit, so aim, measure, correct - and keep the closest attempt.
-  const target = clip(Math.round(d * area), 2, area);
+  //
+  // The route is one tile longer than the lawn it produces: `target` is
+  // measured against route-covered tiles (`playable` below), but the start
+  // tile is turned to Mowed afterwards and stops being grass. Aim one tile
+  // high so the finished board carries the requested count. Without the +1
+  // every board came out about 1.5 tiles short of what it was asked for.
+  // At d = 1 the clip absorbs the extra and the board lands one short, which
+  // is correct - the player has to stand somewhere, and that tile is mowed.
+  const target = clip(Math.round(d * area) + 1, 2, area);
   const reserve = t > 0 ? Math.max(4, Math.ceil(2.5 * t)) : 0;
   const lo = 2;
   const hi = Math.max(2, area - reserve);
