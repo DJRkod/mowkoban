@@ -98,7 +98,9 @@ Naming a slot is therefore how one part of the app declares a dependency on anot
 The durable store of generated, solver-validated levels and their calendar assignments. Levels enter the Bank in batches from the generator and never leave; assignment marks them scheduled rather than removing them. The Bank is the source of truth for both what can be served (Pools) and what will be served (the assigned calendar).
 
 ### Grass density
-The fraction of a level's finished board that is grass or tall grass — that is, mowable — with rock making up the rest. Counted after the tile the player starts on becomes mowed floor, so a level generated at 85% on a 6x6 board carries 30 or 31 mowable tiles out of 36, never 31 plus the start tile. The generator takes a requested density per level and the Bank generates against a fixed set of density and tall-grass recipes, so density is a property chosen per level rather than a global setting.
+The fraction of a level's finished board that is grass or tall grass — that is, mowable — with rock making up the rest. Counted after the tile the player starts on becomes mowed floor, so the start square is a cost the requested fraction absorbs rather than an extra tile on top of it. The generator takes a requested density per level and the Bank generates against a fixed set of density and tall-grass recipes, so density is a property chosen per level rather than a global setting.
+
+A requested density is a target, not a guarantee, and the miss is structural rather than sloppy. A small board's granularity is coarse — one tile is a large fraction of it — so many requested fractions have no exact representation. Splicing a loop changes the mowable count two tiles at a time, so the counts a board can actually reach near a given request are spaced apart rather than adjacent, and roughly half the counts in that neighborhood never occur at all. Levels centre on the nearest reachable count, and correctness is judged as an unbiased spread across many levels rather than an exact hit on any one.
 
 Density is not the same thing as difficulty, but the two are correlated: a grassier board has fewer rocks, so more tiles are reachable, more steps offer a real choice, and more edges are available to be fenced.
 
@@ -115,9 +117,21 @@ The rolling window of upcoming dates whose puzzle files are published to the CDN
 A date that enters the Horizon is frozen: its published file is immutable, so the puzzle it serves can never change afterward. The freeze begins when the file is uploaded, not when the date is marked published — a publish interrupted between those two steps leaves a date effectively frozen without carrying the mark. Anything that rewrites future dates therefore treats the whole window as untouchable rather than trusting the mark.
 
 ### Reassignment
-Rewriting the levels already assigned to future dates so they match a changed size rule — distinct from assignment, which only fills empty dates and never overwrites one. A Reassignment swaps a date's level for one drawn from the correct size's Pool and returns the displaced level to its own Pool as spare.
+Rewriting the levels already assigned to future dates so they match a changed size rule — distinct from assignment, which only fills empty dates and never overwrites one. A Reassignment swaps a date's level for one drawn from the correct size's Pool and returns the displaced level to its own Pool as spare. Its sibling is Refresh, which rewrites dates for a different reason; both are Calendar rewrites and share the same safety rules.
 
 A Reassignment never touches a frozen date (see Horizon) and is safe to interrupt and rerun: each date changes all at once or not at all, and dates already matching the rule are left untouched. A level released by one Reassignment is ordinary spare inventory again, eligible for any future date its size serves.
+
+### Refresh
+Rewriting the levels already assigned to future dates so they come from the current generator, after a generator change alters what a level looks like. The sibling of Reassignment: same rewrite, different trigger. Reassignment asks whether a date has the right *size*; Refresh asks whether it was built by the right *generator*, and draws the replacement from the date's existing Pool rather than a different one, so sizes are preserved.
+
+Every banked level records which generator built it, and a level from a superseded generator is not assignable — Pools will not hand it to a fresh date, and it is not counted as spare inventory. That single rule is what lets a Refresh return displaced levels to their Pool as ordinary spare, the way a Reassignment does, without them being handed straight back out.
+
+A Refresh consumes one fresh level per date it rewrites, and after a generator change that is most of the assigned calendar at once — so the top-up beforehand has to cover the whole calendar's worth of demand *plus* enough left over to keep Pools stocked afterward. Size it to demand alone and the Refresh succeeds into an empty Bank, which reads as a supply failure rather than a completed job.
+
+### Calendar rewrite
+The shared operation behind Reassignment and Refresh: walking the assigned future dates in order and swapping the level on each date that fails some test, all-or-nothing per date. The test differs by rewrite; every safety rule is common to both. Frozen dates (see Horizon) are never touched, a level never lands on two dates, a rerun over a finished stretch does nothing, and each rewrite can be run read-only first to report exactly what it would change.
+
+The read-only pass is the operator's gate before a live run and is expected to be reviewed rather than skipped: its counts and the real run's counts are meant to match exactly, so a discrepancy is the signal that something moved underneath.
 
 ## Launch
 
