@@ -22,6 +22,16 @@
   /* tile palette (fallback ground under transparent sprites) */
   --tile-base: #6aa84f;
 
+  /* Route annotations. Tokens rather than literals because each colour is
+     used in two places that must agree: the line on the board (board.css)
+     and the swatch on its toggle (attempt.css). Deliberately NOT themed —
+     these sit on top of whatever art a theme supplies, so they are chosen
+     against the tile palette rather than the surface palette, and stay far
+     apart in both hue and lightness so the two routes remain separable in
+     greyscale and with red-green colour blindness. */
+  --route-optimal: #ffd54d;
+  --route-own: #57d4ff;
+
   /* geometry & motion */
   --radius: 1rem;
   --radius-sm: 0.65rem;

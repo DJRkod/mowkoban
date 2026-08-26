@@ -189,20 +189,21 @@
 }
 
 .attempt__routetoggle--optimal::after {
-  background: #ffd54d;
+  background: var(--route-optimal);
 }
 
 .attempt__routetoggle--own::after {
   /* Dashed, mirroring the line itself. */
   background: repeating-linear-gradient(
     to right,
-    #57d4ff 0 0.28rem,
+    var(--route-own) 0 0.28rem,
     transparent 0.28rem 0.44rem
   );
 }
 
-/* Finished day: the mowed lawn stays on screen, dimmed, with the score card
- * floating over it. z-index 4 clears the board's player marker (3). */
+/* Finished day: the lawn stays on screen, dimmed, with the score card floating
+ * over it — mowed before the date's route is revealed, and the lawn as it was
+ * originally set once it is. z-index 4 clears the board's player marker (3). */
 .attempt__finish {
   position: relative;
   display: flex;
