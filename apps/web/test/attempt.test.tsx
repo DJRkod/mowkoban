@@ -19,6 +19,7 @@ import {
 } from '../src/attempt/date';
 import { archiveDates } from '../src/archive/dates';
 import { ANON_KEY } from '../src/attempt/storage';
+import { resetOverlaysForTest, showOptimalRoute } from '../src/board/overlays';
 import { preloadAllThemeArt } from '../src/styles/themes';
 
 // Spy-wrap preloadAllThemeArt so calls stay observable even after the tiles
@@ -30,6 +31,7 @@ vi.mock('../src/styles/themes', async (importOriginal) => {
 
 const DATE = '2026-08-14';
 const ATTEMPT_KEY = `mowkoban:attempt:${DATE}`;
+const ROUTE_KEY = `mowkoban:route:${DATE}`;
 const HOWTO_KEY = 'mowkoban:howto-seen';
 
 /* 1x3 fixture; start (0,0) is Mowed; solution: R, R (2 moves, optimal 2). */
@@ -68,6 +70,24 @@ function submitCalls(): FetchCall[] {
   return fetchCalls.filter((c) => c.url.includes('/score/submit'));
 }
 
+/** A promise a test can hold open and release on demand. */
+function defer(): { promise: Promise<void>; release: () => void } {
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+}
+
+/** When armed, `/score/submit` waits on this before answering — the only way
+ * to dispose the flow with a submission genuinely in flight. */
+let holdSubmit: ReturnType<typeof defer> | null = null;
+
+/** Same, for `/solution`. Needed only to observe the board WHILE the route is
+ * in flight: `findByTestId` already yields to the microtask queue, so without
+ * a hold there is no such moment to assert against. */
+let holdSolution: ReturnType<typeof defer> | null = null;
+
 function stubFetch() {
   fetchCalls = [];
   vi.stubGlobal(
@@ -84,11 +104,13 @@ function stubFetch() {
         return response(200, { ok: true });
       }
       if (url.includes('/solution?date=')) {
+        if (holdSolution) await holdSolution.promise;
         return solutionResponse
           ? response(200, { date: DATE, directions: solutionResponse })
           : response(404, { code: 'not-found', message: 'no solution', retryable: false });
       }
       if (url.includes('/score/submit')) {
+        if (holdSubmit) await holdSubmit.promise;
         const outcome = submitOutcomes.length > 1 ? submitOutcomes.shift()! : submitOutcomes[0]!;
         if (outcome.kind === 'network') throw new TypeError('network down');
         if (outcome.kind === 'error') return response(outcome.status, outcome.body);
@@ -111,6 +133,11 @@ let clipboardWrites: string[];
 
 beforeEach(() => {
   localStorage.clear();
+  // The overlay flags live in module state, so clearing storage is not enough
+  // to stop one case's toggle from reaching the next.
+  resetOverlaysForTest();
+  holdSubmit = null;
+  holdSolution = null;
   resultResponse = null;
   solutionResponse = null;
   submitOutcomes = [{ kind: 'ok', body: okSubmit }];
@@ -352,12 +379,114 @@ describe('already-played landing (F6)', () => {
     expect(clipboardWrites[0]).toBe(`Mowkoban ${DATE}\n+1 (2:10)\nhttps://mowkoban.com/?s=share`);
     // Entry into replay exists.
     expect(r.getByRole('button', { name: /replay/i })).toBeTruthy();
-    // The recap lawn shows the day COMPLETED: only mowed and rock tiles.
-    for (const tile of Array.from(r.container.querySelectorAll('.tile'))) {
-      expect(tile.className).toMatch(/tile--(mowed|rock)/);
-    }
+    /* R5. This assertion used to read "only mowed and rock tiles" — the day
+     * shown COMPLETED. DATE is archived relative to the test clock, so its
+     * route is revealed, and a revealed board now shows the lawn as it was
+     * SET rather than as it was left. The fixture's two Grass tiles come back.
+     *
+     * The mowed-lawn recap is not gone; it moved to the dates that still have
+     * nothing to annotate. See the current-puzzle case below (AE1). */
+    const tileClasses = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
+    expect(tileClasses.some((c) => /tile--grass/.test(c)), 'the archived lawn is still flat').toBe(
+      true,
+    );
     // No stored FinalPose in this scenario → mower falls back to the start.
     expect(r.container.querySelector('[data-row="0"][data-col="0"]')?.getAttribute('aria-label')).toContain('player');
+  });
+
+  /* R5/R6/KTD3/KTD4: which lawn a completed board shows.
+   *
+   * The gate is `revealed()` — the synchronous date/clock predicate — and not
+   * `solution()`, the fetched route. Gating tiles on the fetch would render
+   * the mowed lawn first and visibly flip it to grass a moment later; gating
+   * on the predicate means only the gold line arrives late.
+   */
+  describe('the lawn under a completed board (R5, R6)', () => {
+    it('AE1: a date with no revealed route keeps the mowed lawn', async () => {
+      const future = '2099-01-01';
+      resultResponse = {
+        date: future, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false,
+      };
+      const r = render(() => <AttemptFlow date={future} today={future} />);
+      await r.findByTestId('attempt-recap');
+
+      for (const tile of Array.from(r.container.querySelectorAll('.tile'))) {
+        expect(tile.className).toMatch(/tile--(mowed|rock)/);
+      }
+    });
+
+    it('a revealed date shows the lawn as it was set', async () => {
+      resultResponse = {
+        date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false,
+      };
+      solutionResponse = ['R', 'R'];
+      const r = renderFlow();
+      await r.findByTestId('attempt-recap');
+
+      const classes = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
+      // The fixture is ['Mowed', 'Grass', 'Grass'].
+      expect(classes.filter((c) => /tile--grass/.test(c))).toHaveLength(2);
+      expect(classes.filter((c) => /tile--mowed/.test(c))).toHaveLength(1);
+    });
+
+    /* This was one test, and it could not fail. It snapshotted the tiles after
+     * `findByTestId` had already let the fetch land, so its "before" was not
+     * before anything — only the trivial second half proved anything, and the
+     * test above it already proved that.
+     *
+     * Split in two, because the two halves need opposite setups. The mutation
+     * guard needs NO route at all; the byte-identity check needs one held. */
+    it('the lawn is original even when no route is ever served', async () => {
+      // solutionResponse stays null, so the stub 404s and solution() is pinned
+      // at null for the test's lifetime. A lawn re-gated on solution() would
+      // therefore stay mowed forever — no timing, no window, just red.
+      resultResponse = {
+        date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false,
+      };
+      const r = renderFlow();
+      await r.findByTestId('attempt-recap');
+
+      const classes = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
+      expect(classes.filter((c) => /tile--grass/.test(c)), 'the lawn waited on a route').toHaveLength(2);
+      expect(r.container.querySelector('.board__path')).toBeNull();
+    });
+
+    it('the route arriving does not disturb the tiles', async () => {
+      resultResponse = {
+        date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false,
+      };
+      solutionResponse = ['R', 'R'];
+      holdSolution = defer();
+      const r = renderFlow();
+      await r.findByTestId('attempt-recap');
+
+      // A real in-flight window, because the fetch is held open.
+      const before = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
+      expect(before.filter((c) => /tile--grass/.test(c))).toHaveLength(2);
+      expect(r.container.querySelector('.board__path'), 'precondition: route not in yet').toBeNull();
+
+      holdSolution.release();
+      await vi.waitFor(() => expect(r.container.querySelector('.board__path')).toBeTruthy());
+
+      const after = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
+      expect(after, 'the tiles moved when the route landed').toEqual(before);
+    });
+
+    it('R7: the mower keeps its stored finishing pose on the original lawn', async () => {
+      localStorage.setItem(
+        `mowkoban:final:${DATE}`,
+        JSON.stringify({ row: 0, col: 2, facing: 'R' }),
+      );
+      resultResponse = {
+        date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false,
+      };
+      const r = renderFlow();
+      await r.findByTestId('attempt-recap');
+
+      expect(
+        r.container.querySelector('[data-row="0"][data-col="2"]')?.getAttribute('aria-label'),
+      ).toContain('player');
+    });
   });
 
   it('an archived recap draws the optimal-path line; Replay never shows annotations', async () => {
@@ -369,7 +498,10 @@ describe('already-played landing (F6)', () => {
     await r.findByTestId('attempt-recap');
 
     await vi.waitFor(() => expect(r.container.querySelector('.board__path')).toBeTruthy());
-    expect(r.container.textContent).toMatch(/gold line traces the optimal route/i);
+    // Wording, not a commitment: the note's job is to caption the annotation.
+    // "One optimal route" replaces "the optimal route" because a level can have
+    // several minimal routes and the line only ever draws one of them.
+    expect(r.container.textContent).toMatch(/one optimal route is shown/i);
 
     // Replay: the same day, the same solution available — and NO annotations.
     fireEvent.click(r.getByRole('button', { name: /replay/i }));
@@ -761,6 +893,27 @@ describe('Open Beta surfaces (U4)', () => {
     expect(result.textContent).not.toMatch(/recorded late/i);
   });
 
+  /* The lateness commitment, which until now had only a NEGATIVE guard: the
+   * beta test above proves the note is suppressed, and nothing proved it ever
+   * appears. That was survivable while the archive view warned up front; R1
+   * removed that banner, so this line and the archive list's row tag are the
+   * whole of what tells a player their result did not count.
+   *
+   * Matched at commitment level, not pinned to the sentence: what must hold is
+   * that the screen says the result is late and outside the window, however it
+   * is phrased (docs/solutions/best-practices/user-facing-copy-is-a-tested-contract.md). */
+  it('a late result says so on the result screen', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    submitOutcomes = [{ kind: 'ok', body: { ...okSubmit, late: true } }];
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    const result = await r.findByTestId('attempt-result');
+    expect(result.querySelector('.attempt__late'), 'the late note never rendered').toBeTruthy();
+    expect(result.textContent).toMatch(/late/i);
+    expect(result.textContent).toMatch(/outside the daily window/i);
+  });
+
   it('the recap renders the beta note from the stored result', async () => {
     resultResponse = {
       date: DATE,
@@ -942,6 +1095,83 @@ describe('rollover does not interrupt a run in progress', () => {
   });
 });
 
+/* R1/R9/KTD1: a finished view holds ONE reveal state for its whole life.
+ *
+ * `revealed()` is re-derived from a 1s tick; TodayView arms its rollover at
+ * nextReleaseMs + 1000. A daily recap on screen at midnight therefore sat in a
+ * window where its own reveal predicate had flipped but nothing had swapped it
+ * out yet — it repainted to the original lawn and grew route controls for about
+ * a second. These mount AttemptFlow directly so the sampling is tested on its
+ * own, without TodayView's rollover racing it.
+ */
+describe('the reveal state a finished view was opened with (R1, R9)', () => {
+  /** Successor of DAILY is 2026-09-15, so DAILY reveals at that release. */
+  const DAILY = '2026-09-14';
+  const RELEASE_OF_SUCCESSOR = releaseInstantMs('2026-09-15');
+
+  function mountRecapBeforeReveal() {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(new Date(RELEASE_OF_SUCCESSOR - 60_000));
+    resultResponse = {
+      date: DAILY, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false,
+    };
+    solutionResponse = ['R', 'R'];
+    return render(() => <AttemptFlow date={DAILY} />);
+  }
+
+  it('AE1: a recap opened before the reveal keeps its mowed lawn across the instant', async () => {
+    const r = mountRecapBeforeReveal();
+    await r.findByTestId('attempt-recap');
+    const before = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
+    expect(before.every((c) => /tile--(mowed|rock)/.test(c)), 'precondition: opened mowed').toBe(true);
+
+    await vi.advanceTimersByTimeAsync(61_000 + 2_000);
+
+    const after = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
+    expect(after, 'the lawn repainted under a player already looking at it').toEqual(before);
+  });
+
+  it('AE6: that recap grows no route line and no controls across the instant', async () => {
+    const r = mountRecapBeforeReveal();
+    await r.findByTestId('attempt-recap');
+    expect(r.queryByTestId('route-controls'), 'precondition: opened without controls').toBeNull();
+
+    await vi.advanceTimersByTimeAsync(61_000 + 2_000);
+
+    // Both overlay flags default ON, so a live gate here would not just add a
+    // toggle — it would paint route lines across the mowed board.
+    expect(r.container.querySelector('.board__path'), 'a route was drawn on a mowed lawn').toBeNull();
+    expect(r.queryByTestId('route-controls')).toBeNull();
+  });
+
+  it('AE1: an archived date opened after its reveal shows the original lawn and its controls', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(new Date(RELEASE_OF_SUCCESSOR + 60_000));
+    resultResponse = {
+      date: DAILY, moves: 2, optimalMoves: 2, wasted: 0, timeMs: 70000, late: false,
+    };
+    solutionResponse = ['R', 'R'];
+    const r = render(() => <AttemptFlow date={DAILY} />);
+    await r.findByTestId('attempt-recap');
+
+    const classes = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
+    expect(classes.filter((c) => /tile--grass/.test(c))).toHaveLength(2);
+    expect(r.queryByTestId('route-controls')).toBeTruthy();
+    await vi.waitFor(() => expect(r.container.querySelector('.board__path--optimal')).toBeTruthy());
+  });
+
+  it('R7: the mower keeps its stored pose across the reveal instant', async () => {
+    localStorage.setItem(`mowkoban:final:${DAILY}`, JSON.stringify({ row: 0, col: 2, facing: 'R' }));
+    const r = mountRecapBeforeReveal();
+    await r.findByTestId('attempt-recap');
+    await vi.advanceTimersByTimeAsync(61_000 + 2_000);
+
+    expect(
+      r.container.querySelector('[data-row="0"][data-col="2"]')?.getAttribute('aria-label'),
+    ).toContain('player');
+  });
+});
+
 /* ---- 003 U3: the all-player average on result and recap ----------------- */
 
 /**
@@ -967,6 +1197,284 @@ const PRE_CHANGE_RECAP_DOM =
   '</div>' +
   '<p class="attempt__links"><a href="#/archive">Archive</a> <a href="#/leaderboard">Leaderboard</a></p>' +
   '</section>';
+
+/* U3/KTD1: WHEN the player's own route is stored.
+ *
+ * The obvious site is finish(), beside saveFinalPose, where the move list is
+ * complete and legal. That is the wrong site. A completed run whose submission
+ * comes back `already-played` never becomes this date's result -- the recap
+ * that renders belongs to an earlier run, quite possibly from another device
+ * with a different move count. Storing at completion would leave that recap
+ * drawing a route the score beside it contradicts.
+ *
+ * recorded() is the only site where the stored result and the move list are
+ * known to be the same run, so these tests pin the negative cases as hard as
+ * the positive one.
+ */
+/* U6: the annotation controls on a completed board. */
+describe('route overlays and their toggles (R8-R11, R14)', () => {
+  const REVEALED = {
+    date: DATE, moves: 2, optimalMoves: 2, wasted: 0, timeMs: 70000, late: false,
+  } satisfies ResultResponse;
+
+  /** Land on an archived recap with a revealed route. */
+  async function recapWithRoute(ownRoute?: Direction[]) {
+    if (ownRoute) localStorage.setItem(ROUTE_KEY, JSON.stringify(ownRoute));
+    resultResponse = REVEALED;
+    solutionResponse = ['R', 'R'];
+    const r = renderFlow();
+    await r.findByTestId('attempt-recap');
+    await vi.waitFor(() => expect(r.container.querySelector('.board__path--optimal')).toBeTruthy());
+    return r;
+  }
+
+  it('R11: both routes draw by default when this device holds one', async () => {
+    const r = await recapWithRoute(['R', 'R']);
+    expect(r.container.querySelector('.board__path--optimal')).toBeTruthy();
+    expect(r.container.querySelector('.board__path--own')).toBeTruthy();
+  });
+
+  it('AE2: with no stored route the own toggle is absent, not disabled', async () => {
+    const r = await recapWithRoute();
+    const controls = r.getByTestId('route-controls');
+    expect(controls.textContent).toContain('Optimal route');
+    expect(controls.textContent, 'a toggle the player cannot act on').not.toContain('Your route');
+    expect(controls.querySelectorAll('input')).toHaveLength(1);
+    expect(r.container.querySelector('.board__path--own')).toBeNull();
+  });
+
+  /* KTD2. The stored route is three moves; the recorded result is two. They
+   * are not the same run, so drawing it would put a three-step line beside a
+   * two-move score. A presence check would render it. */
+  it('KTD2: a route whose length disagrees with the result is refused', async () => {
+    const r = await recapWithRoute(['R', 'R', 'D']);
+    expect(r.container.querySelector('.board__path--own')).toBeNull();
+    expect(r.getByTestId('route-controls').textContent).not.toContain('Your route');
+  });
+
+  it('AE4: switching a route off removes only that route', async () => {
+    const r = await recapWithRoute(['R', 'R']);
+    const optimal = r.getByRole('checkbox', { name: /optimal route/i });
+    fireEvent.click(optimal);
+
+    expect(r.container.querySelector('.board__path--optimal')).toBeNull();
+    expect(r.container.querySelector('.board__path--own'), 'the own route went too').toBeTruthy();
+    // The caption goes with the line it captions.
+    expect(r.container.textContent).not.toMatch(/one optimal route is shown/i);
+  });
+
+  it('R12: the choice carries to the next date opened', async () => {
+    const r = await recapWithRoute(['R', 'R']);
+    fireEvent.click(r.getByRole('checkbox', { name: /optimal route/i }));
+    expect(showOptimalRoute()).toBe(false);
+    cleanup();
+
+    // A different archived date, mounted fresh.
+    const other = '2026-08-13';
+    resultResponse = { ...REVEALED, date: other };
+    solutionResponse = ['R', 'R'];
+    const second = render(() => <AttemptFlow date={other} />);
+    await second.findByTestId('attempt-recap');
+    expect(
+      (second.getByRole('checkbox', { name: /optimal route/i }) as HTMLInputElement).checked,
+    ).toBe(false);
+    expect(second.container.querySelector('.board__path--optimal')).toBeNull();
+  });
+
+  it('R5/R6: toggling a route off leaves the lawn alone', async () => {
+    const r = await recapWithRoute(['R', 'R']);
+    const before = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
+    fireEvent.click(r.getByRole('checkbox', { name: /optimal route/i }));
+    const after = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
+    expect(after).toEqual(before);
+  });
+
+  it('R6: a date with no revealed route shows no controls at all', async () => {
+    const future = '2099-01-01';
+    resultResponse = { ...REVEALED, date: future };
+    const r = render(() => <AttemptFlow date={future} today={future} />);
+    await r.findByTestId('attempt-recap');
+    expect(r.queryByTestId('route-controls'), 'dead switches on an unannotated board').toBeNull();
+  });
+
+  it('AE5: Replay shows neither route nor controls', async () => {
+    const r = await recapWithRoute(['R', 'R']);
+    fireEvent.click(r.getByRole('button', { name: /replay/i }));
+    await r.findByTestId('attempt-replay');
+    expect(r.container.querySelector('.board__path')).toBeNull();
+    expect(r.queryByTestId('route-controls')).toBeNull();
+  });
+
+  it('the toggles are labelled and reachable as checkboxes', async () => {
+    const r = await recapWithRoute(['R', 'R']);
+    expect((r.getByRole('checkbox', { name: /optimal route/i }) as HTMLInputElement).checked).toBe(
+      true,
+    );
+    expect((r.getByRole('checkbox', { name: /your route/i }) as HTMLInputElement).checked).toBe(
+      true,
+    );
+  });
+});
+
+describe('own route capture (R13 / KTD1)', () => {
+  it('a recorded submission stores the run that produced the result', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    await r.findByTestId('attempt-result');
+
+    expect(JSON.parse(localStorage.getItem(ROUTE_KEY)!)).toEqual(['R', 'R']);
+    // Stored under its own key, so clearing the attempt in the same handler
+    // does not take it with it.
+    expect(localStorage.getItem(ATTEMPT_KEY)).toBeNull();
+  });
+
+  it('an already-played rejection stores nothing, though the lawn was completed', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    submitOutcomes = [
+      {
+        kind: 'error',
+        status: 409,
+        body: { code: 'already-played', message: 'already recorded', retryable: false },
+      },
+    ];
+    const r = renderFlow();
+    await startAttempt(r);
+    // Set AFTER the landing check: a result present at mount short-circuits
+    // straight to the recap and the date can never be played at all. The
+    // race being modelled is the other one -- a result recorded elsewhere
+    // while this device was mid-run. It is a DIFFERENT run, 4 moves, not this
+    // device's 2, so storing this device's route would draw a two-step line
+    // beside a four-move score.
+    resultResponse = { date: DATE, moves: 4, optimalMoves: 2, wasted: 2, timeMs: 90000, late: true };
+    solve();
+    await r.findByTestId('attempt-recap');
+
+    expect(localStorage.getItem(ROUTE_KEY), 'a route was stored for a run that never recorded').toBeNull();
+  });
+
+  it('a terminal rejection stores nothing', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    submitOutcomes = [
+      {
+        kind: 'error',
+        status: 422,
+        body: { code: 'illegal-route', message: 'not legal', retryable: false },
+      },
+    ];
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    await r.findByTestId('attempt-rejected');
+
+    expect(localStorage.getItem(ROUTE_KEY)).toBeNull();
+  });
+
+  /* R3/R10. `trySubmit` returned on `disposed` before `recorded()` ran, so a
+   * component that unmounted between the request and its response lost the
+   * route for a run the server DID record — reachable by navigating off an
+   * archive day while a submit is backing off. */
+  it('AE2/AE7: a submission that records after disposal still stores the route and clears the attempt', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    holdSubmit = defer();
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    await vi.waitFor(() => expect(submitCalls()).toHaveLength(1));
+    expect(localStorage.getItem(ATTEMPT_KEY), 'precondition: an attempt was persisted').toBeTruthy();
+
+    cleanup(); // the player navigates away with the request in flight
+    holdSubmit.release();
+
+    await vi.waitFor(() =>
+      expect(localStorage.getItem(ROUTE_KEY), 'the route was lost on disposal').toBeTruthy(),
+    );
+    expect(JSON.parse(localStorage.getItem(ROUTE_KEY)!)).toEqual(['R', 'R']);
+    // clearAttempt travels with the route write: a stored route beside a
+    // resumable attempt is a state this codebase has never produced, and a
+    // resumed run would overwrite the FinalPose the route is drawn against.
+    expect(localStorage.getItem(ATTEMPT_KEY), 'a resumable attempt survived alongside the route').toBeNull();
+  });
+
+  it('AE3: an already-played rejection after disposal still stores nothing', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    holdSubmit = defer();
+    submitOutcomes = [
+      {
+        kind: 'error',
+        status: 409,
+        body: { code: 'already-played', message: 'already recorded', retryable: false },
+      },
+    ];
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    await vi.waitFor(() => expect(submitCalls()).toHaveLength(1));
+
+    cleanup();
+    holdSubmit.release();
+    await vi.waitFor(() => expect(fetchCalls.length).toBeGreaterThan(0));
+
+    expect(localStorage.getItem(ROUTE_KEY)).toBeNull();
+  });
+
+  it('a terminal rejection after disposal stores nothing', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    holdSubmit = defer();
+    submitOutcomes = [
+      {
+        kind: 'error',
+        status: 422,
+        body: { code: 'illegal-route', message: 'not legal', retryable: false },
+      },
+    ];
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    await vi.waitFor(() => expect(submitCalls()).toHaveLength(1));
+
+    cleanup();
+    holdSubmit.release();
+    await vi.waitFor(() => expect(fetchCalls.length).toBeGreaterThan(0));
+
+    expect(localStorage.getItem(ROUTE_KEY)).toBeNull();
+  });
+
+  /* Counted, not read back. Both call sites wrote the same key with the same
+   * JSON, so a duplicate write is byte-invisible in the stored value — an
+   * assertion on `getItem` would pass whether or not the duplicate was
+   * removed, which is the dead-guard shape this PR exists to stop shipping. */
+  it('a recorded submission writes the route exactly once', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    const keysWritten: string[] = [];
+    const realSetItem = Storage.prototype.setItem;
+    const spy = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(function (this: Storage, key: string, value: string) {
+        keysWritten.push(key);
+        realSetItem.call(this, key, value);
+      });
+
+    try {
+      const r = renderFlow();
+      await startAttempt(r);
+      solve();
+      await r.findByTestId('attempt-result');
+      expect(keysWritten.filter((k) => k === ROUTE_KEY)).toHaveLength(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('a run still in progress stores nothing', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    const r = renderFlow();
+    await startAttempt(r);
+    fireEvent.keyDown(window, { key: 'ArrowRight' }); // one move: lawn incomplete
+    expect(localStorage.getItem(ROUTE_KEY)).toBeNull();
+  });
+});
 
 describe('all-player average (003 U3)', () => {
   it('R7/AE6: a date with no average renders byte-identically to before this shipped', async () => {
@@ -997,7 +1505,7 @@ describe('all-player average (003 U3)', () => {
     expect(line!.textContent).toContain('+0.5');
   });
 
-  it('R6/KTD10: the figure is signed, one-decimal, and labelled as the group’s', async () => {
+  it('R6/KTD10: the figure is signed, one-decimal, and never renders bare', async () => {
     resultResponse = {
       date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 130000, late: false,
       allPlayersAverage: 1.5,
@@ -1006,27 +1514,42 @@ describe('all-player average (003 U3)', () => {
     const recap = await r.findByTestId('attempt-recap');
     const line = recap.querySelector('[data-slot="all-players-average"]')!;
     expect(line.textContent).toContain('+1.5');
-    // A label naming the group. Without it a bare +1.5 beside the player's own
-    // +1 reads as a second personal statistic. Deliberately matched loosely:
-    // the COMMITMENT is "this figure belongs to the group", not any exact
-    // phrasing (docs/solutions/best-practices/user-facing-copy-is-a-tested-contract.md).
-    expect(line.textContent).toMatch(/everyone/i);
-    // But the banned term IS pinned. CONCEPTS.md retires unqualified "today"
+    // The surviving commitment: the figure is LABELLED. Without any label a
+    // bare +1.5 beside the player's own +1 reads as a second personal
+    // statistic, which is the misreading KTD10 exists to prevent. Matched at
+    // commitment level rather than pinned to the sentence
+    // (docs/solutions/best-practices/user-facing-copy-is-a-tested-contract.md).
+    expect(line.textContent, 'the figure must not render bare').toMatch(/average/i);
+    // R8, wording: the settled label, pinned literally. Nothing else did.
+    expect(line.textContent).toContain('Average above optimal');
+    /* R7, commitment: the population guard, restored in the loosened form the
+     * settled copy allows. The deleted `/everyone/i` and `/on time/i` asserted
+     * what the label SAYS about its population; this asserts what it must not
+     * say. "Everyone who played" — the phrasing that shipped green once while
+     * making a false claim — fails this, and so does any revival of it. */
+    expect(
+      line.textContent,
+      'the label reintroduced a population claim the figure does not support',
+    ).not.toMatch(/everyone|all players|who played/i);
+    // The banned term stays pinned. CONCEPTS.md retires unqualified "today"
     // because the current puzzle and the viewer's local date diverge every
     // evening west of Central — and this component is what the archive mounts
     // for past dates, so "Everyone today" captioned puzzles from weeks ago.
-    // The loose /everyone/i match above passes for both wordings, which is why
-    // the original violation shipped green.
     expect(line.textContent, 'CONCEPTS.md retires unqualified "today"').not.toMatch(/\btoday\b/i);
-    // The population is pinned too, at commitment level. The figure covers
-    // ON-TIME finishers only; late finishers play, see this same recap, and
-    // contribute nothing. "Everyone who played" passed both assertions above
-    // while making exactly that false claim, so a second commitment — the
-    // label states its on-time restriction — is what closes it.
-    expect(
-      line.textContent,
-      'the label must name the on-time restriction, not imply all players',
-    ).toMatch(/on time/i);
+    /* Two commitments this test used to pin were REMOVED on 2026-08-25, by
+     * decision and not by accident — recorded here because the label's history
+     * is the only reason a future reader would think to restore them:
+     *
+     *   /everyone/i  — the label named the population as the group.
+     *   /on time/i   — the label named the on-time restriction, added after
+     *                  "Everyone who played" shipped green while making that
+     *                  claim falsely.
+     *
+     * "Average above optimal" is silent on population rather than wrong about
+     * it: late finishers still contribute nothing to the figure, the label
+     * just no longer says so. CONCEPTS.md "All-player average" remains the
+     * definition of record. Restoring either assertion means changing the
+     * copy, not tightening the test. */
   });
 
   it('a value of exactly 0 RENDERS as +0.0 rather than vanishing', async () => {

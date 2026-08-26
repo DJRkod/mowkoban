@@ -22,6 +22,14 @@ The known-minimal move count for a level, guaranteed by construction at generati
 
 The optimal count is hidden until a recorded result exists for that identity and date: no pre-result payload or UI may reveal it. The rule is scoped to dated puzzles — an undated board such as the Tutorial's carries no result to spoil and may show its optimal freely. The optimal route itself (not just the count) may be revealed on a completed board once the date's successor has been Released and the viewing identity holds a result for it. Those are the same instant the date leaves the current-puzzle slot and enters the Archive, so an archived date with a recorded result always has its route: there is no waiting state, by construction rather than by two constants agreeing.
 
+### Own route
+The move sequence of the run that produced a player's recorded result for a date, kept so a Recap can draw it beside the Optimal route. It is stored on the device that played, at the moment the server records the result and not at the moment the lawn is completed — a completed run whose submission is refused never becomes that date's result, and its route would then sit beside a score it did not produce.
+
+Device-local and forward-only, by consequence rather than by intent: a result recorded in another browser, or before this was introduced, has no own route, and the interface offers nothing for it rather than an affordance that cannot work. A stored route whose length disagrees with the recorded move count is treated as absent for the same reason.
+
+Both annotations are independently switchable, and that choice is a viewing preference held per browser rather than per date.
+*Avoid:* player path, my line
+
 ### Replay
 Unscored practice on a date's board after the scored outcome is settled. Undo and restart are allowed, nothing persists, nothing submits, and the board carries no annotations of any kind — route hints stay out even when the archived optimal route is available elsewhere.
 
@@ -31,12 +39,18 @@ An optional, unscored practice run on a fixed board — the smallest the generat
 Undo and restart are allowed, nothing persists and nothing submits, and opening it never starts the Attempt clock. Because it is not a dated puzzle, its Optimal is shown from the outset rather than hidden. It also names each thing that can appear on a lawn in the current Theme's own art — the rules alone say what tall grass costs but never show which tiles are tall grass.
 
 ### Recap
-The finished-day view for a date that already has a recorded result: the completed lawn stays on screen with the score as an overlay. Revisiting a recap never resurrects an attempt — a recorded result permanently settles that date for that identity. It also carries the All-player average for that date once one is available.
+The finished-day view for a date that already has a recorded result, with the score as an overlay over the board. Revisiting a recap never resurrects an attempt — a recorded result permanently settles that date for that identity. It also carries the All-player average for that date once one is available.
+
+Which board sits under the score is decided once, when the view first paints, from whether the date's Optimal route was revealed at that moment. A view opened before the reveal shows the completed lawn, mowed. A view opened after it shows the lawn as the puzzle originally set it — grass, tall grass, rocks and fences — because a uniformly mowed board is featureless, and a route drawn across it passes over nothing the player can see.
+
+Deciding at first paint rather than tracking the reveal instant live is what keeps a recap stable: a view already on screen when its date reveals keeps the board it opened with, along with its annotations and their controls, until the next puzzle replaces it. So the tiles never change under a player who is already looking at them.
 
 ### All-player average
 The mean over-optimal across everyone who finished a given puzzle **on time** — the answer to "how did everyone do on this one", the viewer's own result included when it was on time and excluded when it was late. Shown on the result and Recap screens beside the player's own score.
 
 It is the site-wide counterpart to the Leaderboard, and the contrast is the point: a Leaderboard is friend-scoped and names people, while this is every player and names nobody. It is a mean of over-optimal deviations, not of raw move counts, so it is comparable across puzzles of different sizes.
+
+The on-screen label names the statistic ("Average above optimal") rather than the population. That is a deliberate shortening and not a change of meaning — late finishers still contribute nothing — so this entry, not the label, is where the on-time restriction is stated.
 
 Three rules govern when it exists at all. **On time only** — a late or archive submission is recorded and visible but contributes nothing, so the figure is final once a date stops being current. Note this is *on-time*, which is a weaker condition than an Official result: officialness also requires a post-launch date. **A minimum number of finishers** — below a fixed floor the figure is withheld entirely rather than shown as zero. That closes the two shapes where the published mean simply *is* somebody's score: with one finisher the mean is that person's score, and with two, anyone who played subtracts their own and recovers the other's. **A start boundary** — dates at or before a deploy-configured date never carry it, because a date spanning the deploy would otherwise publish a partial day as if it were the whole day. The floor and the boundary are set differently: the floor is fixed in the code, the boundary is chosen at each deploy.
 

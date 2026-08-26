@@ -123,18 +123,17 @@ export const ArchiveView: Component = () => {
             <p>
               <a href="#/archive">&larr; Back to archive</a>
             </p>
-            {/* Honest banner from the date alone: pre-launch (Open Beta) dates
-                never count at all — asserting "records as late" there would
-                claim more than the row/date state supports. The records-late
-                claim is reserved for genuinely archived official dates. */}
-            <Show
-              when={isBetaDate(date)}
-              fallback={
-                <p class="archive__unofficial">
-                  Archive play. Results record as late and never count as official.
-                </p>
-              }
-            >
+            {/* R1: no lateness banner. It was written for a player about to
+                START an archive run, but this view is also what a player
+                revisiting a weeks-old result sees, where the warning is moot.
+                The claim itself survives where it stays true at any distance:
+                the result screen's "counts as late" line, and the late tag on
+                the list row.
+
+                Open Beta keeps its banner — a different claim (these dates
+                never count at all, late or not) that is true whenever it
+                renders, so nothing about R1 reaches it. */}
+            <Show when={isBetaDate(date)}>
               <p class="archive__unofficial">
                 Open Beta date. Results don't count toward streaks or history.
               </p>

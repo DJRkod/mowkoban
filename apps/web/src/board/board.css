@@ -124,8 +124,10 @@
   background-image: url('/tiles/mowrio-r.png');
 }
 
-/* Optimal-path annotation (archived completed boards only; never Replay).
- * SVG user units are grid cells; gold-on-dark reads on every tile. */
+/* Route annotations (revealed completed boards only; never Replay). SVG user
+ * units are grid cells. The base rules below are the optimal route; the --own
+ * variant overrides only what differs. Every line carries a dark under-stroke
+ * so it reads on grass, tall grass and rock alike. */
 .board__path {
   position: absolute;
   inset: 0;
@@ -145,22 +147,38 @@
 
 .board__path-over {
   fill: none;
-  stroke: #ffd54d;
+  stroke: var(--route-optimal);
   stroke-width: 0.09;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
 
 .board__path-start {
-  fill: #ffd54d;
+  fill: var(--route-optimal);
   stroke: rgb(0 0 0 / 50%);
   stroke-width: 0.04;
 }
 
 .board__path-head {
-  fill: #ffd54d;
+  fill: var(--route-optimal);
   stroke: rgb(0 0 0 / 50%);
   stroke-width: 0.04;
+}
+
+/* The player's own route. Dashed and thinner than the optimal line, and drawn
+ * at an offset (RoutePath), so a run that matched the optimal exactly reads as
+ * two parallel tracks rather than one line with the other hidden underneath.
+ * The dash is a second, non-colour channel carrying the same distinction the
+ * --route-own token carries (see shell.css for why those two colours). */
+.board__path--own .board__path-over {
+  stroke: var(--route-own);
+  stroke-width: 0.075;
+  stroke-dasharray: 0.22 0.16;
+}
+
+.board__path--own .board__path-start,
+.board__path--own .board__path-head {
+  fill: var(--route-own);
 }
 
 /* Rejection shake, driven by the shared motion token: when the token is 0

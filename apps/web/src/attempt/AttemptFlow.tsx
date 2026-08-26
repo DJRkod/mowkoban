@@ -28,6 +28,7 @@ import {
   Show,
   Switch,
   createEffect,
+  createMemo,
   createSignal,
   onCleanup,
   onMount,
@@ -56,7 +57,13 @@ import {
 } from './api';
 import { isBetaNow, isCurrentPuzzle, isRouteRevealed, releaseInstantMs } from './date';
 import { ClosingSoonNotice, NextPuzzleCountdown, useNowTick } from './NextPuzzle';
-import { OptimalPath } from '../board/OptimalPath';
+import { RoutePath } from '../board/RoutePath';
+import {
+  setShowOptimalRoute,
+  setShowOwnRoute,
+  showOptimalRoute,
+  showOwnRoute,
+} from '../board/overlays';
 import {
   clearAttempt,
   generateAnonId,
@@ -64,9 +71,11 @@ import {
   isFirstVisit,
   loadAttempt,
   loadFinalPose,
+  loadOwnRoute,
   markHowToSeen,
   saveAttempt,
   saveFinalPose,
+  saveOwnRoute,
   storeAnonId,
   storedAnonId,
   type FinalPose,
@@ -164,6 +173,37 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
    * dependencies are phase and props.date, so without this a recap held across
    * its own reveal instant would never fetch. */
   const revealed = () => isRouteRevealed(props.date, nowTick());
+
+  /* R1/R9: the reveal state a FINISHED view was opened with, sampled once.
+   *
+   * `revealed()` above is re-derived from the ticking clock, and TodayView arms
+   * its rollover a second AFTER the release instant — so a daily recap on
+   * screen at midnight sat in a window where its own predicate had flipped but
+   * nothing had swapped it out yet, repainting to the original lawn and growing
+   * route controls for about a second. Sampling makes a mounted finished view
+   * incapable of changing, rather than asking two independent schedulers to
+   * agree about when.
+   *
+   * The tiles, the controls and both overlays read this together. Sampling only
+   * the lawn would be worse than not sampling at all: both overlay flags
+   * default on, so the controls would appear and immediately paint route lines
+   * across a board just frozen as mowed — the featureless-board state the
+   * original-lawn rule exists to remove.
+   *
+   * `??=`, never `||=` or a truthiness check: a sampled `false` has to stick,
+   * and `||=` would re-evaluate it on every read and silently undo this.
+   * Archived mounts sample true (the archive never lists an unrevealed date);
+   * daily mounts sample false (TodayView keys this flow on the date, so a
+   * rollover builds a fresh component rather than mutating this one).
+   *
+   * The fetch effect below deliberately stays on live `revealed()`; narrowing
+   * it is a separate change. That makes the sampled gate on the overlays
+   * load-bearing rather than belt-and-braces: the effect still resolves for a
+   * held daily recap and sets `solution()`, so only that gate keeps the gold
+   * line off the frozen lawn. A held recap makes one request nothing renders. */
+  let sampledRevealed: boolean | undefined;
+  const finishedRevealed = (): boolean => (sampledRevealed ??= revealed());
+
   createEffect(() => {
     const ph = phase();
     if ((ph === 'result' || ph === 'recap') && revealed() && !solutionRequested) {
@@ -179,14 +219,13 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     }
   });
 
-  /** The lawn shown under the score overlay: the finished board when we have
-   * it (right after a run), else a synthesized COMPLETED lawn (recap after a
-   * reload — the move list isn't persisted once the result is recorded, so
-   * every mowable tile is shown mowed). The mower holds the stored FinalPose:
-   * the position/facing of the most recent completing move on this device —
+  /** The mower's position on a completed board: the stored FinalPose, i.e. the
+   * position/facing of the most recent completing move on this device —
    * written by the official finish AND by replay completions, so "Back to
-   * result" after a replay keeps the mower where that replay ended. Without
-   * a pose (played on another device) it falls back to the start. */
+   * result" after a replay keeps the mower where that replay ended. Without a
+   * pose (played on another device) it falls back to the start.
+   *
+   * Which LAWN sits under it is finishedBoard's decision, just below. */
   const storedPose = (): FinalPose | null => {
     const lvl = level();
     const pose = loadFinalPose(props.date);
@@ -200,18 +239,56 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     const lvl = level();
     if (!lvl) return null;
     const pose = storedPose();
-    const live = board();
-    const base = live ?? {
-      ...createBoardState(lvl),
-      grid: createBoardState(lvl).grid.map((row) =>
-        row.map((tile) => (tile === 'Rock' ? tile : 'Mowed')),
-      ),
-    };
+    /* R5/KTD4: a revealed date shows the lawn as it was SET, not as it was
+     * left. A finished board is uniformly mowed and therefore featureless, so
+     * a route drawn across it passes over nothing the player can see — which
+     * is the whole reason the annotations were hard to read.
+     *
+     * The original lawn wins over the live played board too, so an archive run
+     * someone has just completed and an archive result someone is revisiting
+     * render identically. The cost is real and deliberate: finishing an
+     * ARCHIVE run no longer ends on a mown lawn. The daily puzzle, which is
+     * never revealed at finish time, keeps that beat untouched.
+     *
+     * Gated on finishedRevealed(), the reveal state sampled when this view
+     * first painted — not on solution(), which arrives from the network moments
+     * later (gating tiles on the fetch would paint the mowed lawn first and
+     * visibly flip it), and not on live revealed(), which would repaint a board
+     * the player is already looking at. */
+    const base = finishedRevealed()
+      ? createBoardState(lvl)
+      : (board() ?? {
+          ...createBoardState(lvl),
+          grid: createBoardState(lvl).grid.map((row) =>
+            row.map((tile) => (tile === 'Rock' ? tile : 'Mowed')),
+          ),
+        });
     return pose ? { ...base, player: { row: pose.row, col: pose.col } } : base;
   };
 
   /** The facing to show on a completed board: the final move's direction. */
   const finishedFacing = (): Direction => storedPose()?.facing ?? 'D';
+
+  /* R8/KTD2: the player's own route for this date, or null when there is
+   * nothing trustworthy to draw.
+   *
+   * The length check is the guard, not a formality. A stored route whose move
+   * count disagrees with the recorded result did not produce that result, so
+   * drawing it would put a line of one length beside a score of another. That
+   * covers routes written by an older format, a half-written entry, and any
+   * path KTD1 did not foresee. A presence check would render all of them.
+   *
+   * Null is also the honest answer for every result recorded before this
+   * shipped, and for one recorded in another browser. R8 hides the toggle in
+   * that case rather than offering one that does nothing. */
+  const ownRoute = createMemo((): Direction[] | null => {
+    if (!finishedRevealed()) return null;
+    const result = displayResult();
+    if (!result) return null;
+    const stored = loadOwnRoute(props.date);
+    if (!stored || stored.length !== result.moves) return null;
+    return stored;
+  });
 
   // Non-reactive attempt bookkeeping.
   let moves: Direction[] = [];
@@ -459,10 +536,29 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
 
   async function trySubmit(request: ScoreSubmitRequest, delayMs: number) {
     const outcome = await submitScore(request);
-    if (disposed) return;
+    /* R3/R10: the DURABLE half of a recorded outcome runs before the disposed
+     * guard. The server has recorded this run; whether anyone is still watching
+     * decides what to render, not what to persist. Without this a component
+     * unmounted between request and response — navigating off an archive day
+     * while a submit backs off — lost the route for a result that exists, with
+     * no recovery path.
+     *
+     * `clearAttempt` travels with the route write because the two were one
+     * statement block: a stored route beside a resumable attempt record is a
+     * state this codebase has never produced, and a resumed run would overwrite
+     * the FinalPose the stored route is drawn against.
+     *
+     * `storeAnonId` deliberately stays inside recorded(): it is pre-existing,
+     * untested at disposal, and nothing here depends on it. */
     if (outcome.kind === 'recorded') {
+      clearAttempt(props.date);
+      saveOwnRoute(props.date, [...moves]);
+      if (disposed) return;
       recorded(outcome.result);
-    } else if (outcome.kind === 'rejected') {
+      return;
+    }
+    if (disposed) return;
+    if (outcome.kind === 'rejected') {
       clearAttempt(props.date);
       if (outcome.error.code === 'already-played') {
         // A stored result exists for this identity — show it truthfully as
@@ -492,9 +588,21 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     }
   }
 
+  /* Reached only from trySubmit's recorded branch, and only when the flow is
+   * still mounted. The durable writes (clearAttempt, saveOwnRoute) happen at
+   * that call site instead, ahead of the disposed guard — see the comment
+   * there. What stays here is the part that only matters to a live view.
+   *
+   * The route is written on a RECORDED outcome and nowhere else. finish() is
+   * where the move list is complete and legal, which makes it the tempting
+   * site and the wrong one: a completed run whose submit comes back
+   * `already-played` never becomes this date's result, so the recap that then
+   * renders belongs to an earlier run — possibly another device, a different
+   * move count — and would be drawn under a route the score contradicts.
+   * Idempotent resubmission is safe for the same reason it is idempotent: the
+   * server returns this attempt's own stored result. */
   function recorded(result: ScoreSubmitResponse) {
     if (result.anonId) storeAnonId(result.anonId);
-    clearAttempt(props.date);
     setDisplayResult({
       moves: result.moves,
       optimalMoves: result.optimalMoves,
@@ -615,18 +723,20 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
             personal statistic, which is the one misreading that makes this
             worse than absent.
 
-            The label has been wrong twice; both corrections are load-bearing.
-
             NOT "today": CONCEPTS.md retires unqualified "today" as ambiguous
             (the current puzzle and the viewer's local date diverge every
             evening west of Central), and this component is what the ARCHIVE
             mounts for past dates, so it would caption a weeks-old puzzle.
+            Still pinned by a test.
 
-            NOT "who played" either: the figure covers ON-TIME finishers only.
-            Late finishers did play, do see this same recap — the "counts as
-            late" line renders directly above — and contribute nothing to it.
-            "finished on time" is the population the number actually
-            describes.
+            The label named its population until 2026-08-25 ("Everyone who
+            finished on time") and now names the statistic instead. A
+            deliberate trade, not a regression: the figure still covers
+            ON-TIME finishers only — late finishers do play and do see this
+            same recap, with the "counts as late" line directly above, and
+            contribute nothing to it — so the label is now silent about the
+            population rather than describing it. CONCEPTS.md "All-player
+            average" stays the definition of record.
 
             The whole element lives INSIDE the Show, unlike the streak slot
             above. Copying that always-render-the-wrapper shape would emit a
@@ -638,7 +748,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
             optimal and must render as +0.0. */}
         <Show when={typeof r().allPlayersAverage === 'number'}>
           <p data-slot="all-players-average" class="attempt__average">
-            Everyone who finished on time: <strong>+{r().allPlayersAverage!.toFixed(1)}</strong>
+            Average above optimal: <strong>+{r().allPlayersAverage!.toFixed(1)}</strong>
           </p>
         </Show>
         <div class="actions">
@@ -746,9 +856,31 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
                       onMove={() => {}}
                       disabled
                       overlay={
-                        solution() ? (
-                          <OptimalPath level={level()!} directions={solution()!} />
-                        ) : undefined
+                        /* Own route FIRST in document order: both overlays
+                           share a z-index, so the later element paints on top
+                           and the optimal route stays the one you see where
+                           the two agree (R9/AE7). */
+                        <Show when={finishedRevealed()}>
+                          <Show when={showOwnRoute() && ownRoute()}>
+                            <RoutePath
+                              level={level()!}
+                              directions={ownRoute()!}
+                              variant="own"
+                            />
+                          </Show>
+                          {/* The optimal overlay needs the sampled gate of its
+                              own: solution() is set by an effect still keyed to
+                              live revealed(), so without this a recap held
+                              across its reveal instant paints a gold line over
+                              the lawn the sample just froze as mowed. */}
+                          <Show when={showOptimalRoute() && solution()}>
+                            <RoutePath
+                              level={level()!}
+                              directions={solution()!}
+                              variant="optimal"
+                            />
+                          </Show>
+                        </Show>
                       }
                     />
                     <Show
@@ -776,8 +908,44 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
                       </div>
                     </Show>
                   </div>
-                  <Show when={solution()}>
-                    <p class="attempt__pathnote">The gold line traces the optimal route.</p>
+                  {/* The annotation controls, below the board where the route
+                      note already sat, so the note reads as their caption.
+                      Gated on finishedRevealed() — the same sampled state as
+                      the lawn — so a board with nothing to annotate shows no
+                      controls at all, and a view opened before its reveal never
+                      grows them mid-life.
+
+                      The own-route toggle is ABSENT, not disabled, when this
+                      device holds no route for the date (R8): a disabled
+                      switch invites the player to work out how to enable it,
+                      and there is nothing they can do. */}
+                  <Show when={finishedRevealed()}>
+                    <div class="attempt__routes" data-testid="route-controls">
+                      <label class="attempt__routetoggle attempt__routetoggle--optimal">
+                        <input
+                          type="checkbox"
+                          checked={showOptimalRoute()}
+                          onChange={(e) => setShowOptimalRoute(e.currentTarget.checked)}
+                        />
+                        Optimal route
+                      </label>
+                      <Show when={ownRoute()}>
+                        <label class="attempt__routetoggle attempt__routetoggle--own">
+                          <input
+                            type="checkbox"
+                            checked={showOwnRoute()}
+                            onChange={(e) => setShowOwnRoute(e.currentTarget.checked)}
+                          />
+                          Your route
+                        </label>
+                      </Show>
+                    </div>
+                    {/* R4: "one optimal route", not "the". A level can have
+                        several routes at the minimal move count; the line draws
+                        the one the generator recorded. */}
+                    <Show when={showOptimalRoute() && solution()}>
+                      <p class="attempt__pathnote">One optimal route is shown.</p>
+                    </Show>
                   </Show>
                   <Show when={isCurrentPuzzle(props.date, nowTick())}>
                     <NextPuzzleCountdown />

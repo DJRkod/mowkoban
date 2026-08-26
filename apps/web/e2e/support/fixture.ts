@@ -7,7 +7,9 @@ import { currentPuzzleDate } from '../../src/attempt/date';
 
 export interface Fixture {
   level: Level;
-  /** The known optimal solution the specs replay (never served over mocks). */
+  /** The known optimal solution the specs replay. Also what the mocked
+   * GET /solution serves once a date has a recorded result, matching the
+   * server: the same route the bank stored is the one revealed. */
   directions: ('U' | 'D' | 'L' | 'R')[];
   optimalMoves: number;
 }

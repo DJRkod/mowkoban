@@ -158,8 +158,52 @@
   margin: 0;
 }
 
-/* Finished day: the mowed lawn stays on screen, dimmed, with the score card
- * floating over it. z-index 4 clears the board's player marker (3). */
+/* Route-annotation toggles, directly under the board with the path note as
+ * their caption. Wraps rather than scrolls: on the narrowest phones the two
+ * labels stack instead of pushing the board sideways. */
+.attempt__routes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem 1rem;
+  margin: 0.5rem 0 0.25rem;
+}
+
+.attempt__routetoggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+/* A colour chip matching the line each toggle controls, so the label says
+ * which is which without naming a colour in the copy. Decorative only -- the
+ * text label already carries the meaning, so nothing is lost if the swatch
+ * cannot be distinguished. */
+.attempt__routetoggle::after {
+  content: '';
+  width: 1.1rem;
+  height: 0.2rem;
+  border-radius: 0.1rem;
+}
+
+.attempt__routetoggle--optimal::after {
+  background: var(--route-optimal);
+}
+
+.attempt__routetoggle--own::after {
+  /* Dashed, mirroring the line itself. */
+  background: repeating-linear-gradient(
+    to right,
+    var(--route-own) 0 0.28rem,
+    transparent 0.28rem 0.44rem
+  );
+}
+
+/* Finished day: the lawn stays on screen, dimmed, with the score card floating
+ * over it — mowed before the date's route is revealed, and the lawn as it was
+ * originally set once it is. z-index 4 clears the board's player marker (3). */
 .attempt__finish {
   position: relative;
   display: flex;

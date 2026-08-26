@@ -14,6 +14,10 @@ export interface StoredAttempt {
 const HOWTO_KEY = 'mowkoban:howto-seen';
 export const ANON_KEY = 'mowkoban:anon-id';
 
+/** The move alphabet, spelled once. Both readers below validate against it:
+ * a stored facing (loadFinalPose) and a stored route (loadOwnRoute). */
+const DIRECTIONS: readonly string[] = ['U', 'D', 'L', 'R'];
+
 /** Where (and which way) the mower ended the day's official run — kept after
  * the attempt itself is cleared so completed-board views can show the mower
  * in its finishing position instead of resetting it to the start. */
@@ -43,11 +47,60 @@ export function loadFinalPose(date: string): FinalPose | null {
     if (
       typeof parsed.row !== 'number' ||
       typeof parsed.col !== 'number' ||
-      !['U', 'D', 'L', 'R'].includes(parsed.facing)
+      !DIRECTIONS.includes(parsed.facing)
     ) {
       return null;
     }
     return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/** The move sequence of the run that PRODUCED this date's recorded result,
+ * kept so a completed board can draw the player's own route beside the optimal
+ * one (R13).
+ *
+ * Its own key, deliberately, rather than a field on StoredAttempt: the route is
+ * written in the same handler that calls clearAttempt for the date, so sharing
+ * a key would delete what it just wrote.
+ *
+ * Device-local by design. A result recorded in another browser has no route
+ * here, and neither does any result recorded before this shipped — R8 hides the
+ * affordance in that case rather than offering an empty one.
+ *
+ * Keyed by date only, not by identity, following FinalPose above. Two people
+ * sharing one browser can therefore see each other's line on a date they both
+ * played to the same move count — the length check rejects every other case.
+ * Left as-is: the consequence is a cosmetic wrong line rather than any
+ * disclosure the sharers could not already make by looking at the screen. */
+function ownRouteKey(date: string): string {
+  return `mowkoban:route:${date}`;
+}
+
+export function saveOwnRoute(date: string, directions: Direction[]): void {
+  try {
+    localStorage.setItem(ownRouteKey(date), JSON.stringify(directions));
+  } catch {
+    /* storage full or unavailable: the board just draws no own route */
+  }
+}
+
+/** The stored route, or null for anything that is not recognisably a move
+ * sequence. A route drawn on a completed board is a claim about how the player
+ * actually played, so a partial or coerced value must read as absent — the
+ * board draws nothing rather than drawing something wrong. */
+export function loadOwnRoute(date: string): Direction[] | null {
+  try {
+    const raw = localStorage.getItem(ownRouteKey(date));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    // An empty array is rejected with the malformed values: every completed
+    // run has at least one move, so zero means the entry is wrong, not that
+    // someone finished without moving.
+    if (!Array.isArray(parsed) || parsed.length === 0) return null;
+    if (!parsed.every((d) => typeof d === 'string' && DIRECTIONS.includes(d))) return null;
+    return parsed as Direction[];
   } catch {
     return null;
   }

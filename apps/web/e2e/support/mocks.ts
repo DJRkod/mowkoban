@@ -68,6 +68,20 @@ export async function installMocks(
             json: { code: 'not-found', message: 'no result', retryable: false },
           });
     }
+    if (endpoint === '/solution' && method === 'GET') {
+      const date = url.searchParams.get('date') ?? '';
+      // Server parity for the hidden-optimal rule: the route is served only to
+      // an identity that already holds a result for the date. The client gates
+      // its own request on the reveal instant, so anything arriving here has
+      // cleared that half already.
+      const result = submitted.get(date);
+      return result
+        ? route.fulfill({ json: { date, directions: fixture.directions } })
+        : route.fulfill({
+            status: 404,
+            json: { code: 'not-found', message: 'no route', retryable: false },
+          });
+    }
     if ((endpoint === '/attempt/start' || endpoint === '/attempt/moves') && method === 'POST') {
       return route.fulfill({ json: { ok: true } });
     }
