@@ -180,14 +180,13 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     }
   });
 
-  /** The lawn shown under the score overlay: the finished board when we have
-   * it (right after a run), else a synthesized COMPLETED lawn (recap after a
-   * reload — the move list isn't persisted once the result is recorded, so
-   * every mowable tile is shown mowed). The mower holds the stored FinalPose:
-   * the position/facing of the most recent completing move on this device —
+  /** The mower's position on a completed board: the stored FinalPose, i.e. the
+   * position/facing of the most recent completing move on this device —
    * written by the official finish AND by replay completions, so "Back to
-   * result" after a replay keeps the mower where that replay ended. Without
-   * a pose (played on another device) it falls back to the start. */
+   * result" after a replay keeps the mower where that replay ended. Without a
+   * pose (played on another device) it falls back to the start.
+   *
+   * Which LAWN sits under it is finishedBoard's decision, just below. */
   const storedPose = (): FinalPose | null => {
     const lvl = level();
     const pose = loadFinalPose(props.date);
@@ -201,13 +200,28 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     const lvl = level();
     if (!lvl) return null;
     const pose = storedPose();
-    const live = board();
-    const base = live ?? {
-      ...createBoardState(lvl),
-      grid: createBoardState(lvl).grid.map((row) =>
-        row.map((tile) => (tile === 'Rock' ? tile : 'Mowed')),
-      ),
-    };
+    /* R5/KTD4: a revealed date shows the lawn as it was SET, not as it was
+     * left. A finished board is uniformly mowed and therefore featureless, so
+     * a route drawn across it passes over nothing the player can see — which
+     * is the whole reason the annotations were hard to read.
+     *
+     * The original lawn wins over the live played board too, so an archive run
+     * someone has just completed and an archive result someone is revisiting
+     * render identically. The cost is real and deliberate: finishing an
+     * ARCHIVE run no longer ends on a mown lawn. The daily puzzle, which is
+     * never revealed at finish time, keeps that beat untouched.
+     *
+     * KTD3: gated on revealed(), the synchronous date/clock predicate, not on
+     * solution(), which arrives from the network moments later. Gating tiles
+     * on the fetch would paint the mowed lawn first and visibly flip it. */
+    const base = revealed()
+      ? createBoardState(lvl)
+      : (board() ?? {
+          ...createBoardState(lvl),
+          grid: createBoardState(lvl).grid.map((row) =>
+            row.map((tile) => (tile === 'Rock' ? tile : 'Mowed')),
+          ),
+        });
     return pose ? { ...base, player: { row: pose.row, col: pose.col } } : base;
   };
 

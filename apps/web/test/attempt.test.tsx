@@ -353,12 +353,90 @@ describe('already-played landing (F6)', () => {
     expect(clipboardWrites[0]).toBe(`Mowkoban ${DATE}\n+1 (2:10)\nhttps://mowkoban.com/?s=share`);
     // Entry into replay exists.
     expect(r.getByRole('button', { name: /replay/i })).toBeTruthy();
-    // The recap lawn shows the day COMPLETED: only mowed and rock tiles.
-    for (const tile of Array.from(r.container.querySelectorAll('.tile'))) {
-      expect(tile.className).toMatch(/tile--(mowed|rock)/);
-    }
+    /* R5. This assertion used to read "only mowed and rock tiles" — the day
+     * shown COMPLETED. DATE is archived relative to the test clock, so its
+     * route is revealed, and a revealed board now shows the lawn as it was
+     * SET rather than as it was left. The fixture's two Grass tiles come back.
+     *
+     * The mowed-lawn recap is not gone; it moved to the dates that still have
+     * nothing to annotate. See the current-puzzle case below (AE1). */
+    const tileClasses = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
+    expect(tileClasses.some((c) => /tile--grass/.test(c)), 'the archived lawn is still flat').toBe(
+      true,
+    );
     // No stored FinalPose in this scenario → mower falls back to the start.
     expect(r.container.querySelector('[data-row="0"][data-col="0"]')?.getAttribute('aria-label')).toContain('player');
+  });
+
+  /* R5/R6/KTD3/KTD4: which lawn a completed board shows.
+   *
+   * The gate is `revealed()` — the synchronous date/clock predicate — and not
+   * `solution()`, the fetched route. Gating tiles on the fetch would render
+   * the mowed lawn first and visibly flip it to grass a moment later; gating
+   * on the predicate means only the gold line arrives late.
+   */
+  describe('the lawn under a completed board (R5, R6)', () => {
+    it('AE1: a date with no revealed route keeps the mowed lawn', async () => {
+      const future = '2099-01-01';
+      resultResponse = {
+        date: future, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false,
+      };
+      const r = render(() => <AttemptFlow date={future} today={future} />);
+      await r.findByTestId('attempt-recap');
+
+      for (const tile of Array.from(r.container.querySelectorAll('.tile'))) {
+        expect(tile.className).toMatch(/tile--(mowed|rock)/);
+      }
+    });
+
+    it('a revealed date shows the lawn as it was set', async () => {
+      resultResponse = {
+        date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false,
+      };
+      solutionResponse = ['R', 'R'];
+      const r = renderFlow();
+      await r.findByTestId('attempt-recap');
+
+      const classes = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
+      // The fixture is ['Mowed', 'Grass', 'Grass'].
+      expect(classes.filter((c) => /tile--grass/.test(c))).toHaveLength(2);
+      expect(classes.filter((c) => /tile--mowed/.test(c))).toHaveLength(1);
+    });
+
+    it('KTD3: the lawn is already original before the route arrives, and does not change when it does', async () => {
+      resultResponse = {
+        date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false,
+      };
+      solutionResponse = ['R', 'R'];
+      const r = renderFlow();
+      await r.findByTestId('attempt-recap');
+
+      // Before the fetch resolves there is no line yet...
+      const before = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
+      expect(before.filter((c) => /tile--grass/.test(c)).length, 'tiles waited on the fetch').toBe(2);
+
+      // ...and once it does, the tiles are untouched. A gate on solution()
+      // instead of revealed() would show a mowed lawn above and flip here.
+      await vi.waitFor(() => expect(r.container.querySelector('.board__path')).toBeTruthy());
+      const after = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
+      expect(after).toEqual(before);
+    });
+
+    it('R7: the mower keeps its stored finishing pose on the original lawn', async () => {
+      localStorage.setItem(
+        `mowkoban:final:${DATE}`,
+        JSON.stringify({ row: 0, col: 2, facing: 'R' }),
+      );
+      resultResponse = {
+        date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false,
+      };
+      const r = renderFlow();
+      await r.findByTestId('attempt-recap');
+
+      expect(
+        r.container.querySelector('[data-row="0"][data-col="2"]')?.getAttribute('aria-label'),
+      ).toContain('player');
+    });
   });
 
   it('an archived recap draws the optimal-path line; Replay never shows annotations', async () => {
