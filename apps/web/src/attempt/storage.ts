@@ -63,7 +63,13 @@ export function loadFinalPose(date: string): FinalPose | null {
  *
  * Device-local by design. A result recorded in another browser has no route
  * here, and neither does any result recorded before this shipped — R8 hides the
- * affordance in that case rather than offering an empty one. */
+ * affordance in that case rather than offering an empty one.
+ *
+ * Keyed by date only, not by identity, following FinalPose above. Two people
+ * sharing one browser can therefore see each other's line on a date they both
+ * played to the same move count — the length check rejects every other case.
+ * Left as-is: the consequence is a cosmetic wrong line rather than any
+ * disclosure the sharers could not already make by looking at the screen. */
 function ownRouteKey(date: string): string {
   return `mowkoban:route:${date}`;
 }
