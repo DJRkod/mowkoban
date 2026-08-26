@@ -28,6 +28,7 @@ import {
   Show,
   Switch,
   createEffect,
+  createMemo,
   createSignal,
   onCleanup,
   onMount,
@@ -58,12 +59,19 @@ import { isBetaNow, isCurrentPuzzle, isRouteRevealed, releaseInstantMs } from '.
 import { ClosingSoonNotice, NextPuzzleCountdown, useNowTick } from './NextPuzzle';
 import { RoutePath } from '../board/RoutePath';
 import {
+  setShowOptimalRoute,
+  setShowOwnRoute,
+  showOptimalRoute,
+  showOwnRoute,
+} from '../board/overlays';
+import {
   clearAttempt,
   generateAnonId,
   generateAttemptId,
   isFirstVisit,
   loadAttempt,
   loadFinalPose,
+  loadOwnRoute,
   markHowToSeen,
   saveAttempt,
   saveFinalPose,
@@ -227,6 +235,27 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
 
   /** The facing to show on a completed board: the final move's direction. */
   const finishedFacing = (): Direction => storedPose()?.facing ?? 'D';
+
+  /* R8/KTD2: the player's own route for this date, or null when there is
+   * nothing trustworthy to draw.
+   *
+   * The length check is the guard, not a formality. A stored route whose move
+   * count disagrees with the recorded result did not produce that result, so
+   * drawing it would put a line of one length beside a score of another. That
+   * covers routes written by an older format, a half-written entry, and any
+   * path KTD1 did not foresee. A presence check would render all of them.
+   *
+   * Null is also the honest answer for every result recorded before this
+   * shipped, and for one recorded in another browser. R8 hides the toggle in
+   * that case rather than offering one that does nothing. */
+  const ownRoute = createMemo((): Direction[] | null => {
+    if (!revealed()) return null;
+    const result = displayResult();
+    if (!result) return null;
+    const stored = loadOwnRoute(props.date);
+    if (!stored || stored.length !== result.moves) return null;
+    return stored;
+  });
 
   // Non-reactive attempt bookkeeping.
   let moves: Direction[] = [];
@@ -776,9 +805,26 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
                       onMove={() => {}}
                       disabled
                       overlay={
-                        solution() ? (
-                          <RoutePath level={level()!} directions={solution()!} variant="optimal" />
-                        ) : undefined
+                        /* Own route FIRST in document order: both overlays
+                           share a z-index, so the later element paints on top
+                           and the optimal route stays the one you see where
+                           the two agree (R9/AE7). */
+                        <>
+                          <Show when={showOwnRoute() && ownRoute()}>
+                            <RoutePath
+                              level={level()!}
+                              directions={ownRoute()!}
+                              variant="own"
+                            />
+                          </Show>
+                          <Show when={showOptimalRoute() && solution()}>
+                            <RoutePath
+                              level={level()!}
+                              directions={solution()!}
+                              variant="optimal"
+                            />
+                          </Show>
+                        </>
                       }
                     />
                     <Show
@@ -806,11 +852,43 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
                       </div>
                     </Show>
                   </div>
-                  <Show when={solution()}>
+                  {/* R10/R11: the annotation controls, below the board where
+                      the route note already sat, so the note reads as their
+                      caption. Gated on revealed() — the same gate as the
+                      original lawn — so a board with nothing to annotate shows
+                      no controls at all rather than dead switches.
+
+                      The own-route toggle is ABSENT, not disabled, when this
+                      device holds no route for the date (R8): a disabled
+                      switch invites the player to work out how to enable it,
+                      and there is nothing they can do. */}
+                  <Show when={revealed()}>
+                    <div class="attempt__routes" data-testid="route-controls">
+                      <label class="attempt__routetoggle attempt__routetoggle--optimal">
+                        <input
+                          type="checkbox"
+                          checked={showOptimalRoute()}
+                          onChange={(e) => setShowOptimalRoute(e.currentTarget.checked)}
+                        />
+                        Optimal route
+                      </label>
+                      <Show when={ownRoute()}>
+                        <label class="attempt__routetoggle attempt__routetoggle--own">
+                          <input
+                            type="checkbox"
+                            checked={showOwnRoute()}
+                            onChange={(e) => setShowOwnRoute(e.currentTarget.checked)}
+                          />
+                          Your route
+                        </label>
+                      </Show>
+                    </div>
                     {/* R4: "one optimal route", not "the". A level can have
                         several routes at the minimal move count; the line draws
                         the one the generator recorded. */}
-                    <p class="attempt__pathnote">One optimal route is shown.</p>
+                    <Show when={showOptimalRoute() && solution()}>
+                      <p class="attempt__pathnote">One optimal route is shown.</p>
+                    </Show>
                   </Show>
                   <Show when={isCurrentPuzzle(props.date, nowTick())}>
                     <NextPuzzleCountdown />

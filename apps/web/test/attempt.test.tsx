@@ -19,6 +19,7 @@ import {
 } from '../src/attempt/date';
 import { archiveDates } from '../src/archive/dates';
 import { ANON_KEY } from '../src/attempt/storage';
+import { resetOverlaysForTest, showOptimalRoute } from '../src/board/overlays';
 import { preloadAllThemeArt } from '../src/styles/themes';
 
 // Spy-wrap preloadAllThemeArt so calls stay observable even after the tiles
@@ -112,6 +113,9 @@ let clipboardWrites: string[];
 
 beforeEach(() => {
   localStorage.clear();
+  // The overlay flags live in module state, so clearing storage is not enough
+  // to stop one case's toggle from reaching the next.
+  resetOverlaysForTest();
   resultResponse = null;
   solutionResponse = null;
   submitOutcomes = [{ kind: 'ok', body: okSubmit }];
@@ -1084,6 +1088,111 @@ const PRE_CHANGE_RECAP_DOM =
  * known to be the same run, so these tests pin the negative cases as hard as
  * the positive one.
  */
+/* U6: the annotation controls on a completed board. */
+describe('route overlays and their toggles (R8-R11, R14)', () => {
+  const REVEALED = {
+    date: DATE, moves: 2, optimalMoves: 2, wasted: 0, timeMs: 70000, late: false,
+  } satisfies ResultResponse;
+
+  /** Land on an archived recap with a revealed route. */
+  async function recapWithRoute(ownRoute?: Direction[]) {
+    if (ownRoute) localStorage.setItem(ROUTE_KEY, JSON.stringify(ownRoute));
+    resultResponse = REVEALED;
+    solutionResponse = ['R', 'R'];
+    const r = renderFlow();
+    await r.findByTestId('attempt-recap');
+    await vi.waitFor(() => expect(r.container.querySelector('.board__path--optimal')).toBeTruthy());
+    return r;
+  }
+
+  it('R11: both routes draw by default when this device holds one', async () => {
+    const r = await recapWithRoute(['R', 'R']);
+    expect(r.container.querySelector('.board__path--optimal')).toBeTruthy();
+    expect(r.container.querySelector('.board__path--own')).toBeTruthy();
+  });
+
+  it('AE2: with no stored route the own toggle is absent, not disabled', async () => {
+    const r = await recapWithRoute();
+    const controls = r.getByTestId('route-controls');
+    expect(controls.textContent).toContain('Optimal route');
+    expect(controls.textContent, 'a toggle the player cannot act on').not.toContain('Your route');
+    expect(controls.querySelectorAll('input')).toHaveLength(1);
+    expect(r.container.querySelector('.board__path--own')).toBeNull();
+  });
+
+  /* KTD2. The stored route is three moves; the recorded result is two. They
+   * are not the same run, so drawing it would put a three-step line beside a
+   * two-move score. A presence check would render it. */
+  it('KTD2: a route whose length disagrees with the result is refused', async () => {
+    const r = await recapWithRoute(['R', 'R', 'D']);
+    expect(r.container.querySelector('.board__path--own')).toBeNull();
+    expect(r.getByTestId('route-controls').textContent).not.toContain('Your route');
+  });
+
+  it('AE4: switching a route off removes only that route', async () => {
+    const r = await recapWithRoute(['R', 'R']);
+    const optimal = r.getByRole('checkbox', { name: /optimal route/i });
+    fireEvent.click(optimal);
+
+    expect(r.container.querySelector('.board__path--optimal')).toBeNull();
+    expect(r.container.querySelector('.board__path--own'), 'the own route went too').toBeTruthy();
+    // The caption goes with the line it captions.
+    expect(r.container.textContent).not.toMatch(/one optimal route is shown/i);
+  });
+
+  it('R12: the choice carries to the next date opened', async () => {
+    const r = await recapWithRoute(['R', 'R']);
+    fireEvent.click(r.getByRole('checkbox', { name: /optimal route/i }));
+    expect(showOptimalRoute()).toBe(false);
+    cleanup();
+
+    // A different archived date, mounted fresh.
+    const other = '2026-08-13';
+    resultResponse = { ...REVEALED, date: other };
+    solutionResponse = ['R', 'R'];
+    const second = render(() => <AttemptFlow date={other} />);
+    await second.findByTestId('attempt-recap');
+    expect(
+      (second.getByRole('checkbox', { name: /optimal route/i }) as HTMLInputElement).checked,
+    ).toBe(false);
+    expect(second.container.querySelector('.board__path--optimal')).toBeNull();
+  });
+
+  it('R5/R6: toggling a route off leaves the lawn alone', async () => {
+    const r = await recapWithRoute(['R', 'R']);
+    const before = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
+    fireEvent.click(r.getByRole('checkbox', { name: /optimal route/i }));
+    const after = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
+    expect(after).toEqual(before);
+  });
+
+  it('R6: a date with no revealed route shows no controls at all', async () => {
+    const future = '2099-01-01';
+    resultResponse = { ...REVEALED, date: future };
+    const r = render(() => <AttemptFlow date={future} today={future} />);
+    await r.findByTestId('attempt-recap');
+    expect(r.queryByTestId('route-controls'), 'dead switches on an unannotated board').toBeNull();
+  });
+
+  it('AE5: Replay shows neither route nor controls', async () => {
+    const r = await recapWithRoute(['R', 'R']);
+    fireEvent.click(r.getByRole('button', { name: /replay/i }));
+    await r.findByTestId('attempt-replay');
+    expect(r.container.querySelector('.board__path')).toBeNull();
+    expect(r.queryByTestId('route-controls')).toBeNull();
+  });
+
+  it('the toggles are labelled and reachable as checkboxes', async () => {
+    const r = await recapWithRoute(['R', 'R']);
+    expect((r.getByRole('checkbox', { name: /optimal route/i }) as HTMLInputElement).checked).toBe(
+      true,
+    );
+    expect((r.getByRole('checkbox', { name: /your route/i }) as HTMLInputElement).checked).toBe(
+      true,
+    );
+  });
+});
+
 describe('own route capture (R13 / KTD1)', () => {
   it('a recorded submission stores the run that produced the result', async () => {
     localStorage.setItem(HOWTO_KEY, '1');

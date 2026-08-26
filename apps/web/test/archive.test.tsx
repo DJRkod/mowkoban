@@ -15,6 +15,7 @@ import type { ResultListEntry } from '@mowkoban/api-contract';
 import { ArchiveView } from '../src/archive/ArchiveView';
 import { currentPuzzleDate, isRouteRevealed } from '../src/attempt/date';
 import { archiveDates } from '../src/archive/dates';
+import { resetOverlaysForTest } from '../src/board/overlays';
 
 /* Official-era fixture dates (post-launch; the list floors at 2026-08-17). */
 const TODAY = '2026-09-14';
@@ -93,6 +94,9 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(`${TODAY}T12:00:00`));
   localStorage.clear();
+  // Module state, so clearing storage alone would let one case's toggle reach
+  // the next — and the route-reveal suite below depends on the default.
+  resetOverlaysForTest();
   window.location.hash = '#/archive';
   listEntries = [];
   failListOnce = false;
@@ -296,7 +300,10 @@ describe('archive route reveal (R8/AE8)', () => {
       const recap = await r.findByTestId('attempt-recap');
       expect(recap.textContent, `${date} recap`).toContain(date);
       await vi.waitFor(() =>
-        expect(r.container.querySelector('.board__path'), `${date} route`).toBeTruthy(),
+        // Depends on the optimal-route flag defaulting on, which the file's
+        // beforeEach restores. Without that reset an earlier case's toggle
+        // would fail this for a reason unrelated to route reveal.
+        expect(r.container.querySelector('.board__path--optimal'), `${date} route`).toBeTruthy(),
       );
       expect(r.container.textContent, `${date} unlock copy`).not.toMatch(/unlock|not yet|coming/i);
     }
