@@ -173,6 +173,37 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
    * dependencies are phase and props.date, so without this a recap held across
    * its own reveal instant would never fetch. */
   const revealed = () => isRouteRevealed(props.date, nowTick());
+
+  /* R1/R9: the reveal state a FINISHED view was opened with, sampled once.
+   *
+   * `revealed()` above is re-derived from the ticking clock, and TodayView arms
+   * its rollover a second AFTER the release instant — so a daily recap on
+   * screen at midnight sat in a window where its own predicate had flipped but
+   * nothing had swapped it out yet, repainting to the original lawn and growing
+   * route controls for about a second. Sampling makes a mounted finished view
+   * incapable of changing, rather than asking two independent schedulers to
+   * agree about when.
+   *
+   * The tiles, the controls and both overlays read this together. Sampling only
+   * the lawn would be worse than not sampling at all: both overlay flags
+   * default on, so the controls would appear and immediately paint route lines
+   * across a board just frozen as mowed — the featureless-board state the
+   * original-lawn rule exists to remove.
+   *
+   * `??=`, never `||=` or a truthiness check: a sampled `false` has to stick,
+   * and `||=` would re-evaluate it on every read and silently undo this.
+   * Archived mounts sample true (the archive never lists an unrevealed date);
+   * daily mounts sample false (TodayView keys this flow on the date, so a
+   * rollover builds a fresh component rather than mutating this one).
+   *
+   * The fetch effect below deliberately stays on live `revealed()`; narrowing
+   * it is a separate change. That makes the sampled gate on the overlays
+   * load-bearing rather than belt-and-braces: the effect still resolves for a
+   * held daily recap and sets `solution()`, so only that gate keeps the gold
+   * line off the frozen lawn. A held recap makes one request nothing renders. */
+  let sampledRevealed: boolean | undefined;
+  const finishedRevealed = (): boolean => (sampledRevealed ??= revealed());
+
   createEffect(() => {
     const ph = phase();
     if ((ph === 'result' || ph === 'recap') && revealed() && !solutionRequested) {
@@ -219,10 +250,12 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
      * ARCHIVE run no longer ends on a mown lawn. The daily puzzle, which is
      * never revealed at finish time, keeps that beat untouched.
      *
-     * KTD3: gated on revealed(), the synchronous date/clock predicate, not on
-     * solution(), which arrives from the network moments later. Gating tiles
-     * on the fetch would paint the mowed lawn first and visibly flip it. */
-    const base = revealed()
+     * Gated on finishedRevealed(), the reveal state sampled when this view
+     * first painted — not on solution(), which arrives from the network moments
+     * later (gating tiles on the fetch would paint the mowed lawn first and
+     * visibly flip it), and not on live revealed(), which would repaint a board
+     * the player is already looking at. */
+    const base = finishedRevealed()
       ? createBoardState(lvl)
       : (board() ?? {
           ...createBoardState(lvl),
@@ -249,7 +282,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
    * shipped, and for one recorded in another browser. R8 hides the toggle in
    * that case rather than offering one that does nothing. */
   const ownRoute = createMemo((): Direction[] | null => {
-    if (!revealed()) return null;
+    if (!finishedRevealed()) return null;
     const result = displayResult();
     if (!result) return null;
     const stored = loadOwnRoute(props.date);
@@ -809,7 +842,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
                            share a z-index, so the later element paints on top
                            and the optimal route stays the one you see where
                            the two agree (R9/AE7). */
-                        <>
+                        <Show when={finishedRevealed()}>
                           <Show when={showOwnRoute() && ownRoute()}>
                             <RoutePath
                               level={level()!}
@@ -817,6 +850,11 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
                               variant="own"
                             />
                           </Show>
+                          {/* The optimal overlay needs the sampled gate of its
+                              own: solution() is set by an effect still keyed to
+                              live revealed(), so without this a recap held
+                              across its reveal instant paints a gold line over
+                              the lawn the sample just froze as mowed. */}
                           <Show when={showOptimalRoute() && solution()}>
                             <RoutePath
                               level={level()!}
@@ -824,7 +862,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
                               variant="optimal"
                             />
                           </Show>
-                        </>
+                        </Show>
                       }
                     />
                     <Show
@@ -852,17 +890,18 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
                       </div>
                     </Show>
                   </div>
-                  {/* R10/R11: the annotation controls, below the board where
-                      the route note already sat, so the note reads as their
-                      caption. Gated on revealed() — the same gate as the
-                      original lawn — so a board with nothing to annotate shows
-                      no controls at all rather than dead switches.
+                  {/* The annotation controls, below the board where the route
+                      note already sat, so the note reads as their caption.
+                      Gated on finishedRevealed() — the same sampled state as
+                      the lawn — so a board with nothing to annotate shows no
+                      controls at all, and a view opened before its reveal never
+                      grows them mid-life.
 
                       The own-route toggle is ABSENT, not disabled, when this
                       device holds no route for the date (R8): a disabled
                       switch invites the player to work out how to enable it,
                       and there is nothing they can do. */}
-                  <Show when={revealed()}>
+                  <Show when={finishedRevealed()}>
                     <div class="attempt__routes" data-testid="route-controls">
                       <label class="attempt__routetoggle attempt__routetoggle--optimal">
                         <input

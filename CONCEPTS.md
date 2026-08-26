@@ -41,7 +41,9 @@ Undo and restart are allowed, nothing persists and nothing submits, and opening 
 ### Recap
 The finished-day view for a date that already has a recorded result, with the score as an overlay over the board. Revisiting a recap never resurrects an attempt — a recorded result permanently settles that date for that identity. It also carries the All-player average for that date once one is available.
 
-Which board sits under the score depends on whether the date's Optimal route has been revealed. Before that it is the completed lawn, mowed. Once revealed it is the lawn as the puzzle originally set it — grass, tall grass, rocks and fences — because a uniformly mowed board is featureless, and a route drawn across it passes over nothing the player can see. The switch follows the reveal instant rather than the arrival of the route data, so the tiles never visibly change under a player who is already looking at them.
+Which board sits under the score is decided once, when the view first paints, from whether the date's Optimal route was revealed at that moment. A view opened before the reveal shows the completed lawn, mowed. A view opened after it shows the lawn as the puzzle originally set it — grass, tall grass, rocks and fences — because a uniformly mowed board is featureless, and a route drawn across it passes over nothing the player can see.
+
+Deciding at first paint rather than tracking the reveal instant live is what keeps a recap stable: a view already on screen when its date reveals keeps the board it opened with, along with its annotations and their controls, until the next puzzle replaces it. So the tiles never change under a player who is already looking at them.
 
 ### All-player average
 The mean over-optimal across everyone who finished a given puzzle **on time** — the answer to "how did everyone do on this one", the viewer's own result included when it was on time and excluded when it was late. Shown on the result and Recap screens beside the player's own score.

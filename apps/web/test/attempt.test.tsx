@@ -1049,6 +1049,83 @@ describe('rollover does not interrupt a run in progress', () => {
   });
 });
 
+/* R1/R9/KTD1: a finished view holds ONE reveal state for its whole life.
+ *
+ * `revealed()` is re-derived from a 1s tick; TodayView arms its rollover at
+ * nextReleaseMs + 1000. A daily recap on screen at midnight therefore sat in a
+ * window where its own reveal predicate had flipped but nothing had swapped it
+ * out yet — it repainted to the original lawn and grew route controls for about
+ * a second. These mount AttemptFlow directly so the sampling is tested on its
+ * own, without TodayView's rollover racing it.
+ */
+describe('the reveal state a finished view was opened with (R1, R9)', () => {
+  /** Successor of DAILY is 2026-09-15, so DAILY reveals at that release. */
+  const DAILY = '2026-09-14';
+  const RELEASE_OF_SUCCESSOR = releaseInstantMs('2026-09-15');
+
+  function mountRecapBeforeReveal() {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(new Date(RELEASE_OF_SUCCESSOR - 60_000));
+    resultResponse = {
+      date: DAILY, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false,
+    };
+    solutionResponse = ['R', 'R'];
+    return render(() => <AttemptFlow date={DAILY} />);
+  }
+
+  it('AE1: a recap opened before the reveal keeps its mowed lawn across the instant', async () => {
+    const r = mountRecapBeforeReveal();
+    await r.findByTestId('attempt-recap');
+    const before = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
+    expect(before.every((c) => /tile--(mowed|rock)/.test(c)), 'precondition: opened mowed').toBe(true);
+
+    await vi.advanceTimersByTimeAsync(61_000 + 2_000);
+
+    const after = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
+    expect(after, 'the lawn repainted under a player already looking at it').toEqual(before);
+  });
+
+  it('AE6: that recap grows no route line and no controls across the instant', async () => {
+    const r = mountRecapBeforeReveal();
+    await r.findByTestId('attempt-recap');
+    expect(r.queryByTestId('route-controls'), 'precondition: opened without controls').toBeNull();
+
+    await vi.advanceTimersByTimeAsync(61_000 + 2_000);
+
+    // Both overlay flags default ON, so a live gate here would not just add a
+    // toggle — it would paint route lines across the mowed board.
+    expect(r.container.querySelector('.board__path'), 'a route was drawn on a mowed lawn').toBeNull();
+    expect(r.queryByTestId('route-controls')).toBeNull();
+  });
+
+  it('AE1: an archived date opened after its reveal shows the original lawn and its controls', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(new Date(RELEASE_OF_SUCCESSOR + 60_000));
+    resultResponse = {
+      date: DAILY, moves: 2, optimalMoves: 2, wasted: 0, timeMs: 70000, late: false,
+    };
+    solutionResponse = ['R', 'R'];
+    const r = render(() => <AttemptFlow date={DAILY} />);
+    await r.findByTestId('attempt-recap');
+
+    const classes = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
+    expect(classes.filter((c) => /tile--grass/.test(c))).toHaveLength(2);
+    expect(r.queryByTestId('route-controls')).toBeTruthy();
+    await vi.waitFor(() => expect(r.container.querySelector('.board__path--optimal')).toBeTruthy());
+  });
+
+  it('R7: the mower keeps its stored pose across the reveal instant', async () => {
+    localStorage.setItem(`mowkoban:final:${DAILY}`, JSON.stringify({ row: 0, col: 2, facing: 'R' }));
+    const r = mountRecapBeforeReveal();
+    await r.findByTestId('attempt-recap');
+    await vi.advanceTimersByTimeAsync(61_000 + 2_000);
+
+    expect(
+      r.container.querySelector('[data-row="0"][data-col="2"]')?.getAttribute('aria-label'),
+    ).toContain('player');
+  });
+});
+
 /* ---- 003 U3: the all-player average on result and recap ----------------- */
 
 /**
