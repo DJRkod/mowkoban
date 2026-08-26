@@ -163,6 +163,25 @@
   stroke-width: 0.04;
 }
 
+/* The player's own route. Cyan against the optimal route's gold: far apart in
+ * hue and in lightness, so the two stay distinguishable in greyscale and for
+ * red-green colour blindness, where a second warm colour would not. Dashed as
+ * a second, non-colour channel carrying the same distinction.
+ *
+ * Slightly thinner than the optimal line and drawn at an offset (RoutePath),
+ * so a run that matched the optimal exactly reads as two parallel tracks
+ * rather than one line with the other hidden underneath. */
+.board__path--own .board__path-over {
+  stroke: #57d4ff;
+  stroke-width: 0.075;
+  stroke-dasharray: 0.22 0.16;
+}
+
+.board__path--own .board__path-start,
+.board__path--own .board__path-head {
+  fill: #57d4ff;
+}
+
 /* Rejection shake, driven by the shared motion token: when the token is 0
  * (prefers-reduced-motion), the animation has zero duration — no motion. */
 .board--shake {

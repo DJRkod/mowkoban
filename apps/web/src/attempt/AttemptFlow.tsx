@@ -56,7 +56,7 @@ import {
 } from './api';
 import { isBetaNow, isCurrentPuzzle, isRouteRevealed, releaseInstantMs } from './date';
 import { ClosingSoonNotice, NextPuzzleCountdown, useNowTick } from './NextPuzzle';
-import { OptimalPath } from '../board/OptimalPath';
+import { RoutePath } from '../board/RoutePath';
 import {
   clearAttempt,
   generateAnonId,
@@ -763,7 +763,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
                       disabled
                       overlay={
                         solution() ? (
-                          <OptimalPath level={level()!} directions={solution()!} />
+                          <RoutePath level={level()!} directions={solution()!} variant="optimal" />
                         ) : undefined
                       }
                     />
