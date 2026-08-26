@@ -88,13 +88,12 @@ test('post-launch: unplayed official dates list with Play and the records-late b
   await expect(list.locator('[data-date="2026-08-15"]')).toHaveCount(0);
 
   // Unplayed official row: play affordance; opening it mounts the Ready
-  // screen behind the records-late banner.
+  // screen with no lateness banner ahead of it (R1). The row's own late tag
+  // above is where that claim still lives.
   const unplayedRow = list.locator('[data-date="2026-08-18"]');
   await expect(unplayedRow.locator('.archive__play')).toHaveText('Play');
   await unplayedRow.getByRole('link').click();
-  await expect(
-    page.getByText('Archive play. Results record as late and never count as official.'),
-  ).toBeVisible();
+  await expect(page.locator('.archive__unofficial')).toHaveCount(0);
   await expect(page.getByTestId('attempt-ready')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
 });

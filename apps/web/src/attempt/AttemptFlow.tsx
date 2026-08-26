@@ -777,7 +777,10 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
                     </Show>
                   </div>
                   <Show when={solution()}>
-                    <p class="attempt__pathnote">The gold line traces the optimal route.</p>
+                    {/* R4: "one optimal route", not "the". A level can have
+                        several routes at the minimal move count; the line draws
+                        the one the generator recorded. */}
+                    <p class="attempt__pathnote">One optimal route is shown.</p>
                   </Show>
                   <Show when={isCurrentPuzzle(props.date, nowTick())}>
                     <NextPuzzleCountdown />

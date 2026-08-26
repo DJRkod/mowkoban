@@ -369,7 +369,10 @@ describe('already-played landing (F6)', () => {
     await r.findByTestId('attempt-recap');
 
     await vi.waitFor(() => expect(r.container.querySelector('.board__path')).toBeTruthy());
-    expect(r.container.textContent).toMatch(/gold line traces the optimal route/i);
+    // Wording, not a commitment: the note's job is to caption the annotation.
+    // "One optimal route" replaces "the optimal route" because a level can have
+    // several minimal routes and the line only ever draws one of them.
+    expect(r.container.textContent).toMatch(/one optimal route is shown/i);
 
     // Replay: the same day, the same solution available — and NO annotations.
     fireEvent.click(r.getByRole('button', { name: /replay/i }));
@@ -759,6 +762,27 @@ describe('Open Beta surfaces (U4)', () => {
     const result = await r.findByTestId('attempt-result');
     expect(result.textContent).toMatch(/won't count toward streaks or history/i);
     expect(result.textContent).not.toMatch(/recorded late/i);
+  });
+
+  /* The lateness commitment, which until now had only a NEGATIVE guard: the
+   * beta test above proves the note is suppressed, and nothing proved it ever
+   * appears. That was survivable while the archive view warned up front; R1
+   * removed that banner, so this line and the archive list's row tag are the
+   * whole of what tells a player their result did not count.
+   *
+   * Matched at commitment level, not pinned to the sentence: what must hold is
+   * that the screen says the result is late and outside the window, however it
+   * is phrased (docs/solutions/best-practices/user-facing-copy-is-a-tested-contract.md). */
+  it('a late result says so on the result screen', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    submitOutcomes = [{ kind: 'ok', body: { ...okSubmit, late: true } }];
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    const result = await r.findByTestId('attempt-result');
+    expect(result.querySelector('.attempt__late'), 'the late note never rendered').toBeTruthy();
+    expect(result.textContent).toMatch(/late/i);
+    expect(result.textContent).toMatch(/outside the daily window/i);
   });
 
   it('the recap renders the beta note from the stored result', async () => {
