@@ -1,15 +1,18 @@
 /* U14 archive: the list shows a played past date with its deviation and late
  * tag (from the mocked results listing) and an unplayed one whose day mode
- * mounts the Ready screen behind the unofficial banner.
+ * mounts the Ready screen, plus the readable result screen an archived date
+ * shows once it has been played.
  *
- * The banner text is date-dependent across the Open Beta boundary
- * (OPEN_BETA_END_DATE 2026-08-17), so BOTH variants are asserted via two
+ * The day banner is date-dependent across the Open Beta boundary
+ * (OPEN_BETA_END_DATE 2026-08-17): a beta date still announces itself, and an
+ * official one now says nothing at all (R1). BOTH branches are asserted via
  * explicitly pinned cases — browser clock (page.clock.setFixedTime) and the
  * mock's wire-side `today` agree in each — instead of letting the real
  * calendar pick one branch and leave the other dead. */
 import { expect, test } from '@playwright/test';
 import { loadFixture } from './support/fixture';
 import { installMocks } from './support/mocks';
+import { playMoves } from './support/play';
 
 const fixture = loadFixture();
 
@@ -54,7 +57,7 @@ test('beta era: only the played beta date is listed (tagged); no pre-launch rows
   await expect(page.getByTestId('attempt-ready')).toBeVisible();
 });
 
-test('post-launch: unplayed official dates list with Play and the records-late banner; the range floors at 2026-08-17', async ({
+test('post-launch: unplayed official dates list with Play and no lateness banner; the range floors at 2026-08-17', async ({
   page,
 }) => {
   const today = '2026-08-20';
@@ -96,4 +99,65 @@ test('post-launch: unplayed official dates list with Play and the records-late b
   await expect(page.locator('.archive__unofficial')).toHaveCount(0);
   await expect(page.getByTestId('attempt-ready')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
+});
+
+/* The readable archived result: the lawn as it was set, both routes drawn on
+ * it, each independently switchable.
+ *
+ * The own route is driven through a real play-then-revisit rather than by
+ * seeding localStorage. Seeding would prove the renderer and skip KTD1 -- WHEN
+ * the route is written -- which is the part most likely to be wrong.
+ */
+test('archived result: the original lawn carries both routes, independently switchable', async ({
+  page,
+}) => {
+  const today = '2026-08-20';
+  const played = '2026-08-18';
+  await page.clock.setFixedTime(new Date(`${today}T15:00:00`));
+  await installMocks(page, fixture, { today });
+
+  // Play it here, so this device ends up holding the route. Archive dates are
+  // already past their reveal boundary, so no clock manipulation is needed to
+  // make the optimal route available afterwards.
+  await page.goto(`/#/archive/${played}`);
+  await page.getByRole('button', { name: 'Start' }).click();
+  await playMoves(page, fixture, 'keyboard');
+  await expect(page.getByTestId('attempt-result')).toBeVisible();
+
+  // Revisit it the way a player would, days later.
+  await page.goto('/#/archive');
+  await expect(page.getByTestId('archive-list')).toBeVisible();
+  await page.goto(`/#/archive/${played}`);
+  await expect(page.getByTestId('attempt-recap')).toBeVisible();
+
+  // R5: the lawn is the one the puzzle set, not a flat mowed rectangle. The
+  // fixture has both grass and a tall-grass tile, and neither survives a
+  // completed board rendered the old way.
+  await expect(page.locator('.tile--grass').first()).toBeVisible();
+  await expect(page.locator('.tile--tallgrass')).toHaveCount(1);
+
+  // Both routes drawn (R11 defaults them on).
+  const optimal = page.locator('.board__path--optimal');
+  const own = page.locator('.board__path--own');
+  await expect(optimal).toHaveCount(1);
+  await expect(own).toHaveCount(1);
+
+  // R10: the toggles move independently.
+  const optimalToggle = page.getByRole('checkbox', { name: 'Optimal route' });
+  await optimalToggle.uncheck();
+  await expect(optimal).toHaveCount(0);
+  await expect(own, 'switching one route off took the other with it').toHaveCount(1);
+  await optimalToggle.check();
+  await expect(optimal).toHaveCount(1);
+
+  // AE2: the same result with no route on THIS device -- every result
+  // recorded before this shipped, and every one recorded in another browser.
+  // The affordance is absent rather than present and inert.
+  await page.evaluate((date) => localStorage.removeItem(`mowkoban:route:${date}`), played);
+  await page.reload();
+  await expect(page.getByTestId('attempt-recap')).toBeVisible();
+  await expect(page.locator('.board__path--optimal')).toHaveCount(1);
+  await expect(page.locator('.board__path--own')).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Your route' })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Optimal route' })).toHaveCount(1);
 });
