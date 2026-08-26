@@ -536,10 +536,29 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
 
   async function trySubmit(request: ScoreSubmitRequest, delayMs: number) {
     const outcome = await submitScore(request);
-    if (disposed) return;
+    /* R3/R10: the DURABLE half of a recorded outcome runs before the disposed
+     * guard. The server has recorded this run; whether anyone is still watching
+     * decides what to render, not what to persist. Without this a component
+     * unmounted between request and response — navigating off an archive day
+     * while a submit backs off — lost the route for a result that exists, with
+     * no recovery path.
+     *
+     * `clearAttempt` travels with the route write because the two were one
+     * statement block: a stored route beside a resumable attempt record is a
+     * state this codebase has never produced, and a resumed run would overwrite
+     * the FinalPose the stored route is drawn against.
+     *
+     * `storeAnonId` deliberately stays inside recorded(): it is pre-existing,
+     * untested at disposal, and nothing here depends on it. */
     if (outcome.kind === 'recorded') {
+      clearAttempt(props.date);
+      saveOwnRoute(props.date, [...moves]);
+      if (disposed) return;
       recorded(outcome.result);
-    } else if (outcome.kind === 'rejected') {
+      return;
+    }
+    if (disposed) return;
+    if (outcome.kind === 'rejected') {
       clearAttempt(props.date);
       if (outcome.error.code === 'already-played') {
         // A stored result exists for this identity — show it truthfully as
@@ -569,22 +588,21 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     }
   }
 
+  /* Reached only from trySubmit's recorded branch, and only when the flow is
+   * still mounted. The durable writes (clearAttempt, saveOwnRoute) happen at
+   * that call site instead, ahead of the disposed guard — see the comment
+   * there. What stays here is the part that only matters to a live view.
+   *
+   * The route is written on a RECORDED outcome and nowhere else. finish() is
+   * where the move list is complete and legal, which makes it the tempting
+   * site and the wrong one: a completed run whose submit comes back
+   * `already-played` never becomes this date's result, so the recap that then
+   * renders belongs to an earlier run — possibly another device, a different
+   * move count — and would be drawn under a route the score contradicts.
+   * Idempotent resubmission is safe for the same reason it is idempotent: the
+   * server returns this attempt's own stored result. */
   function recorded(result: ScoreSubmitResponse) {
     if (result.anonId) storeAnonId(result.anonId);
-    clearAttempt(props.date);
-    /* R13/KTD1: the run's own route, stored HERE and not in finish().
-     *
-     * finish() is where the move list is complete and legal, which makes it
-     * the tempting site. But a completed run whose submit comes back
-     * `already-played` never becomes this date's result — the recap that then
-     * renders belongs to an earlier run, possibly from another device with a
-     * different move count. Storing at completion would leave that recap
-     * drawing a route the score beside it contradicts.
-     *
-     * This is the only site where the recorded result and `moves` are known to
-     * be the same run. Idempotent resubmission reaches it too, and correctly:
-     * the server returned this attempt's own stored result. */
-    saveOwnRoute(props.date, [...moves]);
     setDisplayResult({
       moves: result.moves,
       optimalMoves: result.optimalMoves,

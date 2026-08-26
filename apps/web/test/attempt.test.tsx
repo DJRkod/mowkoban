@@ -70,6 +70,19 @@ function submitCalls(): FetchCall[] {
   return fetchCalls.filter((c) => c.url.includes('/score/submit'));
 }
 
+/** A promise a test can hold open and release on demand. */
+function defer(): { promise: Promise<void>; release: () => void } {
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+}
+
+/** When armed, `/score/submit` waits on this before answering — the only way
+ * to dispose the flow with a submission genuinely in flight. */
+let holdSubmit: ReturnType<typeof defer> | null = null;
+
 function stubFetch() {
   fetchCalls = [];
   vi.stubGlobal(
@@ -91,6 +104,7 @@ function stubFetch() {
           : response(404, { code: 'not-found', message: 'no solution', retryable: false });
       }
       if (url.includes('/score/submit')) {
+        if (holdSubmit) await holdSubmit.promise;
         const outcome = submitOutcomes.length > 1 ? submitOutcomes.shift()! : submitOutcomes[0]!;
         if (outcome.kind === 'network') throw new TypeError('network down');
         if (outcome.kind === 'error') return response(outcome.status, outcome.body);
@@ -116,6 +130,7 @@ beforeEach(() => {
   // The overlay flags live in module state, so clearing storage is not enough
   // to stop one case's toggle from reaching the next.
   resetOverlaysForTest();
+  holdSubmit = null;
   resultResponse = null;
   solutionResponse = null;
   submitOutcomes = [{ kind: 'ok', body: okSubmit }];
@@ -1323,6 +1338,102 @@ describe('own route capture (R13 / KTD1)', () => {
     await r.findByTestId('attempt-rejected');
 
     expect(localStorage.getItem(ROUTE_KEY)).toBeNull();
+  });
+
+  /* R3/R10. `trySubmit` returned on `disposed` before `recorded()` ran, so a
+   * component that unmounted between the request and its response lost the
+   * route for a run the server DID record — reachable by navigating off an
+   * archive day while a submit is backing off. */
+  it('AE2/AE7: a submission that records after disposal still stores the route and clears the attempt', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    holdSubmit = defer();
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    await vi.waitFor(() => expect(submitCalls()).toHaveLength(1));
+    expect(localStorage.getItem(ATTEMPT_KEY), 'precondition: an attempt was persisted').toBeTruthy();
+
+    cleanup(); // the player navigates away with the request in flight
+    holdSubmit.release();
+
+    await vi.waitFor(() =>
+      expect(localStorage.getItem(ROUTE_KEY), 'the route was lost on disposal').toBeTruthy(),
+    );
+    expect(JSON.parse(localStorage.getItem(ROUTE_KEY)!)).toEqual(['R', 'R']);
+    // clearAttempt travels with the route write: a stored route beside a
+    // resumable attempt is a state this codebase has never produced, and a
+    // resumed run would overwrite the FinalPose the route is drawn against.
+    expect(localStorage.getItem(ATTEMPT_KEY), 'a resumable attempt survived alongside the route').toBeNull();
+  });
+
+  it('AE3: an already-played rejection after disposal still stores nothing', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    holdSubmit = defer();
+    submitOutcomes = [
+      {
+        kind: 'error',
+        status: 409,
+        body: { code: 'already-played', message: 'already recorded', retryable: false },
+      },
+    ];
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    await vi.waitFor(() => expect(submitCalls()).toHaveLength(1));
+
+    cleanup();
+    holdSubmit.release();
+    await vi.waitFor(() => expect(fetchCalls.length).toBeGreaterThan(0));
+
+    expect(localStorage.getItem(ROUTE_KEY)).toBeNull();
+  });
+
+  it('a terminal rejection after disposal stores nothing', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    holdSubmit = defer();
+    submitOutcomes = [
+      {
+        kind: 'error',
+        status: 422,
+        body: { code: 'illegal-route', message: 'not legal', retryable: false },
+      },
+    ];
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    await vi.waitFor(() => expect(submitCalls()).toHaveLength(1));
+
+    cleanup();
+    holdSubmit.release();
+    await vi.waitFor(() => expect(fetchCalls.length).toBeGreaterThan(0));
+
+    expect(localStorage.getItem(ROUTE_KEY)).toBeNull();
+  });
+
+  /* Counted, not read back. Both call sites wrote the same key with the same
+   * JSON, so a duplicate write is byte-invisible in the stored value — an
+   * assertion on `getItem` would pass whether or not the duplicate was
+   * removed, which is the dead-guard shape this PR exists to stop shipping. */
+  it('a recorded submission writes the route exactly once', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    const keysWritten: string[] = [];
+    const realSetItem = Storage.prototype.setItem;
+    const spy = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(function (this: Storage, key: string, value: string) {
+        keysWritten.push(key);
+        realSetItem.call(this, key, value);
+      });
+
+    try {
+      const r = renderFlow();
+      await startAttempt(r);
+      solve();
+      await r.findByTestId('attempt-result');
+      expect(keysWritten.filter((k) => k === ROUTE_KEY)).toHaveLength(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('a run still in progress stores nothing', async () => {
