@@ -14,6 +14,10 @@ export interface StoredAttempt {
 const HOWTO_KEY = 'mowkoban:howto-seen';
 export const ANON_KEY = 'mowkoban:anon-id';
 
+/** The move alphabet, spelled once. Both readers below validate against it:
+ * a stored facing (loadFinalPose) and a stored route (loadOwnRoute). */
+const DIRECTIONS: readonly string[] = ['U', 'D', 'L', 'R'];
+
 /** Where (and which way) the mower ended the day's official run — kept after
  * the attempt itself is cleared so completed-board views can show the mower
  * in its finishing position instead of resetting it to the start. */
@@ -43,7 +47,7 @@ export function loadFinalPose(date: string): FinalPose | null {
     if (
       typeof parsed.row !== 'number' ||
       typeof parsed.col !== 'number' ||
-      !['U', 'D', 'L', 'R'].includes(parsed.facing)
+      !DIRECTIONS.includes(parsed.facing)
     ) {
       return null;
     }
@@ -73,8 +77,6 @@ export function loadFinalPose(date: string): FinalPose | null {
 function ownRouteKey(date: string): string {
   return `mowkoban:route:${date}`;
 }
-
-const DIRECTIONS: readonly string[] = ['U', 'D', 'L', 'R'];
 
 export function saveOwnRoute(date: string, directions: Direction[]): void {
   try {
