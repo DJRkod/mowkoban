@@ -1021,7 +1021,7 @@ describe('all-player average (003 U3)', () => {
     expect(line!.textContent).toContain('+0.5');
   });
 
-  it('R6/KTD10: the figure is signed, one-decimal, and labelled as the group’s', async () => {
+  it('R6/KTD10: the figure is signed, one-decimal, and never renders bare', async () => {
     resultResponse = {
       date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 130000, late: false,
       allPlayersAverage: 1.5,
@@ -1030,27 +1030,31 @@ describe('all-player average (003 U3)', () => {
     const recap = await r.findByTestId('attempt-recap');
     const line = recap.querySelector('[data-slot="all-players-average"]')!;
     expect(line.textContent).toContain('+1.5');
-    // A label naming the group. Without it a bare +1.5 beside the player's own
-    // +1 reads as a second personal statistic. Deliberately matched loosely:
-    // the COMMITMENT is "this figure belongs to the group", not any exact
-    // phrasing (docs/solutions/best-practices/user-facing-copy-is-a-tested-contract.md).
-    expect(line.textContent).toMatch(/everyone/i);
-    // But the banned term IS pinned. CONCEPTS.md retires unqualified "today"
+    // The surviving commitment: the figure is LABELLED. Without any label a
+    // bare +1.5 beside the player's own +1 reads as a second personal
+    // statistic, which is the misreading KTD10 exists to prevent. Matched at
+    // commitment level rather than pinned to the sentence
+    // (docs/solutions/best-practices/user-facing-copy-is-a-tested-contract.md).
+    expect(line.textContent, 'the figure must not render bare').toMatch(/average/i);
+    // The banned term stays pinned. CONCEPTS.md retires unqualified "today"
     // because the current puzzle and the viewer's local date diverge every
     // evening west of Central — and this component is what the archive mounts
     // for past dates, so "Everyone today" captioned puzzles from weeks ago.
-    // The loose /everyone/i match above passes for both wordings, which is why
-    // the original violation shipped green.
     expect(line.textContent, 'CONCEPTS.md retires unqualified "today"').not.toMatch(/\btoday\b/i);
-    // The population is pinned too, at commitment level. The figure covers
-    // ON-TIME finishers only; late finishers play, see this same recap, and
-    // contribute nothing. "Everyone who played" passed both assertions above
-    // while making exactly that false claim, so a second commitment — the
-    // label states its on-time restriction — is what closes it.
-    expect(
-      line.textContent,
-      'the label must name the on-time restriction, not imply all players',
-    ).toMatch(/on time/i);
+    /* Two commitments this test used to pin were REMOVED on 2026-08-25, by
+     * decision and not by accident — recorded here because the label's history
+     * is the only reason a future reader would think to restore them:
+     *
+     *   /everyone/i  — the label named the population as the group.
+     *   /on time/i   — the label named the on-time restriction, added after
+     *                  "Everyone who played" shipped green while making that
+     *                  claim falsely.
+     *
+     * "Average above optimal" is silent on population rather than wrong about
+     * it: late finishers still contribute nothing to the figure, the label
+     * just no longer says so. CONCEPTS.md "All-player average" remains the
+     * definition of record. Restoring either assertion means changing the
+     * copy, not tightening the test. */
   });
 
   it('a value of exactly 0 RENDERS as +0.0 rather than vanishing', async () => {

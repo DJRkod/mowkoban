@@ -615,18 +615,20 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
             personal statistic, which is the one misreading that makes this
             worse than absent.
 
-            The label has been wrong twice; both corrections are load-bearing.
-
             NOT "today": CONCEPTS.md retires unqualified "today" as ambiguous
             (the current puzzle and the viewer's local date diverge every
             evening west of Central), and this component is what the ARCHIVE
             mounts for past dates, so it would caption a weeks-old puzzle.
+            Still pinned by a test.
 
-            NOT "who played" either: the figure covers ON-TIME finishers only.
-            Late finishers did play, do see this same recap — the "counts as
-            late" line renders directly above — and contribute nothing to it.
-            "finished on time" is the population the number actually
-            describes.
+            The label named its population until 2026-08-25 ("Everyone who
+            finished on time") and now names the statistic instead. A
+            deliberate trade, not a regression: the figure still covers
+            ON-TIME finishers only — late finishers do play and do see this
+            same recap, with the "counts as late" line directly above, and
+            contribute nothing to it — so the label is now silent about the
+            population rather than describing it. CONCEPTS.md "All-player
+            average" stays the definition of record.
 
             The whole element lives INSIDE the Show, unlike the streak slot
             above. Copying that always-render-the-wrapper shape would emit a
@@ -638,7 +640,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
             optimal and must render as +0.0. */}
         <Show when={typeof r().allPlayersAverage === 'number'}>
           <p data-slot="all-players-average" class="attempt__average">
-            Everyone who finished on time: <strong>+{r().allPlayersAverage!.toFixed(1)}</strong>
+            Average above optimal: <strong>+{r().allPlayersAverage!.toFixed(1)}</strong>
           </p>
         </Show>
         <div class="actions">
