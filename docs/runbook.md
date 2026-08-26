@@ -526,6 +526,64 @@ candidate reads or prune scheduled entries from the index before re-running.
 
 ---
 
+### Readable archived result board — 2026-08-26 (plans 2026-08-25-001, -002)
+
+**DEPLOYED 2026-08-26 ~16:10Z. Web bundle only — no stack was touched.** Merged
+as PR #41 (`ab40527`). An archived result rendered every mowable tile as
+`Mowed`, so the optimal-route line was drawn across a featureless board; a
+revealed date now shows the lawn as the puzzle set it, with independently
+switchable optimal-route and own-route overlays.
+
+**Sequence run:** §7 gates → recover `GOOGLE_CLIENT_ID` from the API Lambda →
+read `SiteBucketName`/`DistributionId` from `MowkobanEdge` outputs →
+`vite build` with the production client ID → `bundle-guard` → `s3 sync --delete`
+→ CloudFront invalidation `/*` → verify against the **served** bundle.
+
+**No `cdk deploy`.** The change is `apps/web` only, so nothing needed CDK
+context and the undeployed `MowkobanApi` Lambda-permission drift (recorded in
+the 2026-08-24 entry) stays exactly where it was. A web-only change should never
+be shipped with `--all`; the S3 sync is the whole deploy.
+
+**§7's gate order destroys the artifact it just verified — run the build LAST.**
+Section 7 lists `build && bundle-guard` and then `pnpm e2e`. Playwright's
+`webServer` runs its own `vite build`, which overwrites `dist/` **without**
+`VITE_GOOGLE_CLIENT_ID`, so the bundle left on disk after a literal §7 run
+carries the dev fallback `mowkoban-dev.apps.googleusercontent.com` from
+`apps/web/src/config.ts:18-19`. Syncing that breaks Google sign-in on the live
+site, and nothing in the gate output says so — the build succeeds, the guard
+passes, and the bundle looks right. Caught here only by diffing the emitted
+asset hash before and after the e2e run.
+
+The fix is ordering, not vigilance: run every gate first, then `rm -rf dist`,
+build with the client ID, run `bundle-guard`, and sync with nothing in between.
+Before uploading, compare the embedded id against the Lambda's value and abort
+on mismatch — one `grep -o '[0-9a-zA-Z_.-]*apps\.googleusercontent\.com'` on
+`dist/assets/main-*.js`, never printing either value.
+
+**Pre-sync diff, because `--delete` is destructive.** Listing the bucket against
+the local tree showed 25 files each side, differing only in the three superseded
+hashed assets — which is what `--delete` is for. Worth doing every time; the
+site bucket is the one place a wrong `--delete` is not recoverable from the
+repo.
+
+**Verification, against the served bundle rather than `dist/`:** `index.html`
+pointed at `main-mjGbcHXX.js`; the fetched asset was byte-identical to the local
+build (75,496 B); `record as late`, `Everyone who finished on time` and `gold
+line traces` returned **0** occurrences; `Average above optimal`, `One optimal
+route is shown` and `Your route` each returned 1; the embedded client id matched
+the Lambda's. The overlay styling was confirmed in the served CSS
+(`board__path--own`, `attempt__routes`, `--route-optimal`/`--route-own`) because
+the variant class is built at runtime and never appears as a literal in the JS.
+
+**CI did not run for the follow-up branch.** GitHub Actions dispatched nothing
+for `fix/disposal-rejection-guards` (PR #42) — no run, on push or on reopen,
+with the last successful run nine hours earlier. That PR is test-only and does
+not change the bundle, so it was left open rather than merged unverified; the
+deploy shipped `main` as merged. Check Actions before assuming a green tree on
+the next change.
+
+---
+
 ## 3. Art-swap procedure
 
 The placeholder tile art is a pure-CSS pattern system; the swap procedure is
@@ -630,9 +688,35 @@ All five searches must return zero hits, and every log group must show
 
 ```sh
 pnpm typecheck && pnpm lint && pnpm test
-pnpm --filter @mowkoban/web build && pnpm --filter @mowkoban/web run bundle-guard
 pnpm e2e   # Playwright, mobile + desktop projects (apps/web/playwright.config.ts)
+
+# LAST, and only after every gate above has finished:
+rm -rf apps/web/dist
+VITE_GOOGLE_CLIENT_ID=... pnpm --filter @mowkoban/web build
+pnpm --filter @mowkoban/web run bundle-guard
 ```
+
+**The build is last on purpose.** Playwright's `webServer` runs its own
+`vite build`, which overwrites `apps/web/dist/` **without**
+`VITE_GOOGLE_CLIENT_ID` — so a build placed before `pnpm e2e` is silently
+replaced by one carrying the dev fallback in `apps/web/src/config.ts:18-19`.
+Syncing that bundle breaks Google sign-in on the live site, and no gate says so:
+the build succeeds, the guard passes, and only the emitted asset hash changes.
+Anything that can run `vite build` — e2e, a preview server, a watch task — has
+the same effect, so treat "nothing between the build and the sync" as the rule
+rather than remembering this one case.
+
+Before uploading, prove the artifact carries the production id and abort if not:
+
+```sh
+EXPECTED=$(aws lambda get-function-configuration --region us-east-1 \
+  --function-name "$FN" --query "Environment.Variables.GOOGLE_CLIENT_ID" --output text)
+FOUND=$(grep -o '[0-9a-zA-Z_.-]*apps\.googleusercontent\.com' apps/web/dist/assets/main-*.js | head -1)
+[ "$EXPECTED" = "$FOUND" ] || { echo "client id mismatch — do not deploy"; exit 1; }
+```
+
+Compare, never print: both values are recoverable from the Lambda, but a client
+id in a terminal or a log is one more place it can be copied out of.
 
 The e2e suite mocks all network beyond the vite-preview origin; the
 deployed-stage checklist above is what proves the real edge.
