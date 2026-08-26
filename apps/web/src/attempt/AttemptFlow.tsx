@@ -67,6 +67,7 @@ import {
   markHowToSeen,
   saveAttempt,
   saveFinalPose,
+  saveOwnRoute,
   storeAnonId,
   storedAnonId,
   type FinalPose,
@@ -495,6 +496,19 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
   function recorded(result: ScoreSubmitResponse) {
     if (result.anonId) storeAnonId(result.anonId);
     clearAttempt(props.date);
+    /* R13/KTD1: the run's own route, stored HERE and not in finish().
+     *
+     * finish() is where the move list is complete and legal, which makes it
+     * the tempting site. But a completed run whose submit comes back
+     * `already-played` never becomes this date's result — the recap that then
+     * renders belongs to an earlier run, possibly from another device with a
+     * different move count. Storing at completion would leave that recap
+     * drawing a route the score beside it contradicts.
+     *
+     * This is the only site where the recorded result and `moves` are known to
+     * be the same run. Idempotent resubmission reaches it too, and correctly:
+     * the server returned this attempt's own stored result. */
+    saveOwnRoute(props.date, [...moves]);
     setDisplayResult({
       moves: result.moves,
       optimalMoves: result.optimalMoves,

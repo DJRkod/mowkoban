@@ -30,6 +30,7 @@ vi.mock('../src/styles/themes', async (importOriginal) => {
 
 const DATE = '2026-08-14';
 const ATTEMPT_KEY = `mowkoban:attempt:${DATE}`;
+const ROUTE_KEY = `mowkoban:route:${DATE}`;
 const HOWTO_KEY = 'mowkoban:howto-seen';
 
 /* 1x3 fixture; start (0,0) is Mowed; solution: R, R (2 moves, optimal 2). */
@@ -991,6 +992,83 @@ const PRE_CHANGE_RECAP_DOM =
   '</div>' +
   '<p class="attempt__links"><a href="#/archive">Archive</a> <a href="#/leaderboard">Leaderboard</a></p>' +
   '</section>';
+
+/* U3/KTD1: WHEN the player's own route is stored.
+ *
+ * The obvious site is finish(), beside saveFinalPose, where the move list is
+ * complete and legal. That is the wrong site. A completed run whose submission
+ * comes back `already-played` never becomes this date's result -- the recap
+ * that renders belongs to an earlier run, quite possibly from another device
+ * with a different move count. Storing at completion would leave that recap
+ * drawing a route the score beside it contradicts.
+ *
+ * recorded() is the only site where the stored result and the move list are
+ * known to be the same run, so these tests pin the negative cases as hard as
+ * the positive one.
+ */
+describe('own route capture (R13 / KTD1)', () => {
+  it('a recorded submission stores the run that produced the result', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    await r.findByTestId('attempt-result');
+
+    expect(JSON.parse(localStorage.getItem(ROUTE_KEY)!)).toEqual(['R', 'R']);
+    // Stored under its own key, so clearing the attempt in the same handler
+    // does not take it with it.
+    expect(localStorage.getItem(ATTEMPT_KEY)).toBeNull();
+  });
+
+  it('an already-played rejection stores nothing, though the lawn was completed', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    submitOutcomes = [
+      {
+        kind: 'error',
+        status: 409,
+        body: { code: 'already-played', message: 'already recorded', retryable: false },
+      },
+    ];
+    const r = renderFlow();
+    await startAttempt(r);
+    // Set AFTER the landing check: a result present at mount short-circuits
+    // straight to the recap and the date can never be played at all. The
+    // race being modelled is the other one -- a result recorded elsewhere
+    // while this device was mid-run. It is a DIFFERENT run, 4 moves, not this
+    // device's 2, so storing this device's route would draw a two-step line
+    // beside a four-move score.
+    resultResponse = { date: DATE, moves: 4, optimalMoves: 2, wasted: 2, timeMs: 90000, late: true };
+    solve();
+    await r.findByTestId('attempt-recap');
+
+    expect(localStorage.getItem(ROUTE_KEY), 'a route was stored for a run that never recorded').toBeNull();
+  });
+
+  it('a terminal rejection stores nothing', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    submitOutcomes = [
+      {
+        kind: 'error',
+        status: 422,
+        body: { code: 'illegal-route', message: 'not legal', retryable: false },
+      },
+    ];
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    await r.findByTestId('attempt-rejected');
+
+    expect(localStorage.getItem(ROUTE_KEY)).toBeNull();
+  });
+
+  it('a run still in progress stores nothing', async () => {
+    localStorage.setItem(HOWTO_KEY, '1');
+    const r = renderFlow();
+    await startAttempt(r);
+    fireEvent.keyDown(window, { key: 'ArrowRight' }); // one move: lawn incomplete
+    expect(localStorage.getItem(ROUTE_KEY)).toBeNull();
+  });
+});
 
 describe('all-player average (003 U3)', () => {
   it('R7/AE6: a date with no average renders byte-identically to before this shipped', async () => {
