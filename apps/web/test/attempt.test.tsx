@@ -83,6 +83,11 @@ function defer(): { promise: Promise<void>; release: () => void } {
  * to dispose the flow with a submission genuinely in flight. */
 let holdSubmit: ReturnType<typeof defer> | null = null;
 
+/** Same, for `/solution`. Needed only to observe the board WHILE the route is
+ * in flight: `findByTestId` already yields to the microtask queue, so without
+ * a hold there is no such moment to assert against. */
+let holdSolution: ReturnType<typeof defer> | null = null;
+
 function stubFetch() {
   fetchCalls = [];
   vi.stubGlobal(
@@ -99,6 +104,7 @@ function stubFetch() {
         return response(200, { ok: true });
       }
       if (url.includes('/solution?date=')) {
+        if (holdSolution) await holdSolution.promise;
         return solutionResponse
           ? response(200, { date: DATE, directions: solutionResponse })
           : response(404, { code: 'not-found', message: 'no solution', retryable: false });
@@ -131,6 +137,7 @@ beforeEach(() => {
   // to stop one case's toggle from reaching the next.
   resetOverlaysForTest();
   holdSubmit = null;
+  holdSolution = null;
   resultResponse = null;
   solutionResponse = null;
   submitOutcomes = [{ kind: 'ok', body: okSubmit }];
@@ -422,23 +429,47 @@ describe('already-played landing (F6)', () => {
       expect(classes.filter((c) => /tile--mowed/.test(c))).toHaveLength(1);
     });
 
-    it('KTD3: the lawn is already original before the route arrives, and does not change when it does', async () => {
+    /* This was one test, and it could not fail. It snapshotted the tiles after
+     * `findByTestId` had already let the fetch land, so its "before" was not
+     * before anything — only the trivial second half proved anything, and the
+     * test above it already proved that.
+     *
+     * Split in two, because the two halves need opposite setups. The mutation
+     * guard needs NO route at all; the byte-identity check needs one held. */
+    it('the lawn is original even when no route is ever served', async () => {
+      // solutionResponse stays null, so the stub 404s and solution() is pinned
+      // at null for the test's lifetime. A lawn re-gated on solution() would
+      // therefore stay mowed forever — no timing, no window, just red.
+      resultResponse = {
+        date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false,
+      };
+      const r = renderFlow();
+      await r.findByTestId('attempt-recap');
+
+      const classes = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
+      expect(classes.filter((c) => /tile--grass/.test(c)), 'the lawn waited on a route').toHaveLength(2);
+      expect(r.container.querySelector('.board__path')).toBeNull();
+    });
+
+    it('the route arriving does not disturb the tiles', async () => {
       resultResponse = {
         date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false,
       };
       solutionResponse = ['R', 'R'];
+      holdSolution = defer();
       const r = renderFlow();
       await r.findByTestId('attempt-recap');
 
-      // Before the fetch resolves there is no line yet...
+      // A real in-flight window, because the fetch is held open.
       const before = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
-      expect(before.filter((c) => /tile--grass/.test(c)).length, 'tiles waited on the fetch').toBe(2);
+      expect(before.filter((c) => /tile--grass/.test(c))).toHaveLength(2);
+      expect(r.container.querySelector('.board__path'), 'precondition: route not in yet').toBeNull();
 
-      // ...and once it does, the tiles are untouched. A gate on solution()
-      // instead of revealed() would show a mowed lawn above and flip here.
+      holdSolution.release();
       await vi.waitFor(() => expect(r.container.querySelector('.board__path')).toBeTruthy());
+
       const after = Array.from(r.container.querySelectorAll('.tile')).map((t) => t.className);
-      expect(after).toEqual(before);
+      expect(after, 'the tiles moved when the route landed').toEqual(before);
     });
 
     it('R7: the mower keeps its stored finishing pose on the original lawn', async () => {
@@ -1489,6 +1520,17 @@ describe('all-player average (003 U3)', () => {
     // commitment level rather than pinned to the sentence
     // (docs/solutions/best-practices/user-facing-copy-is-a-tested-contract.md).
     expect(line.textContent, 'the figure must not render bare').toMatch(/average/i);
+    // R8, wording: the settled label, pinned literally. Nothing else did.
+    expect(line.textContent).toContain('Average above optimal');
+    /* R7, commitment: the population guard, restored in the loosened form the
+     * settled copy allows. The deleted `/everyone/i` and `/on time/i` asserted
+     * what the label SAYS about its population; this asserts what it must not
+     * say. "Everyone who played" — the phrasing that shipped green once while
+     * making a false claim — fails this, and so does any revival of it. */
+    expect(
+      line.textContent,
+      'the label reintroduced a population claim the figure does not support',
+    ).not.toMatch(/everyone|all players|who played/i);
     // The banned term stays pinned. CONCEPTS.md retires unqualified "today"
     // because the current puzzle and the viewer's local date diverge every
     // evening west of Central — and this component is what the archive mounts
