@@ -83,6 +83,14 @@ function defer(): { promise: Promise<void>; release: () => void } {
  * to dispose the flow with a submission genuinely in flight. */
 let holdSubmit: ReturnType<typeof defer> | null = null;
 
+/** True once a held `/score/submit` has actually answered.
+ *
+ * Tests must synchronise on THIS, not on `fetchCalls`: the stub logs the call
+ * at the top of the handler, before awaiting the hold, so a `waitFor` on
+ * `fetchCalls.length` is already satisfied the moment it runs and asserts
+ * before `trySubmit` has taken a branch. Two guards shipped green that way. */
+let submitAnswered = false;
+
 /** Same, for `/solution`. Needed only to observe the board WHILE the route is
  * in flight: `findByTestId` already yields to the microtask queue, so without
  * a hold there is no such moment to assert against. */
@@ -111,6 +119,7 @@ function stubFetch() {
       }
       if (url.includes('/score/submit')) {
         if (holdSubmit) await holdSubmit.promise;
+        submitAnswered = true;
         const outcome = submitOutcomes.length > 1 ? submitOutcomes.shift()! : submitOutcomes[0]!;
         if (outcome.kind === 'network') throw new TypeError('network down');
         if (outcome.kind === 'error') return response(outcome.status, outcome.body);
@@ -138,6 +147,7 @@ beforeEach(() => {
   resetOverlaysForTest();
   holdSubmit = null;
   holdSolution = null;
+  submitAnswered = false;
   resultResponse = null;
   solutionResponse = null;
   submitOutcomes = [{ kind: 'ok', body: okSubmit }];
@@ -1414,7 +1424,10 @@ describe('own route capture (R13 / KTD1)', () => {
 
     cleanup();
     holdSubmit.release();
-    await vi.waitFor(() => expect(fetchCalls.length).toBeGreaterThan(0));
+    // Wait for the response to exist, then yield one macrotask so the whole
+    // submitScore -> trySubmit microtask chain drains and a branch is taken.
+    await vi.waitFor(() => expect(submitAnswered).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(localStorage.getItem(ROUTE_KEY)).toBeNull();
   });
@@ -1436,7 +1449,10 @@ describe('own route capture (R13 / KTD1)', () => {
 
     cleanup();
     holdSubmit.release();
-    await vi.waitFor(() => expect(fetchCalls.length).toBeGreaterThan(0));
+    // Wait for the response to exist, then yield one macrotask so the whole
+    // submitScore -> trySubmit microtask chain drains and a branch is taken.
+    await vi.waitFor(() => expect(submitAnswered).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(localStorage.getItem(ROUTE_KEY)).toBeNull();
   });
