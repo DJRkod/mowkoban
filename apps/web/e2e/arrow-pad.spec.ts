@@ -200,7 +200,7 @@ test.describe('landscape', () => {
       const pad = document.querySelector('.arrowpad')!.getBoundingClientRect();
       const board = document.querySelector('.board')!.getBoundingClientRect();
       return {
-        landscape: window.matchMedia('(orientation: landscape) and (max-height: 500px)').matches,
+        landscape: window.matchMedia('(orientation: landscape) and (max-height: 700px)').matches,
         // Side by side means the lawn's right edge is at or left of the pad's
         // left edge -- they share a row rather than stacking.
         sideBySide: frame.right <= pad.left + 1,
@@ -231,7 +231,7 @@ test.describe('landscape', () => {
       const bar = document.querySelector('.topbar')!.getBoundingClientRect();
       const btns = [...document.querySelectorAll('.topbar__themes button')];
       return {
-        landscape: window.matchMedia('(orientation: landscape) and (max-height: 500px)').matches,
+        landscape: window.matchMedia('(orientation: landscape) and (max-height: 700px)').matches,
         height: Math.round(bar.height),
         minButton: btns.length
           ? Math.min(...btns.map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)))

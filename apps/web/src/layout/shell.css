@@ -565,19 +565,24 @@ input {
 /* ==========================================================================
  * SHORT-VIEWPORT CHROME — smaller topbar, no footer, while a board is shown.
  *
- * The criterion is HEIGHT, not orientation. Landscape is simply always short,
- * but a 375x667 portrait phone has the same problem: the topbar wraps to two
- * rows and takes 99px, the footer another 43px, leaving 526px for a column
- * that needs 586px. The lawn cannot absorb that — it is already at its floor —
- * so the pad ends up below the fold and a drag meant to reach it is eaten by
- * the lawn's `touch-action: none` and scored as a move.
+ * The criterion is a SHORT AND NARROW viewport, not orientation. Landscape is
+ * simply always short, but a 375x667 portrait phone has the same problem: the
+ * topbar wraps to two rows and takes 99px, the footer another 43px, leaving
+ * 526px for a column that needs 586px. The lawn cannot absorb that — it is
+ * already at its floor — so the pad ends up below the fold and a drag meant to
+ * reach it is eaten by the lawn's `touch-action: none` and scored as a move.
+ *
+ * The width bound matters: the topbar only wraps because it is too narrow for
+ * its contents, so a wide-but-short desktop window (1280x800) never had the
+ * problem and should not have its nav shrunk or its footer hidden to solve it.
+ * Both bounds were swept rather than guessed — see the commit message.
  *
  * Only padding, font size and icon size shrink. The 44px minimum hit area on
  * the theme and beta buttons is preserved deliberately: dropping below the
  * app's own documented floor on the shortest devices would be the opposite of
  * what the arrow pad is for. Measured at 667x375 — one 50px row using 482px.
  * ========================================================================== */
-@media (max-height: 700px) {
+@media (max-height: 820px) and (max-width: 1000px) {
   .topbar {
     flex-wrap: nowrap;
     min-height: 0;
