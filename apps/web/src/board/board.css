@@ -24,11 +24,16 @@
   align-items: center;
   /* Absorb the play column's leftover height, and become a size container so
    * the lawn below can express its width in terms of that height (100cqh).
-   * `min-height: 0` is required: a flex item defaults to min-height:auto, which
-   * refuses to shrink below its content and would push the arrow pad
-   * off-screen instead of trimming the lawn. */
+   *
+   * A flex item defaults to min-height:auto, which refuses to shrink below its
+   * content -- that would push the arrow pad off-screen instead of trimming the
+   * lawn. The floor rule immediately below replaces that default with an
+   * explicit one, so no `min-height: 0` is written here: it would be dead,
+   * losing to the very next rule. Landscape (bottom of this file) does set
+   * `min-height: 0`, where it is load-bearing -- the frame has to shrink freely
+   * beside the pad -- and R11's minimum-lawn assertion replaces the floor as
+   * the thing that fails. */
   flex: 1;
-  min-height: 0;
   container-type: size;
 }
 
@@ -325,9 +330,11 @@
 
 /* Pressed: the key travels into its own shadow, so the button reads as
  * physically depressed. Gated by the shared motion token like every other
- * animation in the app. */
+ * animation in the app. `transform: none` cancels the global button rule's
+ * 1px nudge, which would otherwise fight the translate. */
 .arrowpad__key:active:not(:disabled) {
   translate: 4px 4px;
+  transform: none;
   box-shadow: 0 0 0 var(--color-text);
   background: var(--color-accent-strong);
 }
@@ -338,10 +345,6 @@
   background: var(--color-accent-strong);
   border-color: var(--color-text);
   color: var(--color-accent-contrast);
-}
-
-.arrowpad__key:active:not(:disabled) {
-  transform: none; /* the global button rule nudges 1px; this pad uses translate */
 }
 
 .arrowpad__key:disabled {

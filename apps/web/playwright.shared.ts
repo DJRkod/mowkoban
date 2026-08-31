@@ -39,39 +39,47 @@ export function sharedE2eConfig(port: number) {
           viewport: { width: 1280, height: 800 },
         },
       },
-      /* The two projects above are both tall enough that the play column
-       * never overflows, so no assertion about the column's height chain
-       * could fail on them — the arrow-pad layout guards were structurally
-       * unable to detect the class they were written for. These two are
-       * short enough to reach it.
-       *
-       * Scoped to the arrow-pad spec on purpose. These viewports exist to
-       * make ONE guard falsifiable, not to re-qualify the whole suite: run
-       * unscoped, they also surface a pre-existing archived-result problem
-       * (the route toggles are unactionable on a short viewport) that has
-       * nothing to do with the pad, and a red for that reason would bury
-       * the signal these projects were added for. Widening them is its own
-       * change, with its own fixes. */
-      {
-        name: 'mobile-short',
-        testMatch: '**/arrow-pad.spec.ts',
-        use: {
-          ...devices['Pixel 7'],
-          viewport: { width: 375, height: 667 },
-          permissions: ['clipboard-read', 'clipboard-write'],
-        },
-      },
-      {
-        name: 'mobile-landscape',
-        testMatch: '**/arrow-pad.spec.ts',
-        use: {
-          ...devices['Pixel 7'],
-          viewport: { width: 667, height: 375 },
-          permissions: ['clipboard-read', 'clipboard-write'],
-        },
-      },
     ],
   } satisfies PlaywrightTestConfig;
+}
+
+/** Viewports short enough that the play column can overflow.
+ *
+ * Kept OUT of sharedE2eConfig on purpose. A project-level `testMatch` overrides
+ * the config-level one, so putting these in the shared list leaked them into
+ * the dev harness -- which exists only for theme.spec.ts -- and ran the
+ * arrow-pad suite against the dev server. Only the prod config spreads these.
+ *
+ * The two default projects are both tall enough that the play column never
+ * overflows, so no assertion about its height chain could fail on them: the
+ * arrow-pad layout guards were structurally unable to detect the class they
+ * were written for. These reach it.
+ *
+ * Scoped to the arrow-pad spec because they exist to make ONE guard
+ * falsifiable, not to re-qualify the whole suite. Run unscoped they also
+ * surface a pre-existing archived-result problem (issue #43) whose red would
+ * bury the signal these were added for. */
+export function shortViewportProjects() {
+  return [
+    {
+      name: 'mobile-short',
+      testMatch: '**/arrow-pad.spec.ts',
+      use: {
+        ...devices['Pixel 7'],
+        viewport: { width: 375, height: 667 },
+        permissions: ['clipboard-read', 'clipboard-write'],
+      },
+    },
+    {
+      name: 'mobile-landscape',
+      testMatch: '**/arrow-pad.spec.ts',
+      use: {
+        ...devices['Pixel 7'],
+        viewport: { width: 667, height: 375 },
+        permissions: ['clipboard-read', 'clipboard-write'],
+      },
+    },
+  ] satisfies NonNullable<PlaywrightTestConfig['projects']>;
 }
 
 /** Common webServer shape; the command differs per harness. */

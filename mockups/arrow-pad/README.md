@@ -26,7 +26,7 @@ read off the rendered DOM, not estimated.
 
 | Column | Meaning |
 |--------|---------|
-| **Target** | Smallest edge of any arrow button. The app's own minimum elsewhere is 44px (`shell.css:242`). |
+| **Target** | Smallest edge of any arrow button. The app's own minimum elsewhere is 44px (the `.topbar__themes button` and `.topbar__beta` rules in `shell.css`). |
 | **Gap** | Closest edge-to-edge distance between two arrows. |
 | **To non-arrow** | Closest distance from any arrow to a control that is *not* an arrow — the mis-tap that actually costs you something. |
 | **Height** | Total pad height. |
@@ -52,8 +52,8 @@ read off the rendered DOM, not estimated.
 is.
 
 **The lawn is width-limited, so pad height costs no board size here.** At 412px
-the board is capped at 388px by `width: min(100%, ...)` (`board.css:24-30`), not
-by the height reserve. Growing the pad does not shrink the lawn on this phone.
+the board is capped at 388px by the `width: min(100%, ...)` declaration on
+`.board` in `board.css`, not by the height reserve. Growing the pad does not shrink the lawn on this phone.
 It would on a shorter one, and on a 16x16 fifth-Sunday board the tiles are ~22px
 regardless.
 
@@ -74,14 +74,23 @@ measured rather than inferred:
 
 1. **The page already overflows a Pixel 7 by 89px with no pad at all.**
    `--topbar-height` is `3.25rem` (52px), but the topbar wraps to two rows on a
-   phone and really renders **99px**. `.content { min-height: calc(100dvh - var(--topbar-height)) }`
-   (`shell.css:335-339`) therefore reserves 47px more than the screen has. The
-   same stale token feeds `board.css`'s height reserve.
+   phone and really renders **99px**. The `.content` rule in `shell.css` carried
+   `min-height: calc(100dvh - var(--topbar-height))` under 480px, reserving 47px
+   more than the screen has. The same stale token fed `board.css`'s height
+   reserve. **Both are fixed** -- the min-height is gone (the shell grid's `1fr`
+   row already sized that region) and the lawn now measures its own container
+   with `100cqh` instead of subtracting a guessed reserve.
 
-2. **`.actions` is `position: sticky; bottom: 0` under 480px** (`shell.css:341-346`),
-   so it floats over whatever sits beneath the board. In the first capture pass
-   it rendered on top of the arrow pads. These shots pin it static so the layout
-   being judged is visible; a real implementation has to resolve that overlap.
+2. **`.actions` was `position: sticky; bottom: 0` under 480px**, so it floated
+   over whatever sat beneath the board. In the first capture pass it rendered on
+   top of the arrow pads. These shots pin it static so the layout being judged
+   is visible. **Fixed** -- sticky is now scoped to the views that still scroll
+   (About, Archive, the Ready screen), and the playing surfaces, which no longer
+   scroll, do not get it.
+
+Both are cited by rule rather than line number on purpose: the original
+citations here pointed at `shell.css:242`, `:335-339` and `:341-346`, and every
+one of them rotted the moment this branch edited the file above them.
 
 ## Reproducing
 
