@@ -7,11 +7,11 @@ the stacked portrait column overflows and pushes the arrow pad off screen.
 > `shipped-*-667x375.png` renders below are the implemented result on all three
 > playing surfaces, captured with no injected CSS.
 >
-> | Surface | Lawn | Tile | Key | Pad on screen | Blocked keys | Overflow | Topbar |
-> |---------|-----:|-----:|----:|---------------|-------------:|---------:|-------:|
-> | Daily (11x11) | 231px | 21px | 51px | yes | 0 | 0 | 50px |
-> | Replay (5x5) | 167px | 33px | 51px | yes | 0 | 0 | 50px |
-> | Tutorial (3x3) | 154px | 51px | 51px | yes | 0 | 0 | 50px |
+> | File | Surface | Lawn | Tile | Key | Pad on screen | Blocked keys | Overflow | Topbar |
+> |------|---------|-----:|-----:|----:|---------------|-------------:|---------:|-------:|
+> | `shipped-daily-667x375.png` | Daily (11x11) | 231px | 21px | 51px | yes | 0 | 0 | 50px |
+> | `shipped-replay-667x375.png` | Replay (5x5) | 167px | 33px | 51px | yes | 0 | 0 | 50px |
+> | `shipped-tutorial-667x375.png` | Tutorial (3x3) | 154px | 51px | 51px | yes | 0 | 0 | 50px |
 >
 > Two things changed between the option renders and what shipped. The topbar
 > keeps its 44px minimum hit area — the option-A mock shrank the theme buttons
