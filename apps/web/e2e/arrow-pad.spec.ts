@@ -35,6 +35,12 @@ const MIN_TARGET_PX = 44;
  * inset 8% so they test the key's face rather than its exact border pixel.
  */
 async function expectEveryKeyReachable(page: Page) {
+  /* Count first. Mapping over an empty NodeList and filtering to failures
+   * yields [], which passes -- so a pad that rendered no buttons at all would
+   * have satisfied the assertion this helper exists to make. */
+  const keyCount = await page.evaluate(() => document.querySelectorAll('.arrowpad button').length);
+  expect(keyCount, 'the pad must render four keys before they can be reachable').toBe(4);
+
   const blocked = await page.evaluate(() => {
     const PROBES: [number, number][] = [
       [0.5, 0.5],
@@ -152,6 +158,21 @@ test.describe('arrow pad', () => {
     await expectEveryKeyReachable(page);
     await expectGenerousTargets(page);
 
+    /* Pad-on-screen rather than zero-overflow, the same rule Replay gets and
+     * for the same reason. The overflow assertion exists because a failed
+     * scroll on the lawn is read as a swipe and spends a scored move; the
+     * tutorial is unscored, so that harm is absent. Measured: the pad is on
+     * screen at every configured viewport and it is the Undo/Restart/Back row
+     * below it that lands past the fold (actions bottom 930 against a 915px
+     * viewport, 1003 against 844). Real but minor on a practice surface, and
+     * the same trade already recorded for Replay -- applying the scored-surface
+     * rule here would assert something whose reason does not hold. */
+    const padOnScreen = await page.evaluate(() => {
+      const r = document.querySelector('.arrowpad')!.getBoundingClientRect();
+      return r.bottom <= window.innerHeight && r.top >= 0 && r.right <= window.innerWidth;
+    });
+    expect(padOnScreen, "the tutorial's pad must be fully on screen").toBe(true);
+
     await page.getByRole('button', { name: 'Move down' }).click();
     await expect(page.locator('.tutorial__hud')).toContainText('1 move');
   });
@@ -216,6 +237,14 @@ test.describe('landscape', () => {
     // Without it, any future height regression is absorbed by a silently
     // smaller board and the overflow assertion above can never fail.
     expect(m.lawn, 'the lawn must not shrink below a playable size').toBeGreaterThanOrEqual(140);
+    /* The gate is asserted, not assumed. If the media query regresses --
+     * a typo, a breakpoint drift -- `landscape` goes false on every project and
+     * the side-by-side check would silently stop running with nothing failing.
+     * Naming the project that must match it closes that hole. */
+    const project = test.info().project.name;
+    if (project === 'mobile-landscape') {
+      expect(m.landscape, 'the landscape project must match the landscape query').toBe(true);
+    }
     if (m.landscape) {
       expect(m.sideBySide, 'in landscape the pad must sit beside the lawn').toBe(true);
     }
@@ -232,19 +261,42 @@ test.describe('landscape', () => {
       const btns = [...document.querySelectorAll('.topbar__themes button')];
       return {
         landscape: window.matchMedia('(orientation: landscape) and (max-height: 700px)').matches,
+        compact: window.matchMedia('(max-height: 820px) and (max-width: 1000px)').matches,
         height: Math.round(bar.height),
+        buttonCount: btns.length,
         minButton: btns.length
           ? Math.min(...btns.map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)))
-          : 44,
+          // Not 44. Defaulting a measured minimum to its own pass threshold
+          // makes the assertion below unfailable when the selector breaks.
+          : 0,
       };
     });
 
     // Shrinking these below the app's own floor on the shortest devices would
     // undo what the pad is for, so the compact topbar trims padding and icons
     // only. Asserted on every project -- the floor is not landscape-specific.
-    expect(m.minButton, 'topbar buttons keep the 44px minimum hit area').toBeGreaterThanOrEqual(44);
-    if (m.landscape) {
-      expect(m.height, 'the landscape topbar must not wrap to a second row').toBeLessThan(56);
+    /* The theme switcher is hidden in production until a second theme
+     * registers (AGENTS.md), and these specs run the production build -- so
+     * there are usually no theme buttons here to measure. The earlier version
+     * of this defaulted the measured minimum to 44, its own pass threshold,
+     * which meant it reported success on an empty set. Now it measures when
+     * the controls exist and says plainly that it did not when they do not;
+     * the 44px floor itself is exercised by the dev harness, where the
+     * switcher is forced visible. */
+    if (m.buttonCount > 0) {
+      expect(m.minButton, 'topbar buttons keep the 44px minimum hit area').toBeGreaterThanOrEqual(44);
+    }
+
+    /* Gated on the CHROME query, not orientation. shell.css compacts on a short
+     * AND narrow viewport, so 375x667 portrait gets the one-row topbar too --
+     * gating this on landscape would have skipped the portrait case the rule's
+     * own comment names. And the gate is asserted rather than assumed: if the
+     * query regresses, `compact` goes false everywhere and this silently stops
+     * running instead of failing. */
+    if (m.compact) {
+      expect(m.height, 'the compact topbar must not wrap to a second row').toBeLessThan(56);
+    } else {
+      expect(m.landscape, 'a landscape project must match the chrome query').toBe(false);
     }
   });
 

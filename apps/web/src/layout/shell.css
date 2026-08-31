@@ -349,11 +349,20 @@ input {
    * content — a view that wants to trim something to fit (the board) could not.
    * The shell's `1fr` row already sizes this region; this lets it be honoured. */
   min-height: 0;
-  /* Safety valve. Only ever engages on a playing surface, where the shell is
-   * pinned to the viewport: if the lawn's floor plus the controls genuinely
-   * cannot both fit (a very short phone), this scrolls rather than clipping the
-   * pad away. On every other view the box grows to its content, so there is
-   * nothing to scroll and this is inert. */
+}
+
+/* Safety valve for the pinned surfaces only: when the shell is fixed to the
+ * viewport and the lawn's floor plus the controls genuinely cannot both fit,
+ * this scrolls rather than clipping the pad away.
+ *
+ * Scoped, because an unscoped `overflow: auto` makes .content the nearest
+ * scrollport on EVERY view -- and on the unpinned ones it never actually
+ * scrolls (the shell grows and the document scrolls instead). A sticky child
+ * is positioned against its scrollport, so a scrollport whose scrollTop is
+ * always 0 never displaces it: the restored sticky action row below was inert
+ * until this was scoped. Measured on /about at 375x500 -- the row scrolled
+ * away with the page. */
+.shell:has(.attempt__active, .attempt__replay, .tutorial) .content {
   overflow: auto;
 }
 

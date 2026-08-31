@@ -51,7 +51,8 @@
 /* Extra clearance under the board so the action pills (and the board's
  * shadow) never visually collide. */
 .attempt__replay .actions,
-.attempt__active .actions {
+.attempt__active .actions,
+.attempt__finished .actions {
   margin-top: calc(var(--space, 0.75rem) * 0.75);
 }
 

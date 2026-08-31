@@ -75,16 +75,22 @@
     margin-inline: 0;
   }
 
-  /* The tutorial carries more chrome than the daily board -- a heading, setup
-   * prose, a hint line and an action row -- and at 375px tall the column
-   * overflows even side by side. Overflow is the one thing this layout exists
-   * to remove: the lawn's `touch-action: none` turns a scroll drag into a
-   * move, so a scrollable play surface is the defect, not a cosmetic issue.
-   *
-   * The intro is the only thing dropped, and only here. It sets the scene
-   * before you start; the hint, which tells you how to move, stays -- hiding
-   * teaching text in a tutorial to win pixels would be the wrong trade. The
-   * tighter gap makes up the rest. */
+}
+
+/* The tutorial carries more chrome than any other playing surface -- a heading,
+ * setup prose, a hint line and an action row -- so it overflows on a short
+ * viewport in BOTH orientations, not just landscape. Overflow is the one thing
+ * this layout exists to remove: the lawn's `touch-action: none` turns a scroll
+ * drag into a move, so a scrollable play surface is the defect itself.
+ *
+ * Same bounds as the shell chrome (shell.css) on purpose -- when the topbar
+ * compacts, the tutorial trims too, so the two cannot drift into a state where
+ * one has made room and the other has not.
+ *
+ * The intro is the only thing dropped. It sets the scene before you start; the
+ * hint, which tells you how to move, stays -- hiding teaching text in a
+ * tutorial to win pixels would be the wrong trade. */
+@media (max-height: 820px) and (max-width: 1000px) {
   .tutorial__intro {
     display: none;
   }
