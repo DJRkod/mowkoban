@@ -86,6 +86,31 @@ async function expectNoColumnOverflow(page: Page) {
   expect(overflow, 'the play column must have nothing to scroll').toBeLessThanOrEqual(1);
 }
 
+/**
+ * Asserts the page does not scroll sideways, and that the layout viewport is
+ * the one the project configured.
+ *
+ * Both halves matter. Horizontal overflow is a defect on its own, but under
+ * `isMobile` Chromium also answers it by widening the initial containing
+ * block -- so `innerWidth` starts reporting the inflated width and every box
+ * measurement in this file quietly changes units. A compact topbar forced to
+ * one row did exactly that: 119px of overflow at a 375px viewport, reported
+ * as `innerWidth` 494. Without this check the other assertions kept passing
+ * while measuring the wrong thing.
+ */
+async function expectNoSidewaysScroll(page: Page) {
+  const m = await page.evaluate(() => ({
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    innerWidth: window.innerWidth,
+    visualWidth: Math.round(window.visualViewport?.width ?? window.innerWidth),
+  }));
+  expect(m.overflow, 'the page must not scroll sideways').toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(m.innerWidth - m.visualWidth),
+    'the layout viewport must match the visual viewport -- a mismatch means the ICB was widened by overflow, and every box measurement here is in inflated units',
+  ).toBeLessThanOrEqual(1);
+}
+
 async function expectGenerousTargets(page: Page) {
   const targets = await page.evaluate(() =>
     [...document.querySelectorAll('.arrowpad button')].map((btn) => {
@@ -110,6 +135,7 @@ test.describe('arrow pad', () => {
     await expect(pad).toBeVisible();
     for (const key of KEYS) await expect(page.getByRole('button', { name: key })).toBeVisible();
 
+    await expectNoSidewaysScroll(page);
     await expectEveryKeyReachable(page);
     await expectGenerousTargets(page);
     await expectNoColumnOverflow(page);
@@ -155,6 +181,7 @@ test.describe('arrow pad', () => {
     // out of its container and `Restart` intercepted the down arrow.
     await page.goto('/#/tutorial');
     await expect(page.getByRole('grid')).toBeVisible();
+    await expectNoSidewaysScroll(page);
     await expectEveryKeyReachable(page);
     await expectGenerousTargets(page);
 
@@ -213,6 +240,7 @@ test.describe('landscape', () => {
     await page.getByRole('button', { name: 'Start' }).click();
     await expect(page.getByRole('grid')).toBeVisible();
 
+    await expectNoSidewaysScroll(page);
     await expectEveryKeyReachable(page);
     await expectNoColumnOverflow(page);
 
@@ -293,8 +321,15 @@ test.describe('landscape', () => {
      * own comment names. And the gate is asserted rather than assumed: if the
      * query regresses, `compact` goes false everywhere and this silently stops
      * running instead of failing. */
+    /* The claim is that compaction REDUCES the topbar, not that it forces one
+     * row. Forcing one row is what broke the X axis: at 375px wide the bar's
+     * contents need ~539px, so `flex-wrap: nowrap` overflowed the page and
+     * Chromium widened the ICB in response. It wraps here and is simply
+     * shorter -- 81px at 375x667 and 50px at 667x375, against 99px
+     * uncompacted. 90 is below the uncompacted height and above the widest
+     * compacted one. */
     if (m.compact) {
-      expect(m.height, 'the compact topbar must not wrap to a second row').toBeLessThan(56);
+      expect(m.height, 'the compact topbar must be shorter than the full one').toBeLessThan(90);
     } else {
       expect(m.landscape, 'a landscape project must match the chrome query').toBe(false);
     }

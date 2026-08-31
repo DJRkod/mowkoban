@@ -389,6 +389,16 @@
  * renders the frame and pad as siblings inside it, one rule covers all three
  * playing surfaces even though their DOM shapes differ.
  * ========================================================================== */
+/* The pad's bottom margin buys separation from an action row. The daily board
+ * has no action row while playing, and on a short viewport those pixels are
+ * the difference between fitting and scrolling -- and a scrolling play surface
+ * is the defect this whole layout exists to remove. */
+@media (max-height: 820px) and (max-width: 1000px) {
+  .arrowpad {
+    margin-block: calc(var(--space, 0.75rem) * 0.25) calc(var(--space, 0.75rem) * 0.5);
+  }
+}
+
 @media (orientation: landscape) and (max-height: 700px) {
   .board-play {
     display: flex;

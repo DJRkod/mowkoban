@@ -437,7 +437,11 @@ input {
    * viewport pin so the two lists cannot drift apart. On a pinned playing
    * surface the column no longer scrolls, so sticky would be inert there
    * anyway — excluding it keeps that explicit rather than incidental. */
-  .content:not(:has(.attempt__active, .attempt__replay, .tutorial)) .actions {
+  /* .attempt__finished is excluded too: the recap is the one board-rendering
+   * surface that is not viewport-pinned, so it can scroll -- and a sticky row
+   * floating over a finished lawn and its route overlay is the overlap class
+   * this branch removed everywhere else. */
+  .content:not(:has(.attempt__active, .attempt__replay, .tutorial, .attempt__finished)) .actions {
     position: sticky;
     bottom: 0;
   }
@@ -593,7 +597,17 @@ input {
  * ========================================================================== */
 @media (max-height: 820px) and (max-width: 1000px) {
   .topbar {
-    flex-wrap: nowrap;
+    /* Deliberately NOT `flex-wrap: nowrap`. Forcing one row gives the topbar a
+     * ~539px intrinsic minimum -- title, mode pill and five nav links -- which
+     * a 375px phone cannot honour, so the page overflowed horizontally by
+     * 119px (266px on the tutorial). Worse, `isMobile` Chromium responds to
+     * horizontal overflow by widening the initial containing block, so
+     * `innerWidth` reported 494 for a 375px viewport and every
+     * getBoundingClientRect measurement in the e2e suite was silently
+     * denominated in inflated units.
+     *
+     * Wrapping is fine. The smaller font, padding and icon sizes below are
+     * what buy back the height; nowrap bought nothing and cost the X axis. */
     min-height: 0;
     padding-block: 0.15rem;
     gap: 0.5rem;

@@ -18,6 +18,10 @@ export function sharedE2eConfig(port: number) {
     testDir: 'e2e',
     globalSetup: './e2e/global-setup.ts',
     fullyParallel: true,
+    /* A committed `test.only` used to be harmless because e2e never ran in CI.
+     * Now that it gates, one stray `.only` would exit 0 with the layout guards
+     * skipped -- the exact silent-pass shape this branch exists to remove. */
+    forbidOnly: !!process.env['CI'],
     reporter: [['list']],
     use: {
       baseURL: `http://localhost:${port}`,
