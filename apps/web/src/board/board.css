@@ -8,6 +8,15 @@
  * shell.css) gates the player slide and the rejection shake.
  * ========================================================================== */
 
+/* Wrapper around the lawn and its pad (Board.tsx). Invisible in portrait:
+ * `display: contents` means the frame and pad lay out as direct children of
+ * whatever section mounted the Board, exactly as before this existed. The
+ * landscape rule at the bottom of this file is the only place it becomes a
+ * real box. */
+.board-play {
+  display: contents;
+}
+
 .board-frame {
   width: 100%;
   display: flex;
@@ -360,4 +369,50 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* ==========================================================================
+ * LANDSCAPE — lawn beside the pad instead of above it.
+ *
+ * Stacked, the play column overflows on every common phone held sideways
+ * (measured 217px on a 667x375 viewport), which puts the pad below the fold.
+ * The lawn carries `touch-action: none`, so the gesture a player would use to
+ * scroll down to it is classified as a swipe instead — dragging to reach the
+ * controls spends scored moves. Landscape has width to spare, so using it
+ * removes the overflow rather than mitigating it: with nothing to scroll,
+ * there is no failed-scroll-becomes-a-move case left.
+ *
+ * `.board-play` is the only element that changes shape. Because Board always
+ * renders the frame and pad as siblings inside it, one rule covers all three
+ * playing surfaces even though their DOM shapes differ.
+ * ========================================================================== */
+@media (orientation: landscape) and (max-height: 500px) {
+  .board-play {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space, 0.75rem);
+    /* Claim the column's leftover height and pass it to the frame, which is
+     * still the only element allowed to shrink. */
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* The frame takes the leftover width and the row's full height; the lawn
+   * then derives its width from that height through 100cqh, so it is
+   * height-limited here rather than width-limited. `min-height: 0` overrides
+   * the portrait floor deliberately — see the landscape minimum below. */
+  .board-play > .board-frame {
+    flex: 1;
+    min-height: 0;
+    align-self: stretch;
+  }
+
+  /* The pad never shrinks. The lawn is the flexible element; the controls are
+   * the fixed one, which is the whole point. */
+  .board-play > .arrowpad {
+    flex: none;
+    margin-block: 0;
+  }
 }

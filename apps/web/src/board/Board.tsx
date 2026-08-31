@@ -196,8 +196,16 @@ export const Board: Component<BoardProps> = (props) => {
      * board.css) — so a pad inside the frame would be counted as space the lawn
      * is allowed to fill, and the lawn would grow over it. Outside, the frame
      * measures "column height minus pad", which is the room the lawn really
-     * has. */
-    <>
+     * has.
+     *
+     * `.board-play` wraps the pair. It is `display: contents` in portrait, so
+     * it is invisible to layout and the frame and pad behave exactly as if it
+     * were not there; in landscape it becomes the flex ROW that puts the lawn
+     * beside the pad. One wrapper works on all three playing surfaces, whose
+     * DOM shapes otherwise differ — the pad is a direct child of the section on
+     * the daily board, but sits inside `.attempt__finish` on Replay and
+     * `.tutorial__board` on the Tutorial. */
+    <div class="board-play">
       <div
         class="board-frame"
         style={{ '--rows': props.level.size.rows, '--cols': props.level.size.cols }}
@@ -283,6 +291,6 @@ export const Board: Component<BoardProps> = (props) => {
       <Show when={props.arrows}>
         <ArrowPad onPress={dispatch} disabled={props.disabled} />
       </Show>
-    </>
+    </div>
   );
 };

@@ -561,3 +561,59 @@ input {
   color: inherit;
   opacity: 0.7;
 }
+
+/* ==========================================================================
+ * SHORT-VIEWPORT CHROME — smaller topbar, no footer, while a board is shown.
+ *
+ * The criterion is HEIGHT, not orientation. Landscape is simply always short,
+ * but a 375x667 portrait phone has the same problem: the topbar wraps to two
+ * rows and takes 99px, the footer another 43px, leaving 526px for a column
+ * that needs 586px. The lawn cannot absorb that — it is already at its floor —
+ * so the pad ends up below the fold and a drag meant to reach it is eaten by
+ * the lawn's `touch-action: none` and scored as a move.
+ *
+ * Only padding, font size and icon size shrink. The 44px minimum hit area on
+ * the theme and beta buttons is preserved deliberately: dropping below the
+ * app's own documented floor on the shortest devices would be the opposite of
+ * what the arrow pad is for. Measured at 667x375 — one 50px row using 482px.
+ * ========================================================================== */
+@media (max-height: 700px) {
+  .topbar {
+    flex-wrap: nowrap;
+    min-height: 0;
+    padding-block: 0.15rem;
+    gap: 0.5rem;
+  }
+
+  .topbar__title {
+    font-size: 1rem;
+  }
+
+  /* The date still renders above the board, so the topbar copy is redundant
+   * here and is the cheapest thing to drop. */
+  .topbar__date {
+    display: none;
+  }
+
+  .topbar__nav a {
+    font-size: 0.72rem;
+    padding: 0.2rem 0.35rem;
+  }
+
+  .topbar__themes button {
+    padding: 0.15rem;
+  }
+
+  .topbar__themes img {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  /* Footer hidden only while a board is on screen. Scoping matters: the
+   * footer is the `contentinfo` landmark and the only in-app link to the
+   * privacy policy, and a11y-smoke asserts it is visible. Hiding it globally
+   * in landscape would fail that spec and remove the link from every view. */
+  .shell:has(.attempt__active, .attempt__replay, .tutorial) .shell__footer {
+    display: none;
+  }
+}

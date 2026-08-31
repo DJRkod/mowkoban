@@ -3,6 +3,30 @@
 Three ways to lay out the play screen when a phone is held in landscape, where
 the stacked portrait column overflows and pushes the arrow pad off screen.
 
+> **Shipped: option A**, side-by-side with a compact topbar. The
+> `shipped-*-667x375.png` renders below are the implemented result on all three
+> playing surfaces, captured with no injected CSS.
+>
+> | Surface | Lawn | Tile | Key | Pad on screen | Blocked keys | Overflow | Topbar |
+> |---------|-----:|-----:|----:|---------------|-------------:|---------:|-------:|
+> | Daily (11x11) | 231px | 21px | 51px | yes | 0 | 0 | 50px |
+> | Replay (5x5) | 167px | 33px | 51px | yes | 0 | 0 | 50px |
+> | Tutorial (3x3) | 154px | 51px | 51px | yes | 0 | 0 | 50px |
+>
+> Two things changed between the option renders and what shipped. The topbar
+> keeps its 44px minimum hit area — the option-A mock shrank the theme buttons
+> to 34px, below the floor the rest of the app enforces, on exactly the devices
+> this work is for — which costs ~10px of lawn. And the chrome compaction is
+> keyed on viewport **height** (`max-height: 700px`), not orientation: a
+> 375x667 portrait phone has the same 99px topbar problem, and without this it
+> overflowed by 85px with the pad below the fold.
+>
+> The Tutorial hides its intro paragraph in landscape. It carries more chrome
+> than the other surfaces (heading, intro, hint, action row) and overflowed by
+> 58px even side by side. The hint stays — it is the line that teaches the
+> controls, and dropping teaching text from a tutorial to win pixels would be
+> the wrong trade.
+
 **Real renders, not drawings.** Each option was injected into the running app at
 a real landscape viewport with three moves played, then screenshotted. Board
 art, theme tokens, fonts and the shell layout are the app's own. Every number

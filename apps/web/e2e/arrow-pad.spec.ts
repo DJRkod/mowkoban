@@ -179,3 +179,82 @@ const DIRECTION_LABEL: Record<'U' | 'D' | 'L' | 'R', string> = {
   L: 'Move left',
   R: 'Move right',
 };
+
+/* Landscape. These run on every project, but only `mobile-landscape` is
+ * actually in landscape — on the taller portrait projects the media query does
+ * not apply and the assertions describe the stacked layout instead, which is
+ * still true. The point of running everywhere is that a rule leaking out of
+ * the landscape query would break a portrait project too. */
+test.describe('landscape', () => {
+  test('the lawn and the pad sit side by side with nothing to scroll', async ({ page }) => {
+    await installMocks(page, fixture);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Start' }).click();
+    await expect(page.getByRole('grid')).toBeVisible();
+
+    await expectEveryKeyReachable(page);
+    await expectNoColumnOverflow(page);
+
+    const m = await page.evaluate(() => {
+      const frame = document.querySelector('.board-frame')!.getBoundingClientRect();
+      const pad = document.querySelector('.arrowpad')!.getBoundingClientRect();
+      const board = document.querySelector('.board')!.getBoundingClientRect();
+      return {
+        landscape: window.matchMedia('(orientation: landscape) and (max-height: 500px)').matches,
+        // Side by side means the lawn's right edge is at or left of the pad's
+        // left edge -- they share a row rather than stacking.
+        sideBySide: frame.right <= pad.left + 1,
+        padOnScreen: pad.bottom <= window.innerHeight && pad.top >= 0 && pad.right <= window.innerWidth,
+        lawn: Math.round(board.width),
+        square: Math.abs(board.width - board.height) <= 2,
+      };
+    });
+
+    expect(m.padOnScreen, 'the pad must be fully on screen').toBe(true);
+    expect(m.square, 'the lawn must stay square').toBe(true);
+    // R11: the landscape query trades the lawn's min-height floor for this.
+    // Without it, any future height regression is absorbed by a silently
+    // smaller board and the overflow assertion above can never fail.
+    expect(m.lawn, 'the lawn must not shrink below a playable size').toBeGreaterThanOrEqual(140);
+    if (m.landscape) {
+      expect(m.sideBySide, 'in landscape the pad must sit beside the lawn').toBe(true);
+    }
+  });
+
+  test('the topbar is one row and still clears the 44px hit area', async ({ page }) => {
+    await installMocks(page, fixture);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Start' }).click();
+    await expect(page.getByRole('grid')).toBeVisible();
+
+    const m = await page.evaluate(() => {
+      const bar = document.querySelector('.topbar')!.getBoundingClientRect();
+      const btns = [...document.querySelectorAll('.topbar__themes button')];
+      return {
+        landscape: window.matchMedia('(orientation: landscape) and (max-height: 500px)').matches,
+        height: Math.round(bar.height),
+        minButton: btns.length
+          ? Math.min(...btns.map((b) => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height)))
+          : 44,
+      };
+    });
+
+    // Shrinking these below the app's own floor on the shortest devices would
+    // undo what the pad is for, so the compact topbar trims padding and icons
+    // only. Asserted on every project -- the floor is not landscape-specific.
+    expect(m.minButton, 'topbar buttons keep the 44px minimum hit area').toBeGreaterThanOrEqual(44);
+    if (m.landscape) {
+      expect(m.height, 'the landscape topbar must not wrap to a second row').toBeLessThan(56);
+    }
+  });
+
+  test('a non-playing view keeps its contentinfo landmark', async ({ page }) => {
+    // The landscape chrome hides the footer, which is the contentinfo landmark
+    // and the only in-app link to the privacy policy. It is scoped to surfaces
+    // that render a board; a11y-smoke.spec.ts does not run on the landscape
+    // project, so this is what holds that scoping honest.
+    await installMocks(page, fixture);
+    await page.goto('/#/about');
+    await expect(page.getByRole('contentinfo')).toBeVisible();
+  });
+});

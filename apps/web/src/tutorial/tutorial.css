@@ -64,3 +64,32 @@
 .tutorial__back {
   align-self: center;
 }
+
+/* The 20rem cap is a portrait choice — it stops a 3x3 lawn stretching to the
+ * full content width and reading as three enormous tiles. In landscape the
+ * lawn sits beside the pad and is height-limited already, so the cap would
+ * only waste the width this layout exists to use. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .tutorial__board {
+    width: 100%;
+    margin-inline: 0;
+  }
+
+  /* The tutorial carries more chrome than the daily board -- a heading, setup
+   * prose, a hint line and an action row -- and at 375px tall the column
+   * overflows even side by side. Overflow is the one thing this layout exists
+   * to remove: the lawn's `touch-action: none` turns a scroll drag into a
+   * move, so a scrollable play surface is the defect, not a cosmetic issue.
+   *
+   * The intro is the only thing dropped, and only here. It sets the scene
+   * before you start; the hint, which tells you how to move, stays -- hiding
+   * teaching text in a tutorial to win pixels would be the wrong trade. The
+   * tighter gap makes up the rest. */
+  .tutorial__intro {
+    display: none;
+  }
+
+  .tutorial {
+    gap: calc(var(--space, 0.75rem) * 0.5);
+  }
+}
