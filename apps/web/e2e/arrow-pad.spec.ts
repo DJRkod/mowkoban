@@ -258,3 +258,46 @@ test.describe('landscape', () => {
     await expect(page.getByRole('contentinfo')).toBeVisible();
   });
 });
+
+test('the lawn survives the finish transition, on every viewport', async ({ page }) => {
+  /* The board is deliberately allowed to resize when a run finishes -- the pad
+   * goes away and the countdown arrives, so the leftover space changes, and it
+   * moves in both directions depending on viewport (measured 388->388 at
+   * 412x915, 307->441 at 375x667, 231->149 at 667x375). See the comment above
+   * the finished-day Match in AttemptFlow.tsx.
+   *
+   * So this does NOT assert a stable width -- that would pin a falsehood. It
+   * pins what the player actually needs: the lawn is still on screen, still
+   * square, and still big enough to read, and the recap has no pad. */
+  await installMocks(page, fixture);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Start' }).click();
+  await expect(page.getByRole('grid')).toBeVisible();
+
+  const playing = await page.evaluate(() => {
+    const r = document.querySelector('.board')!.getBoundingClientRect();
+    return { w: Math.round(r.width), square: Math.abs(r.width - r.height) <= 2 };
+  });
+  expect(playing.square).toBe(true);
+
+  for (const d of fixture.directions) {
+    await page.getByRole('button', { name: DIRECTION_LABEL[d] }).click();
+  }
+  await expect(page.getByTestId('attempt-result')).toBeVisible();
+
+  const finished = await page.evaluate(() => {
+    const b = document.querySelector('.board');
+    if (!b) return null;
+    const r = b.getBoundingClientRect();
+    return {
+      w: Math.round(r.width),
+      square: Math.abs(r.width - r.height) <= 2,
+      pads: document.querySelectorAll('.arrowpad').length,
+    };
+  });
+
+  expect(finished, 'the lawn must still be on screen after the run').not.toBeNull();
+  expect(finished!.square, 'the lawn must stay square across the transition').toBe(true);
+  expect(finished!.w, 'the lawn must stay large enough to read').toBeGreaterThanOrEqual(140);
+  expect(finished!.pads, 'the recap is a display surface and has no pad').toBe(0);
+});
