@@ -301,3 +301,86 @@ test('the lawn survives the finish transition, on every viewport', async ({ page
   expect(finished!.w, 'the lawn must stay large enough to read').toBeGreaterThanOrEqual(140);
   expect(finished!.pads, 'the recap is a display surface and has no pad').toBe(0);
 });
+
+test.describe('replay', () => {
+  /* Replay is one of the three surfaces that opted into the pad and the only
+   * one with no coverage at all: the unit suite mounts a bare <Board>, and no
+   * spec in this directory enters Replay. Its disabled source is also distinct
+   * -- `cardShown()` rather than the daily board's `submitting` or the
+   * tutorial's `complete()` -- so nothing was checking that derivation against
+   * a rendered pad. */
+  async function enterReplay(page: Page) {
+    await installMocks(page, fixture);
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Start' }).click();
+    await expect(page.getByRole('grid')).toBeVisible();
+    for (const d of fixture.directions) {
+      await page.getByRole('button', { name: DIRECTION_LABEL[d] }).click();
+    }
+    await expect(page.getByTestId('attempt-result')).toBeVisible();
+    await page.getByRole('button', { name: 'Replay' }).click();
+    await expect(page.getByTestId('attempt-replay')).toBeVisible();
+  }
+
+  test('the pad is present, reachable, and moves the mower', async ({ page }) => {
+    await enterReplay(page);
+
+    const pad = page.getByRole('group', { name: 'Direction controls' });
+    await expect(pad).toBeVisible();
+    await expectEveryKeyReachable(page);
+    await expectGenerousTargets(page);
+
+    /* Deliberately not expectNoColumnOverflow here. Replay's column does
+     * overflow -- measured 81px at 412x915 and 69px at 375x667 -- because it
+     * carries an Undo/Restart/Back row the daily board does not, and that row
+     * is what lands below the fold. The pad itself is on screen at every
+     * viewport, which is what this asserts instead.
+     *
+     * The overflow assertion exists because a failed scroll on the lawn is
+     * classified as a swipe and spends a scored move. Replay is explicitly not
+     * scored, so that harm does not apply here -- asserting zero overflow
+     * would be borrowing a rule from a surface with different stakes. The
+     * action row being reachable only by scrolling is a real if minor issue,
+     * reported rather than absorbed. */
+    const padOnScreen = await page.evaluate(() => {
+      const r = document.querySelector('.arrowpad')!.getBoundingClientRect();
+      return r.bottom <= window.innerHeight && r.top >= 0 && r.right <= window.innerWidth;
+    });
+    expect(padOnScreen, "Replay's pad must be fully on screen").toBe(true);
+
+    // The mower's position is Replay's own record of a legal move, so this
+    // cannot pass on a press that was merely received.
+    const before = await page.locator('.board__player').getAttribute('style');
+    for (const key of KEYS) {
+      await page.getByRole('button', { name: key }).click();
+    }
+    expect(
+      await page.locator('.board__player').getAttribute('style'),
+      'a pad press in Replay must move the mower',
+    ).not.toBe(before);
+  });
+
+  test('the pad is disabled while the score card is up, and live once dismissed', async ({
+    page,
+  }) => {
+    await enterReplay(page);
+
+    // Finish the replay to raise its score card; `cardShown()` then disables
+    // the pad. This is the derivation no other test reaches.
+    for (const d of fixture.directions) {
+      await page.getByRole('button', { name: DIRECTION_LABEL[d] }).click();
+    }
+    await expect(page.getByTestId('replay-complete')).toBeVisible();
+
+    for (const key of KEYS) {
+      await expect(page.getByRole('button', { name: key })).toBeDisabled();
+    }
+
+    // Dismissing the card hands the controls back.
+    await page.getByRole('button', { name: 'View board' }).click();
+    await expect(page.getByTestId('replay-complete')).toBeHidden();
+    for (const key of KEYS) {
+      await expect(page.getByRole('button', { name: key })).toBeEnabled();
+    }
+  });
+});
