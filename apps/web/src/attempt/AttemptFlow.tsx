@@ -838,7 +838,11 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
             when={replaying() && level()}
             fallback={
               <Show when={finishedBoard()} fallback={<ResultSummary testid={phase() === 'recap' ? 'attempt-recap' : 'attempt-result'} />}>
-                <section class="attempt__active">
+                {/* Its own class, not the live board's. This surface renders no
+                    pad and cannot be played; borrowing `attempt__active` made
+                    the viewport pin treat it as a playing surface. It still
+                    shares the flex-column shape — see attempt.css. */}
+                <section class="attempt__finished">
                   <p class="attempt__date">{props.date}</p>
                   <div class="attempt__hud">
                     <span>{formatClock(displayResult()?.timeMs ?? 0)}</span>

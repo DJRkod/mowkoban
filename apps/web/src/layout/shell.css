@@ -183,16 +183,22 @@ input {
  * filling it.
  *
  * `min-height` lets the grid grow past the screen to fit its content, which
- * means the `1fr` row has no definite height — so `max-height: 100%` on the
- * lawn (board.css) has nothing to resolve against, and the lawn keeps its full
+ * means the `1fr` row has no definite height — so the lawn's height-derived
+ * width (board.css) has nothing to resolve against, and the lawn keeps its full
  * width-derived size while the arrow pad is pushed off the bottom. A definite
  * `height` reverses that: the row is fixed, the lawn trims itself, and the
  * controls stay reachable.
  *
- * Scoped with :has() to the three playable surfaces only. Every other view
- * (About, Archive, the Ready screen with How to Play open) keeps growing and
- * scrolling normally. Where :has() is unsupported this rule simply does not
- * apply and the page scrolls — the old behaviour, not a broken one. */
+ * Scoped with :has() to the three PLAYABLE surfaces. The finished/recap board
+ * is deliberately absent: it renders no pad, so it has nothing to keep on
+ * screen, and pinning it would stop a tall recap from scrolling. It used to be
+ * caught here only because it borrowed `attempt__active`.
+ *
+ * Note this list and the `.content > *:has(...)` list below are NOT the same
+ * set, on purpose — see that rule for why the recap still belongs to it. Every
+ * other view keeps growing and scrolling normally. Where :has() is unsupported
+ * this rule simply does not apply and the page scrolls — the old behaviour,
+ * not a broken one. */
 .shell:has(.attempt__active, .attempt__replay, .tutorial) {
   height: 100dvh;
 }
@@ -360,8 +366,24 @@ input {
  * lets the lawn trim itself: .board-frame's `flex: 1` then resolves against a
  * content-sized parent and collapses the board to zero height. Matching on
  * `:has()` keeps this working for any view that mounts a board, instead of
- * naming each wrapper and breaking the next time one is added. */
-.content > *:has(.attempt__active, .attempt__replay, .tutorial) {
+ * naming each wrapper and breaking the next time one is added.
+ *
+ * This list DOES include the finished/recap board, unlike the viewport pin
+ * above. Any surface that renders a board needs the height chain, or its lawn
+ * resolves against a content-sized parent and changes size; only surfaces that
+ * must keep a pad on screen need the pin. Dropping the recap from both lists
+ * would have made the lawn resize the moment a run finished — the opposite of
+ * what removing it from the pin was for. Deliberately two different sets.
+ *
+ * `.tutorial` is absent here and that is not an oversight: TutorialView mounts
+ * `<section class="tutorial">` as the DIRECT child of .content, so a
+ * `*:has(.tutorial)` term could only match a wrapper containing one, which
+ * never exists. It matched nothing. The tutorial gets the same treatment from
+ * `.tutorial { flex: 1 }` in tutorial.css, so dropping the dead term changes
+ * no behaviour — it just stops the selector claiming a surface it never
+ * reached. The pin above keeps `.tutorial` because `.shell:has()` is a
+ * descendant match, where it does match. */
+.content > *:has(.attempt__active, .attempt__replay, .attempt__finished) {
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -388,12 +410,27 @@ input {
    * placed below the board. */
 
   .actions {
-    /* Bottom of the column, and no further: `position: sticky; bottom: 0` used
-     * to live here, which floated the row over whatever sat beneath the board
-     * whenever the page scrolled — the arrow pad, most of all. With the column
-     * sized correctly it earned nothing and cost that overlap. */
     margin-top: auto;
     padding-bottom: calc(var(--safe-bottom) + var(--space));
+  }
+
+  /* Sticky action row, on the views that still scroll.
+   *
+   * This was `position: sticky; bottom: 0` on every `.actions` under 480px. The
+   * arrow-pad work deleted it outright, because on a playing surface it floated
+   * the row over whatever sat beneath the board — the pad, most of all. But
+   * the deletion was global, and the playing surfaces are the only ones that
+   * stopped scrolling: About, Archive and the Ready screen with How to Play
+   * open still do, and they quietly lost the thumb-reachable row this rule
+   * existed to give them.
+   *
+   * Restored for exactly those views, using the same `:has()` predicate as the
+   * viewport pin so the two lists cannot drift apart. On a pinned playing
+   * surface the column no longer scrolls, so sticky would be inert there
+   * anyway — excluding it keeps that explicit rather than incidental. */
+  .content:not(:has(.attempt__active, .attempt__replay, .tutorial)) .actions {
+    position: sticky;
+    bottom: 0;
   }
 }
 

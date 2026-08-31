@@ -19,7 +19,8 @@
 
 .attempt__ready,
 .attempt__active,
-.attempt__replay {
+.attempt__replay,
+.attempt__finished {
   display: flex;
   flex-direction: column;
   gap: var(--space, 0.75rem);
@@ -36,12 +37,14 @@
  * arrow, swallowing the press. Left at `auto`, the column instead refuses to go
  * below its minimum and .content scrolls (shell.css), which is recoverable. */
 .attempt__active,
-.attempt__replay {
+.attempt__replay,
+.attempt__finished {
   flex: 1;
 }
 
 .attempt__active > .attempt__finish,
-.attempt__replay > .attempt__finish {
+.attempt__replay > .attempt__finish,
+.attempt__finished > .attempt__finish {
   flex: 1;
 }
 
