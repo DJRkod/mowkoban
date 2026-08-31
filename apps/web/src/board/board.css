@@ -51,12 +51,17 @@
    * It has to be expressed as a WIDTH. Constraining height instead
    * (`max-height: 100%`) squashes the lawn out of square: with a definite width
    * and an aspect-ratio, clamping the height does not narrow the box, it just
-   * makes it shorter than it is wide. */
-  width: min(
-    100%,
-    var(--content-max-width, 40rem),
-    calc(100cqh * var(--cols) / var(--rows))
-  );
+   * makes it shorter than it is wide.
+   *
+   * The base below is the two-argument form, and the cqh term is added only
+   * behind @supports. That guard is load-bearing, not decoration: the value
+   * contains var(), so in an engine without container queries the declaration
+   * parses fine and then fails at COMPUTED-VALUE time, which resets width to
+   * its initial `auto` — and, because it is valid at parse time, it also wins
+   * the cascade over any earlier declaration in the same rule. The usual
+   * two-declaration fallback therefore does not work here; only @supports
+   * keeps the unsupported engine on a working width. */
+  width: min(100%, var(--content-max-width, 40rem));
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -66,6 +71,16 @@
   overflow: hidden;
   box-shadow: var(--shadow-card, 0 10px 30px rgb(0 0 0 / 12%));
   outline-offset: 2px;
+}
+
+/* The height half of the fit, added only where container queries exist. In an
+ * engine without them the lawn keeps the width rule above — narrower than
+ * ideal on a short viewport, but present and square, rather than collapsing to
+ * `auto` inside .board-frame's centred column. */
+@supports (container-type: size) {
+  .board {
+    width: min(100%, var(--content-max-width, 40rem), calc(100cqh * var(--cols) / var(--rows)));
+  }
 }
 
 .board--disabled {
