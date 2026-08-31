@@ -1,0 +1,134 @@
+[
+  {
+    "id": "A",
+    "slug": "side-by-side-compact-topbar",
+    "name": "Side-by-side + compact topbar",
+    "css": "\n@media (orientation: landscape) and (max-height: 500px) {\n  .attempt__active {\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto;\n    grid-template-rows: auto auto minmax(0, 1fr);\n    column-gap: var(--space);\n    /* NO align-items: center here -- items must STRETCH to fill their row, or\n     * .board-frame (a size container) has no content height and collapses. */\n  }\n  .attempt__date { grid-column: 1; grid-row: 1; }\n  .attempt__hud  { grid-column: 1; grid-row: 2; }\n  .board-frame   { grid-column: 1; grid-row: 3; min-height: 0; }\n  .arrowpad      { grid-column: 2; grid-row: 1 / -1; align-self: center; margin-block: 0; }\n}\n@media (orientation: landscape) and (max-height: 500px) {\n  .topbar { flex-wrap: nowrap; min-height: 0; padding-block: 0.15rem; gap: 0.5rem; }\n  .topbar__title { font-size: 1rem; }\n  .topbar__date { display: none; }\n  .topbar__nav a { font-size: 0.72rem; padding: 0.2rem 0.35rem; }\n  .topbar__themes button { min-width: 34px; min-height: 34px; padding: 0.2rem; }\n  .topbar__themes img { width: 1.4rem; height: 1.4rem; }\n  .shell__footer { display: none; }\n}",
+    "vp": {
+      "label": "iPhone SE landscape",
+      "w": 667,
+      "h": 375
+    },
+    "file": "A-667x375-side-by-side-compact-topbar.png",
+    "m": {
+      "board": 241,
+      "tile": 22,
+      "padVisible": true,
+      "key": 44,
+      "padOnScreen": true,
+      "blocked": 0,
+      "overflow": 0,
+      "topbar": 40
+    }
+  },
+  {
+    "id": "A",
+    "slug": "side-by-side-compact-topbar",
+    "name": "Side-by-side + compact topbar",
+    "css": "\n@media (orientation: landscape) and (max-height: 500px) {\n  .attempt__active {\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto;\n    grid-template-rows: auto auto minmax(0, 1fr);\n    column-gap: var(--space);\n    /* NO align-items: center here -- items must STRETCH to fill their row, or\n     * .board-frame (a size container) has no content height and collapses. */\n  }\n  .attempt__date { grid-column: 1; grid-row: 1; }\n  .attempt__hud  { grid-column: 1; grid-row: 2; }\n  .board-frame   { grid-column: 1; grid-row: 3; min-height: 0; }\n  .arrowpad      { grid-column: 2; grid-row: 1 / -1; align-self: center; margin-block: 0; }\n}\n@media (orientation: landscape) and (max-height: 500px) {\n  .topbar { flex-wrap: nowrap; min-height: 0; padding-block: 0.15rem; gap: 0.5rem; }\n  .topbar__title { font-size: 1rem; }\n  .topbar__date { display: none; }\n  .topbar__nav a { font-size: 0.72rem; padding: 0.2rem 0.35rem; }\n  .topbar__themes button { min-width: 34px; min-height: 34px; padding: 0.2rem; }\n  .topbar__themes img { width: 1.4rem; height: 1.4rem; }\n  .shell__footer { display: none; }\n}",
+    "vp": {
+      "label": "Pixel 7 landscape",
+      "w": 915,
+      "h": 412
+    },
+    "file": "A-915x412-side-by-side-compact-topbar.png",
+    "m": {
+      "board": 278,
+      "tile": 25,
+      "padVisible": true,
+      "key": 52,
+      "padOnScreen": true,
+      "blocked": 0,
+      "overflow": 0,
+      "topbar": 40
+    }
+  },
+  {
+    "id": "B",
+    "slug": "side-by-side",
+    "name": "Side-by-side, topbar as-is",
+    "css": "\n@media (orientation: landscape) and (max-height: 500px) {\n  .attempt__active {\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto;\n    grid-template-rows: auto auto minmax(0, 1fr);\n    column-gap: var(--space);\n    /* NO align-items: center here -- items must STRETCH to fill their row, or\n     * .board-frame (a size container) has no content height and collapses. */\n  }\n  .attempt__date { grid-column: 1; grid-row: 1; }\n  .attempt__hud  { grid-column: 1; grid-row: 2; }\n  .board-frame   { grid-column: 1; grid-row: 3; min-height: 0; }\n  .arrowpad      { grid-column: 2; grid-row: 1 / -1; align-self: center; margin-block: 0; }\n}",
+    "vp": {
+      "label": "iPhone SE landscape",
+      "w": 667,
+      "h": 375
+    },
+    "file": "B-667x375-side-by-side.png",
+    "m": {
+      "board": 139,
+      "tile": 13,
+      "padVisible": true,
+      "key": 44,
+      "padOnScreen": true,
+      "blocked": 0,
+      "overflow": 0,
+      "topbar": 99
+    }
+  },
+  {
+    "id": "B",
+    "slug": "side-by-side",
+    "name": "Side-by-side, topbar as-is",
+    "css": "\n@media (orientation: landscape) and (max-height: 500px) {\n  .attempt__active {\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto;\n    grid-template-rows: auto auto minmax(0, 1fr);\n    column-gap: var(--space);\n    /* NO align-items: center here -- items must STRETCH to fill their row, or\n     * .board-frame (a size container) has no content height and collapses. */\n  }\n  .attempt__date { grid-column: 1; grid-row: 1; }\n  .attempt__hud  { grid-column: 1; grid-row: 2; }\n  .board-frame   { grid-column: 1; grid-row: 3; min-height: 0; }\n  .arrowpad      { grid-column: 2; grid-row: 1 / -1; align-self: center; margin-block: 0; }\n}",
+    "vp": {
+      "label": "Pixel 7 landscape",
+      "w": 915,
+      "h": 412
+    },
+    "file": "B-915x412-side-by-side.png",
+    "m": {
+      "board": 219,
+      "tile": 20,
+      "padVisible": true,
+      "key": 52,
+      "padOnScreen": true,
+      "blocked": 0,
+      "overflow": 0,
+      "topbar": 56
+    }
+  },
+  {
+    "id": "C",
+    "slug": "no-pad-in-landscape",
+    "name": "Portrait-only pad (none in landscape)",
+    "css": "\n@media (orientation: landscape) and (max-height: 500px) {\n  .arrowpad { display: none; }\n}",
+    "vp": {
+      "label": "iPhone SE landscape",
+      "w": 667,
+      "h": 375
+    },
+    "file": "C-667x375-no-pad-in-landscape.png",
+    "m": {
+      "board": 169,
+      "tile": 15,
+      "padVisible": false,
+      "key": 0,
+      "padOnScreen": null,
+      "blocked": 0,
+      "overflow": 29,
+      "topbar": 99
+    }
+  },
+  {
+    "id": "C",
+    "slug": "no-pad-in-landscape",
+    "name": "Portrait-only pad (none in landscape)",
+    "css": "\n@media (orientation: landscape) and (max-height: 500px) {\n  .arrowpad { display: none; }\n}",
+    "vp": {
+      "label": "Pixel 7 landscape",
+      "w": 915,
+      "h": 412
+    },
+    "file": "C-915x412-no-pad-in-landscape.png",
+    "m": {
+      "board": 219,
+      "tile": 20,
+      "padVisible": false,
+      "key": 0,
+      "padOnScreen": null,
+      "blocked": 0,
+      "overflow": 0,
+      "topbar": 56
+    }
+  }
+]

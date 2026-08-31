@@ -7,6 +7,18 @@ Daily lawn-mowing puzzle at mowkoban.com. pnpm monorepo: `packages/game-core` (r
 - `docs/solutions/` — documented solutions to past problems (bugs, best practices, workflow patterns), organized by category with YAML frontmatter (`module`, `tags`, `problem_type`). Relevant when implementing or debugging in documented areas.
 - `CONCEPTS.md` — shared domain vocabulary (entities, named processes, status concepts). Relevant when orienting to the codebase or discussing domain concepts; the settled terms there (e.g. "optimal", never "par") govern user-facing wording.
 - `docs/plans/` — the implementation plan the product was built from (decision artifact, not a progress tracker).
+- `mockups/` — design options rendered for a decision, one subdirectory per decision (`mockups/arrow-pad/`, `mockups/landscape/`), each with a README mapping every file to the option it shows.
+
+## Mockups belong in `mockups/`
+
+Every visual option built to inform a decision is committed under `mockups/<decision>/`, never left in a temp or scratch directory. A mockup is evidence for a choice someone has to live with: it has to still be there when the choice is revisited, reviewed on the branch, or questioned months later. A screenshot that only ever existed in a chat message cannot be diffed, cited in a plan, or checked against what actually shipped.
+
+Two rules make them worth keeping:
+
+- **Render, do not draw.** Inject the option into the running app at a real viewport and screenshot it, so the art, theme tokens, fonts and layout are the product's own. A hand-drawn approximation can flatter an option that the real cascade would break — the arrow-pad set caught a lawn collapsing to `0x0` and a pad overlapping the action row precisely because the renders were real.
+- **Measure, do not estimate.** Read sizes, spacing and hit-targets off the rendered DOM and put them in the README next to each file. Numbers in a README are checkable later; impressions in a chat message are not.
+
+Keep the capture harness disposable — it is scratch, not a deliverable — but note in the README how the set was produced. Never generate mockups with `vite preview`: it rebuilds `dist/` and overwrites the deployed bundle (`docs/runbook.md` §7); use the dev server.
 
 ## Invariants that trip newcomers
 
