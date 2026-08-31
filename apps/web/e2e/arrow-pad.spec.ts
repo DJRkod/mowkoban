@@ -45,6 +45,23 @@ async function expectEveryKeyReachable(page: Page) {
   expect(blocked, 'every arrow key must receive its own tap').toEqual([]);
 }
 
+/**
+ * Asserts the play column has nothing to scroll.
+ *
+ * This one assertion covers the whole regression class the flex chain guards:
+ * if the column overflows, the pad is below the fold, and the lawn's
+ * `touch-action: none` turns the drag that would reach it into a scored move.
+ * It only means something on a viewport short enough to overflow — hence the
+ * `mobile-short` and `mobile-landscape` projects.
+ */
+async function expectNoColumnOverflow(page: Page) {
+  const overflow = await page.evaluate(() => {
+    const c = document.querySelector('.content')!;
+    return c.scrollHeight - c.clientHeight;
+  });
+  expect(overflow, 'the play column must have nothing to scroll').toBeLessThanOrEqual(1);
+}
+
 async function expectGenerousTargets(page: Page) {
   const targets = await page.evaluate(() =>
     [...document.querySelectorAll('.arrowpad button')].map((btn) => {
@@ -71,6 +88,7 @@ test.describe('arrow pad', () => {
 
     await expectEveryKeyReachable(page);
     await expectGenerousTargets(page);
+    await expectNoColumnOverflow(page);
 
     // The whole pad sits within the viewport: a control the player has to
     // scroll to find is not a control they will use mid-puzzle.
