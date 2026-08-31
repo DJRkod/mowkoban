@@ -22,27 +22,45 @@ const KEYS = ['Move up', 'Move down', 'Move left', 'Move right'] as const;
 const MIN_TARGET_PX = 44;
 
 /**
- * Asserts that a real tap at the centre of each key would reach that key.
+ * Asserts that a real tap anywhere on each key's face would reach that key.
  *
  * `toBeVisible()` is not enough and neither is a bounding-box comparison
  * against one known neighbour: both stay green while some other element is
  * painted over the pad. Hit testing asks the question the player asks.
+ *
+ * Five points, not one. A centre-only probe passes while an overlay covers
+ * part of a key — the degraded form of the very defect this file exists for,
+ * where `Restart` painted over the down arrow. Playwright's own `.click()`
+ * also targets the centre, so it would not catch it either. The corners are
+ * inset 8% so they test the key's face rather than its exact border pixel.
  */
 async function expectEveryKeyReachable(page: Page) {
-  const blocked = await page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>('.arrowpad button')]
+  const blocked = await page.evaluate(() => {
+    const PROBES: [number, number][] = [
+      [0.5, 0.5],
+      [0.08, 0.08],
+      [0.92, 0.08],
+      [0.08, 0.92],
+      [0.92, 0.92],
+    ];
+    return [...document.querySelectorAll<HTMLElement>('.arrowpad button')]
       .map((btn) => {
         const r = btn.getBoundingClientRect();
-        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        return {
-          key: btn.getAttribute('aria-label'),
-          ok: top === btn || btn.contains(top),
-          blockedBy: top ? `${top.tagName}.${top.className}` : 'nothing (off-screen)',
-        };
+        for (const [fx, fy] of PROBES) {
+          const top = document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy);
+          if (top === btn || btn.contains(top)) continue;
+          return {
+            key: btn.getAttribute('aria-label'),
+            ok: false,
+            at: `${Math.round(fx * 100)}%,${Math.round(fy * 100)}%`,
+            blockedBy: top ? `${top.tagName}.${top.className}` : 'nothing (off-screen)',
+          };
+        }
+        return { key: btn.getAttribute('aria-label'), ok: true, at: '', blockedBy: '' };
       })
-      .filter((k) => !k.ok),
-  );
-  expect(blocked, 'every arrow key must receive its own tap').toEqual([]);
+      .filter((k) => !k.ok);
+  });
+  expect(blocked, 'every arrow key must receive its own tap, at every corner').toEqual([]);
 }
 
 /**
