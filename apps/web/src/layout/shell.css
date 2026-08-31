@@ -179,6 +179,24 @@ input {
   grid-template-rows: auto 1fr auto;
 }
 
+/* A PLAYING surface pins the shell to exactly the viewport instead of merely
+ * filling it.
+ *
+ * `min-height` lets the grid grow past the screen to fit its content, which
+ * means the `1fr` row has no definite height — so `max-height: 100%` on the
+ * lawn (board.css) has nothing to resolve against, and the lawn keeps its full
+ * width-derived size while the arrow pad is pushed off the bottom. A definite
+ * `height` reverses that: the row is fixed, the lawn trims itself, and the
+ * controls stay reachable.
+ *
+ * Scoped with :has() to the three playable surfaces only. Every other view
+ * (About, Archive, the Ready screen with How to Play open) keeps growing and
+ * scrolling normally. Where :has() is unsupported this rule simply does not
+ * apply and the page scrolls — the old behaviour, not a broken one. */
+.shell:has(.attempt__active, .attempt__replay, .tutorial) {
+  height: 100dvh;
+}
+
 /* --- top bar ------------------------------------------------------------- */
 
 .topbar {
@@ -321,6 +339,32 @@ input {
   display: flex;
   flex-direction: column;
   gap: var(--space);
+  /* Grid items default to min-height:auto, which refuses to shrink below their
+   * content — a view that wants to trim something to fit (the board) could not.
+   * The shell's `1fr` row already sizes this region; this lets it be honoured. */
+  min-height: 0;
+  /* Safety valve. Only ever engages on a playing surface, where the shell is
+   * pinned to the viewport: if the lawn's floor plus the controls genuinely
+   * cannot both fit (a very short phone), this scrolls rather than clipping the
+   * pad away. On every other view the box grows to its content, so there is
+   * nothing to scroll and this is inert. */
+  overflow: auto;
+}
+
+/* Carry the column's height through whatever wrapper a view puts around a
+ * playing surface.
+ *
+ * Views mount inside their own element (TodayView renders a bare
+ * `<section data-testid="view-today">`, the archive its own wrapper). An
+ * unstyled block wrapper sizes to its content, which severs the chain that
+ * lets the lawn trim itself: .board-frame's `flex: 1` then resolves against a
+ * content-sized parent and collapses the board to zero height. Matching on
+ * `:has()` keeps this working for any view that mounts a board, instead of
+ * naming each wrapper and breaking the next time one is added. */
+.content > *:has(.attempt__active, .attempt__replay, .tutorial) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
 }
 
 /* Primary actions sit at the bottom of the content column on small
@@ -333,15 +377,22 @@ input {
 }
 
 @media (max-width: 480px) {
-  .content {
-    /* push .actions (last child) to the bottom of the viewport column */
-    min-height: calc(100dvh - var(--topbar-height));
-  }
+  /* `.content` deliberately sets NO min-height here.
+   *
+   * It used to carry `min-height: calc(100dvh - var(--topbar-height))`, which
+   * was wrong twice over: the shell grid's `1fr` row already sizes this region,
+   * so the declaration was purely additive; and --topbar-height (3.25rem) is
+   * not the height the topbar actually occupies on a phone, where it wraps to
+   * two rows and renders ~99px. The result was a content column ~47px taller
+   * than the screen, so the daily puzzle scrolled before anything was even
+   * placed below the board. */
 
   .actions {
+    /* Bottom of the column, and no further: `position: sticky; bottom: 0` used
+     * to live here, which floated the row over whatever sat beneath the board
+     * whenever the page scrolled — the arrow pad, most of all. With the column
+     * sized correctly it earned nothing and cost that overlap. */
     margin-top: auto;
-    position: sticky;
-    bottom: 0;
     padding-bottom: calc(var(--safe-bottom) + var(--space));
   }
 }

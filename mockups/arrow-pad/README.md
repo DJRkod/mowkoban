@@ -2,6 +2,18 @@
 
 Ten directions for on-screen arrow buttons beneath the puzzle on phones.
 
+> **Chosen: 07, the pixel-art cross.** Shipped on the daily puzzle, Replay and
+> the Tutorial; swipe and tap-a-neighbouring-tile are unchanged. See
+> `apps/web/src/board/ArrowPad.tsx` and the `.arrowpad` rules in
+> `apps/web/src/board/board.css`.
+>
+> Two changes to 07 as measured here. Keys scale with viewport height
+> (`clamp(44px, 8dvh, 64px)`) instead of being fixed at 64px, so a short phone
+> gives height back to the lawn rather than pushing the pad off-screen. And the
+> gap to the action row was widened past the 36px measured below, because
+> separation from Undo — not target size — is what the table showed to be the
+> real risk.
+
 **Real renders, not drawings.** Each variant was injected into the running app in a
 Pixel 7 viewport (412x839, DPR 2.625) on an 11x11 board — the largest weekday
 size — with five moves already played, then screenshotted. Board art, theme

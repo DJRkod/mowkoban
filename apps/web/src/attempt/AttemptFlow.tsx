@@ -820,6 +820,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
               onRejected={onRejected}
               announcement={announcement()}
               disabled={phase() === 'submitting'}
+              arrows
             />
             <Show when={phase() === 'submitting'}>
               <p role="status" class="attempt__saving">
@@ -1081,6 +1082,7 @@ const Replay: Component<{
           onRejected={(reason) => setAnnouncement(REJECT_WORD[reason])}
           announcement={announcement()}
           disabled={cardShown()}
+          arrows
         />
         <Show when={cardShown()}>
           <div

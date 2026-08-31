@@ -23,6 +23,7 @@ import {
   For,
   onCleanup,
   onMount,
+  Show,
   type Component,
   type JSX,
 } from 'solid-js';
@@ -37,6 +38,7 @@ import {
   type TileState,
 } from '@mowkoban/game-core/engine';
 import { tileClass, TILE_VARIANTS, type TileState as CssTileState } from '../styles/tiles';
+import { ArrowPad } from './ArrowPad';
 import { directionBetween, directionFromKey, directionFromSwipe } from './input';
 import './board.css';
 
@@ -59,6 +61,13 @@ export interface BoardProps {
   /** Decorative overlay rendered inside the board's coordinate space (e.g.
    * the archived-day optimal path). Never passed by Replay. */
   overlay?: JSX.Element;
+  /** Render the on-screen direction pad beneath the lawn (touch play).
+   *
+   * Opt-in rather than opt-out, and deliberately NOT derived from `disabled`:
+   * the live board is disabled while a run submits but still wants its pad, and
+   * the finished/archived board is a display surface that must never get one.
+   * A future Board render site therefore gets no pad until it asks. */
+  arrows?: boolean | undefined;
 }
 
 /** game-core TileState -> CSS tile state (src/styles/tiles.ts). */
@@ -181,83 +190,99 @@ export const Board: Component<BoardProps> = (props) => {
   };
 
   return (
-    <div
-      class="board-frame"
-      style={{ '--rows': props.level.size.rows, '--cols': props.level.size.cols }}
-    >
+    /* Fragment, not a wrapper: the pad is a SIBLING of .board-frame, never a
+     * child. The frame is the element that absorbs the play column's leftover
+     * height, and the lawn derives its width from that height (`100cqh` in
+     * board.css) — so a pad inside the frame would be counted as space the lawn
+     * is allowed to fill, and the lawn would grow over it. Outside, the frame
+     * measures "column height minus pad", which is the room the lawn really
+     * has. */
+    <>
       <div
-        role="grid"
-        aria-label={`Lawn, ${props.level.size.rows} by ${props.level.size.cols}`}
-        tabindex="0"
-        class="board"
-        classList={{ 'board--shake': shaking(), 'board--disabled': props.disabled }}
-        onPointerDown={onPointerDown}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerCancel}
+        class="board-frame"
+        style={{ '--rows': props.level.size.rows, '--cols': props.level.size.cols }}
       >
-        <For each={props.state.grid}>
-          {(gridRow, row) => (
-            <div role="row" class="board__row">
-              <For each={gridRow}>
-                {(tile, col) => (
-                  <div
-                    role="gridcell"
-                    class="board__cell"
-                    data-row={row()}
-                    data-col={col()}
-                    aria-label={cellLabel(row(), col())}
-                  >
-                    <div class={tileClass(TILE_CSS[tile], variantFor(TILE_CSS[tile], row(), col()))} />
-                  </div>
-                )}
-              </For>
-            </div>
-          )}
-        </For>
-        {/* Fences: each half-fence sprite hugs one edge of its 16x16 tile, so
+        <div
+          role="grid"
+          aria-label={`Lawn, ${props.level.size.rows} by ${props.level.size.cols}`}
+          tabindex="0"
+          class="board"
+          classList={{ 'board--shake': shaking(), 'board--disabled': props.disabled }}
+          onPointerDown={onPointerDown}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerCancel}
+        >
+          <For each={props.state.grid}>
+            {(gridRow, row) => (
+              <div role="row" class="board__row">
+                <For each={gridRow}>
+                  {(tile, col) => (
+                    <div
+                      role="gridcell"
+                      class="board__cell"
+                      data-row={row()}
+                      data-col={col()}
+                      aria-label={cellLabel(row(), col())}
+                    >
+                      <div
+                        class={tileClass(TILE_CSS[tile], variantFor(TILE_CSS[tile], row(), col()))}
+                      />
+                    </div>
+                  )}
+                </For>
+              </div>
+            )}
+          </For>
+          {/* Fences: each half-fence sprite hugs one edge of its 16x16 tile, so
             a fence on a shared edge is always a PAIR — the near-edge sprite on
             each of the two cells. Canonical order makes [a, b] top/left-first:
             same-col pairs get bottom-on-a + top-on-b, same-row pairs get
             right-on-a + left-on-b. Decorative: state is in the aria labels. */}
-        <For each={props.level.fences}>
-          {(fence) => {
-            const [a, b] = canonicalFence(fence);
-            const horizontal = a.col === b.col; // vertical neighbours share a horizontal edge
-            const at = (cell: { row: number; col: number }) => ({
-              top: `${(cell.row / props.level.size.rows) * 100}%`,
-              left: `${(cell.col / props.level.size.cols) * 100}%`,
-            });
-            return (
-              <>
-                <div
-                  class={`board__fence board__fence--${horizontal ? 'bottom' : 'right'}`}
-                  aria-hidden="true"
-                  style={at(a)}
-                />
-                <div
-                  class={`board__fence board__fence--${horizontal ? 'top' : 'left'}`}
-                  aria-hidden="true"
-                  style={at(b)}
-                />
-              </>
-            );
-          }}
-        </For>
-        {/* Player marker: compositor-only transform positioning so movement
+          <For each={props.level.fences}>
+            {(fence) => {
+              const [a, b] = canonicalFence(fence);
+              const horizontal = a.col === b.col; // vertical neighbours share a horizontal edge
+              const at = (cell: { row: number; col: number }) => ({
+                top: `${(cell.row / props.level.size.rows) * 100}%`,
+                left: `${(cell.col / props.level.size.cols) * 100}%`,
+              });
+              return (
+                <>
+                  <div
+                    class={`board__fence board__fence--${horizontal ? 'bottom' : 'right'}`}
+                    aria-hidden="true"
+                    style={at(a)}
+                  />
+                  <div
+                    class={`board__fence board__fence--${horizontal ? 'top' : 'left'}`}
+                    aria-hidden="true"
+                    style={at(b)}
+                  />
+                </>
+              );
+            }}
+          </For>
+          {/* Player marker: compositor-only transform positioning so movement
             animates cheaply; --motion-duration gates it for reduced motion.
             Decorative — the player position is announced on its gridcell. */}
-        <div
-          class={`board__player board__player--${facing().toLowerCase()}`}
-          aria-hidden="true"
-          style={{
-            transform: `translate(${props.state.player.col * 100}%, ${props.state.player.row * 100}%)`,
-          }}
-        />
-        {props.overlay}
+          <div
+            class={`board__player board__player--${facing().toLowerCase()}`}
+            aria-hidden="true"
+            style={{
+              transform: `translate(${props.state.player.col * 100}%, ${props.state.player.row * 100}%)`,
+            }}
+          />
+          {props.overlay}
+        </div>
+        <div class="board__live visually-hidden" aria-live="polite">
+          {props.announcement ?? ''}
+        </div>
       </div>
-      <div class="board__live visually-hidden" aria-live="polite">
-        {props.announcement ?? ''}
-      </div>
-    </div>
+      {/* Same `dispatch` the keyboard and pointer handlers use, so a pad press
+          is legality-checked, shakes, and announces identically. */}
+      <Show when={props.arrows}>
+        <ArrowPad onPress={dispatch} disabled={props.disabled} />
+      </Show>
+    </>
   );
 };

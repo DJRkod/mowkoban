@@ -4,6 +4,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--space, 0.75rem);
+  /* The wrapper between .content and the phase sections. It has to carry the
+   * height through: without `flex: 1` it sizes to its content, so the section
+   * inside it has no free space to claim, .board-frame's `flex: 1` resolves to
+   * zero, and the lawn disappears entirely. */
+  flex: 1;
 }
 
 .attempt__date {
@@ -18,6 +23,26 @@
   display: flex;
   flex-direction: column;
   gap: var(--space, 0.75rem);
+}
+
+/* The playing surfaces claim the column's leftover height and pass it down to
+ * .board-frame, which is the ONE element allowed to shrink — it trims the lawn
+ * so the arrow pad stays on screen.
+ *
+ * They deliberately keep flexbox's default `auto` minimum. Setting
+ * `min-height: 0` here would let these boxes shrink below their own contents,
+ * and since the pad cannot shrink, it would overflow its container and paint
+ * OVER whatever follows — on the tutorial that put Restart on top of the down
+ * arrow, swallowing the press. Left at `auto`, the column instead refuses to go
+ * below its minimum and .content scrolls (shell.css), which is recoverable. */
+.attempt__active,
+.attempt__replay {
+  flex: 1;
+}
+
+.attempt__active > .attempt__finish,
+.attempt__replay > .attempt__finish {
+  flex: 1;
 }
 
 /* Extra clearance under the board so the action pills (and the board's

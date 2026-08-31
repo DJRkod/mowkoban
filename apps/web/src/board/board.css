@@ -13,6 +13,23 @@
   display: flex;
   flex-direction: column;
   align-items: center;
+  /* Absorb the play column's leftover height, and become a size container so
+   * the lawn below can express its width in terms of that height (100cqh).
+   * `min-height: 0` is required: a flex item defaults to min-height:auto, which
+   * refuses to shrink below its content and would push the arrow pad
+   * off-screen instead of trimming the lawn. */
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+}
+
+/* A floor on the lawn, so "make room for the controls" can never shrink the
+ * board into something unplayable. On a very short phone the column may then
+ * be unable to hold both at full size; .content scrolls in that case
+ * (shell.css), which is the pre-existing behaviour and strictly better than a
+ * 100px board. */
+.board-frame {
+  min-height: min(45dvh, 320px);
 }
 
 .board {
@@ -21,11 +38,24 @@
   flex-direction: column;
   gap: 0;
   aspect-ratio: calc(var(--cols) / var(--rows));
-  /* Fill the width, but never taller than the space above the .actions row. */
+  /* Fit the frame on BOTH axes: as wide as the column allows, but never wider
+   * than the frame's own height converted through the aspect ratio.
+   *
+   * This used to subtract a hardcoded reserve from 100dvh via --topbar-height.
+   * That token is 3.25rem, but the topbar WRAPS to two rows on a phone and
+   * really renders ~99px, so the arithmetic was wrong by ~47px on exactly the
+   * viewports it mattered on — and it could not know how tall the arrow pad
+   * below it is. `100cqh` measures the frame instead of guessing at the
+   * chrome above it.
+   *
+   * It has to be expressed as a WIDTH. Constraining height instead
+   * (`max-height: 100%`) squashes the lawn out of square: with a definite width
+   * and an aspect-ratio, clamping the height does not narrow the box, it just
+   * makes it shorter than it is wide. */
   width: min(
     100%,
     var(--content-max-width, 40rem),
-    calc((100dvh - var(--topbar-height, 3.25rem) - 9rem) * var(--cols) / var(--rows))
+    calc(100cqh * var(--cols) / var(--rows))
   );
   touch-action: none;
   user-select: none;
@@ -200,6 +230,107 @@
   }
   75% {
     translate: -2px 0;
+  }
+}
+
+/* ==========================================================================
+ * ARROW PAD — on-screen direction controls for touch play.
+ * Design: mockups/arrow-pad variant 07 ("pixel-art cross"), chosen so the
+ * controls read as part of the game rather than as page chrome: square
+ * corners, a hard border and an offset drop shadow, against the app's soft
+ * round UI pills.
+ * ========================================================================== */
+
+.arrowpad {
+  /* Keys scale with the screen but never below the app's 44px minimum hit
+   * area, so the pad gives height back on a short phone instead of squeezing
+   * the lawn to nothing. 64px (the mockup's size) is the cap, not the target:
+   * bigger buys no accuracy and costs board. */
+  --arrowpad-key: clamp(44px, 8dvh, 64px);
+  display: grid;
+  grid-template-columns: repeat(3, var(--arrowpad-key, 64px));
+  grid-template-rows: repeat(3, var(--arrowpad-key, 64px));
+  gap: 10px;
+  justify-content: center;
+  /* Clears the shadow on the bottom row, and keeps the pad well away from the
+   * action row beneath it — accidental Undo is the mis-tap that actually costs
+   * the player something (mockups/arrow-pad/README.md). */
+  margin-block: calc(var(--space, 0.75rem) * 0.5) calc(var(--space, 0.75rem) * 1.5);
+  /* Never shrinks. The lawn above it is the flexible element; the controls are
+   * the fixed one, which is the whole point — targets that stay thumb-sized on
+   * a 16x16 board where a tile is ~22px (issue #23). */
+  flex: none;
+}
+
+/* The centre stays empty: it is the dead zone that makes a mis-aimed thumb
+ * land on nothing rather than on the opposite direction. */
+.arrowpad__key--u {
+  grid-area: 1 / 2;
+}
+.arrowpad__key--l {
+  grid-area: 2 / 1;
+}
+.arrowpad__key--r {
+  grid-area: 2 / 3;
+}
+.arrowpad__key--d {
+  grid-area: 3 / 2;
+}
+
+.arrowpad__key {
+  width: var(--arrowpad-key, 64px);
+  height: var(--arrowpad-key, 64px);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  line-height: 1;
+  font-size: 1.5rem;
+  font-weight: 700;
+  border: 3px solid var(--color-text);
+  border-radius: 0; /* square, like the pixel art */
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+  box-shadow: 4px 4px 0 var(--color-text);
+  /* No 300ms tap delay, and the browser never claims the gesture for zoom. */
+  touch-action: manipulation;
+  transition:
+    background-color var(--motion-duration) ease,
+    translate var(--motion-duration) ease,
+    box-shadow var(--motion-duration) ease;
+}
+
+/* Pressed: the key travels into its own shadow, so the button reads as
+ * physically depressed. Gated by the shared motion token like every other
+ * animation in the app. */
+.arrowpad__key:active:not(:disabled) {
+  translate: 4px 4px;
+  box-shadow: 0 0 0 var(--color-text);
+  background: var(--color-accent-strong);
+}
+
+/* The global button rule lifts on hover and tints toward the accent; both
+ * fight this palette (the key is already accent-filled), so restate them. */
+.arrowpad__key:hover:not(:disabled) {
+  background: var(--color-accent-strong);
+  border-color: var(--color-text);
+  color: var(--color-accent-contrast);
+}
+
+.arrowpad__key:active:not(:disabled) {
+  transform: none; /* the global button rule nudges 1px; this pad uses translate */
+}
+
+.arrowpad__key:disabled {
+  opacity: 0.4;
+  box-shadow: 2px 2px 0 var(--color-text);
+}
+
+/* Desktop has a keyboard; the pad is touch ergonomics, not a second nav. It
+ * stays available for pointer users but stops eating vertical space where the
+ * board could use it. */
+@media (min-width: 768px) {
+  .arrowpad {
+    --arrowpad-key: 52px;
   }
 }
 
