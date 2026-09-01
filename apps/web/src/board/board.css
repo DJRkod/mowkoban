@@ -38,12 +38,16 @@
 }
 
 /* A floor on the lawn, so "make room for the controls" can never shrink the
- * board into something unplayable. On a very short phone the column may then
- * be unable to hold both at full size; .content scrolls in that case
- * (shell.css), which is the pre-existing behaviour and strictly better than a
- * 100px board. */
+ * board into something unplayable.
+ *
+ * 40dvh, not 45. At 45 the floor was the binding constraint on a 320x568
+ * screen -- the lawn sat exactly on it and the column overflowed by 19px, so
+ * the floor meant to protect the board was instead pushing the pad off the
+ * bottom. Nothing above 568px tall reaches the floor at all (a 375x667 phone
+ * settles at 312px against a 267px floor), so this only changes the smallest
+ * screens, and there it trades ~28px of lawn for a reachable pad. */
 .board-frame {
-  min-height: min(45dvh, 320px);
+  min-height: min(40dvh, 320px);
 }
 
 .board {
@@ -414,11 +418,19 @@
 
   /* The frame takes the leftover width and the row's full height; the lawn
    * then derives its width from that height through 100cqh, so it is
-   * height-limited here rather than width-limited. `min-height: 0` overrides
-   * the portrait floor deliberately — see the landscape minimum below. */
+   * height-limited here rather than width-limited.
+   *
+   * The floor is given up only where a pad is present to need the room. On the
+   * finished board there is no pad, so dropping the floor there bought nothing
+   * and cost the lawn: it fell to 114px on a 568x320 screen, which is 7px tiles
+   * on a fifth-Sunday 16x16 board -- unreadable on the one surface whose whole
+   * job is reviewing the route you just drew. */
+  .board-play:has(.arrowpad) > .board-frame {
+    min-height: 0;
+  }
+
   .board-play > .board-frame {
     flex: 1;
-    min-height: 0;
     align-self: stretch;
   }
 

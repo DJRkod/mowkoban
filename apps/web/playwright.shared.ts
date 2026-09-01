@@ -47,6 +47,13 @@ export function sharedE2eConfig(port: number) {
   } satisfies PlaywrightTestConfig;
 }
 
+/* Matched by every short-viewport project. A glob rather than one exact
+ * filename: Playwright only errors when a whole RUN finds no tests, not when
+ * one project finds none, so pinning `arrow-pad.spec.ts` meant renaming or
+ * splitting that file would drop all four projects to zero tests and still
+ * exit 0. The layout guards would vanish with nothing to say so. */
+const SHORT_VIEWPORT_SPECS = '**/arrow-pad*.spec.ts';
+
 /** Viewports short enough that the play column can overflow.
  *
  * Kept OUT of sharedE2eConfig on purpose. A project-level `testMatch` overrides
@@ -67,7 +74,7 @@ export function shortViewportProjects() {
   return [
     {
       name: 'mobile-short',
-      testMatch: '**/arrow-pad.spec.ts',
+      testMatch: SHORT_VIEWPORT_SPECS,
       use: {
         ...devices['Pixel 7'],
         viewport: { width: 375, height: 667 },
@@ -76,10 +83,34 @@ export function shortViewportProjects() {
     },
     {
       name: 'mobile-landscape',
-      testMatch: '**/arrow-pad.spec.ts',
+      testMatch: SHORT_VIEWPORT_SPECS,
       use: {
         ...devices['Pixel 7'],
         viewport: { width: 667, height: 375 },
+        permissions: ['clipboard-read', 'clipboard-write'],
+      },
+    },
+    /* The smallest screens still in use, and the ones every earlier
+     * measurement stopped short of. 320x568 is the first-generation SE;
+     * 568x320 is that phone in landscape, the shortest landscape viewport a
+     * real player can have. Both were found broken by a hand sweep AFTER the
+     * suite was green, which is the argument for them being projects rather
+     * than another scratch script. */
+    {
+      name: 'mobile-tiny',
+      testMatch: SHORT_VIEWPORT_SPECS,
+      use: {
+        ...devices['Pixel 7'],
+        viewport: { width: 320, height: 568 },
+        permissions: ['clipboard-read', 'clipboard-write'],
+      },
+    },
+    {
+      name: 'mobile-tiny-landscape',
+      testMatch: SHORT_VIEWPORT_SPECS,
+      use: {
+        ...devices['Pixel 7'],
+        viewport: { width: 568, height: 320 },
         permissions: ['clipboard-read', 'clipboard-write'],
       },
     },

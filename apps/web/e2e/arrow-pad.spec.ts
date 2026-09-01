@@ -21,6 +21,34 @@ const KEYS = ['Move up', 'Move down', 'Move left', 'Move right'] as const;
 /** The app's minimum hit area, held everywhere else in the UI (shell.css). */
 const MIN_TARGET_PX = 44;
 
+/** The largest board a daily puzzle can serve (fifth Sundays -- see issue #23). */
+const MAX_BOARD_COLS = 16;
+
+/**
+ * Smallest tile the largest board may render, in CSS px.
+ *
+ * Asserting lawn WIDTH cannot see playability. Every board is square and the
+ * lawn is sized by its container rather than its column count, so `.board`
+ * measures identically at 5x5 and 16x16 -- and this suite's fixture is 5x5. A
+ * 140px lawn passes a width threshold while rendering 8.75px tiles on a
+ * fifth-Sunday board. Dividing by the largest column count asks the question
+ * that decides whether the hardest day is playable, using the only lawn these
+ * tests can actually measure.
+ */
+const MIN_TILE_PX_AT_MAX_BOARD = 12;
+
+/** Asserts the lawn is large enough for the biggest board it may have to show. */
+async function expectPlayableLawn(page: Page) {
+  const lawn = await page.evaluate(() => {
+    const b = document.querySelector('.board');
+    return b ? b.getBoundingClientRect().width : 0;
+  });
+  expect(
+    lawn / MAX_BOARD_COLS,
+    `the lawn must render at least ${MIN_TILE_PX_AT_MAX_BOARD}px tiles on a ${MAX_BOARD_COLS}x${MAX_BOARD_COLS} board`,
+  ).toBeGreaterThanOrEqual(MIN_TILE_PX_AT_MAX_BOARD);
+}
+
 /**
  * Asserts that a real tap anywhere on each key's face would reach that key.
  *
@@ -172,7 +200,7 @@ test.describe('arrow pad', () => {
       const r = document.querySelector('.board')!.getBoundingClientRect();
       return { w: Math.round(r.width), h: Math.round(r.height) };
     });
-    expect(board.w).toBeGreaterThanOrEqual(200);
+    await expectPlayableLawn(page);
     expect(Math.abs(board.w - board.h)).toBeLessThanOrEqual(2); // fixture is square
   });
 
@@ -261,10 +289,12 @@ test.describe('landscape', () => {
 
     expect(m.padOnScreen, 'the pad must be fully on screen').toBe(true);
     expect(m.square, 'the lawn must stay square').toBe(true);
-    // R11: the landscape query trades the lawn's min-height floor for this.
-    // Without it, any future height regression is absorbed by a silently
-    // smaller board and the overflow assertion above can never fail.
-    expect(m.lawn, 'the lawn must not shrink below a playable size').toBeGreaterThanOrEqual(140);
+    /* R11: the landscape query trades the lawn's min-height floor for this.
+     * Without it, any future height regression is absorbed by a silently
+     * smaller board and the overflow assertion above can never fail. Keyed to
+     * the largest board rather than a lawn width, because the two are not the
+     * same question -- see MIN_TILE_PX_AT_MAX_BOARD. */
+    await expectPlayableLawn(page);
     /* The gate is asserted, not assumed. If the media query regresses --
      * a typo, a breakpoint drift -- `landscape` goes false on every project and
      * the side-by-side check would silently stop running with nothing failing.
@@ -385,7 +415,27 @@ test('the lawn survives the finish transition, on every viewport', async ({ page
 
   expect(finished, 'the lawn must still be on screen after the run').not.toBeNull();
   expect(finished!.square, 'the lawn must stay square across the transition').toBe(true);
-  expect(finished!.w, 'the lawn must stay large enough to read').toBeGreaterThanOrEqual(140);
+
+  /* The recap gets the floor, not the 16x16 tile bar the playing surfaces get.
+   * That bar needs a 192px lawn, and a 375px-tall landscape viewport cannot
+   * geometrically supply one on a surface that also carries the date, HUD and
+   * next-puzzle countdown -- asserting it here would pin something unreachable.
+   *
+   * What is checkable is that the floor the CSS promises actually reaches this
+   * surface. It did not before: the landscape rule dropped `min-height` for
+   * every board, including the padless recap, and the lawn fell to 114px --
+   * 7px tiles on a fifth-Sunday board, on the one screen whose job is
+   * reviewing the route you just drew. Reviewing a 16x16 in landscape stays
+   * cramped; that is issue #23's territory, not this assertion's. */
+  const floorHonoured = await page.evaluate(() => {
+    const b = document.querySelector('.board')!.getBoundingClientRect();
+    const floor = Math.min(0.4 * window.innerHeight, 320);
+    return { lawn: Math.round(b.width), floor: Math.round(floor) };
+  });
+  expect(
+    floorHonoured.lawn,
+    `the recap lawn must honour the frame's floor (${floorHonoured.floor}px here)`,
+  ).toBeGreaterThanOrEqual(floorHonoured.floor - 1);
   expect(finished!.pads, 'the recap is a display surface and has no pad').toBe(0);
 });
 
