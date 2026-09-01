@@ -15,7 +15,8 @@ execution: code
 
 - **Objective:** Clear the findings from the `/ce-code-review` run on `feat/mobile-arrow-pad`, on the same branch, before it merges — including the landscape defect that makes the pad unreachable and the two gaps that stop the branch's own guards from ever failing.
 - **Product authority:** The `/ce-code-review` run on `feat/mobile-arrow-pad` (6 reviewers, 13 findings, 1 rejected at validation), plus the landscape layout decision made against `mockups/landscape/`.
-- **Open blockers:** None. One accepted trade is recorded in Assumptions: 16x16 boards in landscape render 14px tiles.
+- **Open blockers:** None. Accepted trades are recorded in Assumptions and Known Gaps: 16x16 boards render 14px tiles while playing in landscape, and 8-11px on the recap, which issue #23 inherits.
+- **Status:** Shipped on `feat/mobile-arrow-pad`, pushed and unmerged, awaiting team input. Sections marked **As built** record where implementation diverged from the decision written above it and why — the plan is not rewritten to match the code, so a reader can see which calls survived contact and which did not.
 
 ---
 
@@ -49,7 +50,7 @@ The remaining findings are smaller: three of the new layout selectors match a di
 - **R8.** The lawn does not change size when a run finishes, in both orientations.
 - **R9.** The lawn keeps a working width rule in engines without container-query support.
 - **R10.** Replay's pad is covered by an automated test, including its disabled contract while the score card is up.
-- **R11.** In landscape the lawn never shrinks below a stated minimum, so an overflow regression surfaces as a failure rather than a silently smaller board.
+- **R11.** In landscape the lawn never shrinks below a stated minimum, so an overflow regression surfaces as a failure rather than a silently smaller board. *(As built the minimum is stated as tile size at the largest board size rather than raw lawn width — see KTD8.)*
 - **R12.** No dead, duplicated, or misdescribed CSS remains from the arrow-pad work, and every `shell.css` citation in `mockups/arrow-pad/README.md` resolves to the rule it names.
 - **R13.** Hiding chrome in landscape does not remove a landmark or link that a non-playing view depends on.
 
@@ -71,7 +72,7 @@ The remaining findings are smaller: three of the new layout selectors match a di
 
 - **The pad's visual design.** Variant 07 is settled; this plan fixes defects in it, not its look.
 - **Focus management across the submitting -> result transition.** Validation rejected that finding: the whole section unmounts at completion regardless of the pad, and the app has no focus management anywhere. Pre-existing.
-- **Short-portrait viewports below ~500px tall** (e.g. 375x500, a split-screen or small desktop window). These overflow today and will still overflow after this plan, because the landscape work is gated on `(orientation: landscape)`. Named here so the gap is deliberate rather than assumed fixed — see Assumptions.
+- ~~**Short-portrait viewports below ~500px tall**~~ **— no longer out of scope.** The plan assumed these would keep overflowing because the landscape work was gated on `(orientation: landscape)`. Implementation found the assumption backwards: a 375x667 *portrait* phone has the same 99px two-row topbar as a 667x375 landscape one, and gating the chrome compaction on orientation left it overflowing by 85px with the pad below the fold. The chrome query is therefore keyed on **height** (`max-height: 820px and max-width: 1000px`), not orientation, and only the side-by-side layout stays orientation-gated. A sweep after that change found and closed a second gap — layout switching at 500px while chrome switched at 700px left 667x520, 667x701, 375x701 and 900x600 broken.
 - **Issue #23's broader 16x16 phone legibility review.** Due before 2026-11-29 and tracked separately. This plan records the landscape 16x16 measurement (below) so that review inherits a number rather than re-deriving one.
 - **Moving the loose sign-in mockups at `mockups/` root into a per-decision subdirectory.**
 
@@ -86,7 +87,9 @@ The remaining findings are smaller: three of the new layout selectors match a di
 
 ### Key Technical Decisions
 
-- **KTD1. Landscape uses a side-by-side grid, not a shrunk stack.** In landscape the play surface becomes a two-column grid — lawn (with its date and HUD) left, pad right, pad vertically centred. Landscape has width to spare; side-by-side needs 343-423px of a 667-915px viewport. This removes the overflow rather than mitigating it, which is what makes the scroll-drag defect disappear instead of getting smaller. *(session-settled: user-directed — chosen over shrinking the lawn until the stack fits, and over hiding the pad in landscape. The deciding reason is that hiding the pad removes the control this branch exists to add. Note the 29px of residual overflow recorded for option C in `mockups/landscape/README.md` is not a fair comparison — option C was rendered with the uncompacted 99px topbar, and no C-plus-compact-topbar render exists.)*
+- **KTD1. Landscape puts the lawn beside the pad, not a shrunk stack.** In landscape the play surface lays out in two columns — lawn (with its date and HUD) left, pad right, pad vertically centred. Landscape has width to spare; side-by-side needs 343-423px of a 667-915px viewport. This removes the overflow rather than mitigating it, which is what makes the scroll-drag defect disappear instead of getting smaller. *(session-settled: user-directed — chosen over shrinking the lawn until the stack fits, and over hiding the pad in landscape. The deciding reason is that hiding the pad removes the control this branch exists to add. Note the 29px of residual overflow recorded for option C in `mockups/landscape/README.md` is not a fair comparison — option C was rendered with the uncompacted 99px topbar, and no C-plus-compact-topbar render exists.)*
+
+  **As built: one wrapper, not three grid hosts.** U6 originally named a different grid host per surface because `Board` returned a fragment and each surface nested it differently. That was carried out and then replaced: `Board` now renders a `.board-play` wrapper around the frame and pad, which is `display: contents` in portrait — invisible to layout, so the frame and pad behave exactly as the direct children they used to be — and becomes a flex row in landscape. One rule covers all three surfaces regardless of how each nests `Board`, and a fourth board-hosting view inherits it rather than needing a fourth selector. See `apps/web/src/board/Board.tsx` and the `.board-play` rules in `board.css`.
 
 - **KTD2. The topbar collapses to one row in landscape, keeping the 44px floor.** On a 667x375 viewport the topbar wraps to two rows and takes 99px of 375. Compacting it to 50px takes the lawn from 139px to 231px. Only padding, font size and icon size shrink: `min-width`/`min-height: 44px` on the theme and beta buttons is preserved, because dropping below the app's own documented floor on the shortest devices is the opposite of what this plan is for. Measured: a single 50px row using 482px of the 667px viewport. *(session-settled: user-directed — chosen over leaving the topbar alone, which renders a 13px-tile lawn on iPhone SE landscape.)*
 
@@ -98,12 +101,18 @@ The remaining findings are smaller: three of the new layout selectors match a di
 
 - **KTD6. The container-query dependency is guarded with `@supports`, not a preceding declaration.** The lawn's width contains `var()`, so a `cqh` failure is invalid-at-computed-value-time: the declaration wins the cascade and then resets `width` to `auto`, and an earlier fallback declaration is not used. Verified — with `var()` present the two-declaration fallback yields `auto`; without it, it yields the fallback.
 
-- **KTD7. The landscape query trades the lawn's floor for an explicit minimum.** Side-by-side needs `.board-frame { min-height: 0 }` in landscape, which overrides `min-height: min(45dvh, 320px)`. Left there, the lawn could shrink without bound and the overflow assertion would become tautologically true — the guard could no longer fail. The landscape query therefore states the override deliberately and R11 adds a minimum-lawn assertion so a height regression surfaces as a failure instead of a smaller board.
+- **KTD7. The landscape query trades the lawn's floor for an explicit minimum.** Side-by-side needs `.board-frame { min-height: 0 }` in landscape, which overrides the portrait floor. Left there, the lawn could shrink without bound and the overflow assertion would become tautologically true — the guard could no longer fail. The landscape query therefore states the override deliberately and R11 adds a minimum-lawn assertion so a height regression surfaces as a failure instead of a smaller board.
+
+  **As built, two corrections.** The trade is scoped to `.board-play:has(.arrowpad)`: the finished-day recap renders no pad, so dropping its floor bought nothing and cost the lawn — it fell to 114px on a 568x320 screen, 7px tiles on a fifth-Sunday board, on the surface whose whole job is reviewing the route just drawn. And the portrait floor itself moved from `min(45dvh, 320px)` to `min(40dvh, 320px)`: at 320x568 the 45dvh form resolved to 255.6px and was the binding constraint putting the pad past the fold on the first-generation SE.
+
+- **KTD8. The minimum is stated as tile size at the largest board, not lawn width.** *(Added during implementation, replacing R11's original "lawn is at least 200px".)* A width threshold cannot see playability. Every board is square and the lawn is sized by its container rather than its column count, so `.board` measures identically at 5x5 and 16x16 — and the e2e fixture is 5x5. A 140px lawn passes a 200px-class threshold on the fixture while rendering 8.75px tiles on a fifth-Sunday 16x16 board. Dividing the measured lawn by `MAX_BOARD_COLS` asks the question that decides whether the hardest day is playable, using the only lawn the tests can actually measure. The playing surfaces hold 12px tiles at 16 columns; the recap instead asserts that the frame's floor reaches it, because 12px tiles need a 192px lawn and a 375px-tall landscape viewport carrying a date, HUD and countdown cannot geometrically supply one. Reviewing a 16x16 in landscape stays cramped — that is issue #23's territory, recorded in Assumptions.
 
 ### Assumptions
 
 - **Browser support floor is unstated in the repo.** `apps/web/package.json` declares no `browserslist`, and Vite's target is JS-only. `container-type: size` and `:has()` shipped in the same browser generation (Chrome 105, Safari 16, Firefox 110+), so an engine lacking one lacks the other. KTD6 guards container queries; `:has()` degrades by not applying, which leaves the pre-existing scrolling behaviour rather than a broken layout. If a support floor is later stated and excludes those versions, both guards should be revisited together — or dropped together.
-- **16x16 landscape renders 14px tiles.** Measured at 667x375 with this plan's CSS: the lawn is 231px regardless of board size, so 11x11 gives 21px tiles and 16x16 gives 14px. That is just above the 13px KTD2 rejects for 11x11, and it is accepted here: the alternative is a landscape lawn that grows past the pad's column, and fifth-Sunday 16x16 boards are already the acknowledged hard case in issue #23.
+- **16x16 landscape renders 14px tiles while playing, and 8-11px on the recap.** Measured at 667x375 with this plan's CSS: the playing lawn is 231px regardless of board size, so 11x11 gives 21px tiles and 16x16 gives 14px. That is just above the 13px KTD2 rejects for 11x11, and it is accepted here: the alternative is a landscape lawn that grows past the pad's column.
+
+  The recap is worse and cannot be fixed by this plan. Its lawn is 169px at 667x375 and 128px at 568x320 — 10.6px and 8px tiles at 16 columns — and the ceiling is geometric: the column also carries the date, HUD and next-puzzle countdown, leaving at most ~177px on a 375px-tall screen against the 192px that 12px tiles would need. Both numbers are recorded so issue #23's 16x16 legibility review (due before 2026-11-29) inherits measurements rather than re-deriving them.
 - Hiding the Privacy footer in landscape is scoped to playing surfaces only, so the `contentinfo` landmark survives on every other view (R13/AE9).
 - The right-side pad placement in landscape is fixed, not mirrored. A left-handed player reaches across the lawn. Accepted rather than adding a handedness setting.
 
@@ -146,6 +155,12 @@ The remaining findings are smaller: three of the new layout selectors match a di
 **Approach:** Add two touch-enabled Chromium projects to `sharedE2eConfig` — a short portrait (375x667) and a landscape (667x375). Add an overflow assertion to the arrow-pad spec asserting a playing surface's `.content` has no scrollable overflow; that single assertion covers the whole regression class the flex chain guards.
 
 Note the blast radius: `sharedE2eConfig` is spread by **both** harnesses, so every existing spec meets these two viewports for the first time. At least one known failure is expected (`a11y-smoke.spec.ts` asserts the `contentinfo` landmark, which U4's footer rule must not hide off the playing surfaces — see R13).
+
+**As built — four projects, and not in `sharedE2eConfig`.** Three corrections, each found by the projects failing to behave as this approach assumed:
+
+1. **They live in a separate `shortViewportProjects()` export that only the prod config spreads.** A project-level `testMatch` overrides the config-level one, so putting these in the shared list leaked them into the dev harness — which exists only for `theme.spec.ts` — and ran the arrow-pad suite against the dev server, where the app force-shows the theme switcher and measures differently from production. That divergence produced a phantom 10px overflow at 375x667 that does not exist in the shipped build.
+2. **Two more viewports: 320x568 and 568x320.** A hand sweep after the suite was already green found both broken. They are the smallest screens still in use and the shortest landscape a real player can have; every earlier measurement in this plan stopped short of them.
+3. **They match a glob (`**/arrow-pad*.spec.ts`), not an exact filename.** Playwright errors only when a whole *run* finds no tests, never when one project finds none — so pinning `arrow-pad.spec.ts` meant renaming or splitting that file would drop all four projects to zero tests and still exit 0. The guards would vanish with nothing to say so. `forbidOnly` under CI was added for the same reason: one stray `test.only` would have exited 0 with the layout guards skipped.
 
 **Execution note:** Land this before U4 and record which existing specs fail at the new viewports, so the landscape project's expected failure is distinguishable from collateral. The branch is intentionally red between U2 and U4; note that in the commit message so the CI history is readable later.
 
@@ -244,6 +259,13 @@ Note the blast radius: `sharedE2eConfig` is spread by **both** harnesses, so eve
 - **The lawn's floor is deliberately traded** (KTD7): the landscape query sets `.board-frame { min-height: 0 }`, and R11's minimum-lawn assertion replaces the floor as the thing that fails.
 - **Topbar:** stop wrapping, drop the date slot, shrink nav font and theme icon size — but keep `min-width`/`min-height: 44px` on the buttons (KTD2). Hide the footer **scoped to playing surfaces only** (`.shell:has(.attempt__active, .attempt__replay, .tutorial) .shell__footer`), so `a11y-smoke.spec.ts`'s `contentinfo` assertion keeps passing elsewhere.
 
+**As built.** The per-surface grid hosts above were implemented and then withdrawn in favour of the `.board-play` wrapper (KTD1) — one rule, three surfaces, and a fourth board-hosting view inherits it. Four further corrections came out of driving the real UI:
+
+- **Two breakpoints, keyed differently.** Layout is `(orientation: landscape) and (max-height: 700px)`; chrome compaction is `(max-height: 820px) and (max-width: 1000px)`, deliberately **not** orientation-gated — see the reopened scope boundary above. 500px/700px as originally written left a band of viewports broken on both sides.
+- **`flex-wrap: nowrap` on the topbar was a P1, not a fix.** Forcing one row overflowed the page sideways by 119px at 375 wide and 266px at 320. Worse, under `isMobile` Chromium answers horizontal overflow by widening the initial containing block, so `innerWidth` reported 494 for a 375px viewport and every box measurement in the suite silently changed units while the assertions kept passing. Removed, and `expectNoSidewaysScroll` now asserts both halves — no horizontal overflow *and* `innerWidth === visualViewport.width` — so a future ICB inflation cannot hide behind green tests.
+- **The lawn's constraint had to be expressed as a width.** `max-height: 100%` on a definite-width element with `aspect-ratio` squashes it out of square. The lawn instead derives its width from the frame's height through `100cqh`.
+- **`align-items: center` on the row collapsed the lawn to 0x0** — the same failure the bullet above predicts for the container, reached by a different route. Only the pad may be centred.
+
 **Execution note:** Before implementing, render Replay and the Tutorial at 667x375 with this CSS and add their measurements to `mockups/landscape/README.md`. The existing renders cover only the daily board, and the Tutorial is the surface whose `.actions` row produced the original overlap defect — it is the least safe one to assume transfers.
 
 **Patterns to follow:** the existing flex chain in `apps/web/src/attempt/attempt.css`, and the size-container arrangement in `apps/web/src/board/board.css`.
@@ -252,7 +274,7 @@ Note the blast radius: `sharedE2eConfig` is spread by **both** harnesses, so eve
 - Covers AE1. On the landscape project, on **each of** the daily board, Replay and the Tutorial: the pad is fully within the viewport, all keys pass the five-point hit test, and `.content` has no overflow.
 - Covers AE2. On the landscape project, a touch drag across the lawn changes the move counter by at most one and `.content.scrollTop` stays 0.
 - Covers AE3. The topbar's height is under 56px and every topbar button measures at least 44px on both axes.
-- Covers AE4/R11. The lawn's width is at least 200px on the landscape project.
+- Covers AE4/R11. The lawn is large enough to render 12px tiles on a 16x16 board on the landscape project. *(As built — the original "at least 200px" is the threshold KTD8 replaced, because the 5x5 fixture makes lawn width blind to the board size that decides playability.)*
 - Covers AE9. The `contentinfo` landmark is visible on a non-playing view at 667x375.
 - The lawn remains square (width and height within 2px) on the landscape project.
 - Portrait projects are unaffected: the existing four tests pass unchanged on `mobile` and `desktop`.
@@ -273,6 +295,8 @@ Note the blast radius: `sharedE2eConfig` is spread by **both** harnesses, so eve
 - `apps/web/e2e/arrow-pad.spec.ts`
 
 **Approach:** Per KTD5, accept the reflow rather than reserving a pad-shaped gap. Measure what the transition actually does to the lawn in both orientations, then rewrite the comment at `AttemptFlow.tsx:832-835` so it describes that behaviour instead of promising an invariant the code does not hold. If the measured difference is zero once U5 keeps the recap in the height chain, say so and keep the invariant claim — but only on evidence.
+
+**As built — the reflow is real and now recorded in the comment.** Measured across the transition: 388 -> 388 at 412x915, 307 -> 441 at 375x667, 231 -> 149 at 667x375. The invariant claim was therefore dropped rather than kept. The 667x375 case is the one that matters and it later got worse before it got better: the landscape floor removal reached the padless recap too and took it to 114px at 568x320, which the tile-size work found and KTD7's `:has(.arrowpad)` scoping fixed.
 
 **Test scenarios:**
 - Covers AE7. The lawn's rendered width in the last frame of play and the first frame of the result card, asserted in portrait and in landscape, matches whatever the rewritten comment claims.
@@ -330,14 +354,32 @@ Correct **all three** stale `shell.css` citations in `mockups/arrow-pad/README.m
 - The e2e suite runs in CI and its result gates the branch.
 - The landscape project fails on pre-U6 code and passes after, on all three playing surfaces.
 - The five-point hit test reddens under a partial-occlusion mutation.
-- The landscape lawn-minimum assertion reddens when the lawn is forced below 200px.
+- The landscape minimum-lawn assertion reddens when the lawn is forced below 12px tiles at 16 columns (KTD8).
 - Portrait behaviour on the Pixel 7 and short-portrait projects is unchanged: pad on screen, lawn square, zero overflow.
+
+**As built — final state.** 84 tests pass across six Playwright projects (`mobile`, `desktop`, `mobile-short`, `mobile-landscape`, `mobile-tiny`, `mobile-tiny-landscape`); `typecheck`, `lint`, `test` and `build` are green.
+
+Two verification lessons are worth carrying past this branch, both from guards that reported success on a broken state:
+
+- **A guard that cannot fail is worse than no guard.** The lawn collapsed to 0x0 twice during U6, and a verifier reported "all layout claims hold" on the collapsed state — every claim was about elements it could still find, none about size. Mapping over an empty NodeList and filtering to failures yields `[]`, which passes. `expectEveryKeyReachable` now counts to four before probing, for the same reason.
+- **Read the whole test summary.** A `tail -2` on a Playwright run hid a "3 failed" line above the passing count, and this branch nearly reported green on it.
 
 ## Definition of Done
 
 - On every configured Playwright project — portrait and landscape — the pad is fully on screen with all keys reachable and no playing surface has scrollable overflow. All measurements in this plan are Chromium with device emulation; no WebKit engine is exercised anywhere in CI, so iOS behaviour is inferred, not verified.
-- CI runs the e2e suite, and at least one configured viewport can fail on a play-column height regression, and one on an over-shrunken landscape lawn.
+- CI runs the e2e suite, and at least one configured viewport can fail on a play-column height regression, and one on an over-shrunken landscape lawn. Renaming or splitting the arrow-pad spec cannot silently empty those projects, and a stray `test.only` cannot exit 0 with the guards skipped.
 - Every new selector matches exactly the surfaces its comment names.
 - The lawn's behaviour when a run finishes matches the comment that describes it, pinned by a test in both orientations.
 - No dead or duplicated CSS remains from the arrow-pad work, and every code comment in the touched CSS describes what the code does.
 - `mockups/landscape/README.md` carries renders and measurements for all three playing surfaces, matching what shipped.
+
+---
+
+## Known Gaps at Merge
+
+Two things this branch measured and did not fix. Both are recorded so the next reader inherits numbers rather than re-deriving them.
+
+- **Reviewing a 16x16 board in landscape is cramped** — 10.6px tiles at 667x375, 8px at 568x320, against a geometric ceiling of ~11px on a 375px-tall screen. Belongs to issue #23's 16x16 legibility review (due before 2026-11-29), not here.
+- **Archived-result route toggles are unactionable on short viewports** (issue #43). Pre-existing, surfaced by the new viewports rather than caused by them — which is why `shortViewportProjects()` is scoped to the arrow-pad spec: run unscoped, that failure's red would bury the signal these projects were added for.
+
+One process rule came out of this work and now lives in `AGENTS.md`: **mockups belong in `mockups/`**, in a per-decision subdirectory with a README mapping every file — render, don't draw; measure, don't estimate. It was written after landscape option renders were put in a scratch directory instead.
