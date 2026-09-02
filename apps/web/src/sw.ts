@@ -9,6 +9,7 @@
  * Bump CACHE_VERSION on any change to caching behavior; activate deletes
  * older versions.
  */
+import { isBenchPath } from './sw-paths';
 
 // Minimal worker-scope typings (the app tsconfig uses the DOM lib; pulling in
 // the full WebWorker lib would conflict, so we declare just what we use).
@@ -29,7 +30,7 @@ interface ServiceWorkerScope {
 
 const sw = self as unknown as ServiceWorkerScope;
 
-const CACHE_VERSION = 'v3';
+const CACHE_VERSION = 'v4';
 const CACHE_NAME = `mowkoban-${CACHE_VERSION}`;
 
 const SHELL_URLS = [
@@ -113,6 +114,13 @@ sw.addEventListener('fetch', (event: FetchEventLike) => {
 
   const url = new URL(request.url);
   if (url.origin !== sw.location.origin) return;
+
+  /* The admin bench lives under /test on this origin and is served from its
+   * own bucket. This worker takes root scope, so without this it would answer
+   * for the bench too -- and its navigation fallback is the CACHED LIVE SHELL.
+   * One network hiccup would then serve the live app at the bench URL, and a
+   * vetting pass would report on a build nobody was looking at. */
+  if (isBenchPath(url.pathname)) return;
 
   // Never cache API calls (scored play is online-only).
   if (url.pathname.startsWith('/api/')) return;
