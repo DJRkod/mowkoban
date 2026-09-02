@@ -74,7 +74,7 @@ How long a recorded result survives. An anonymous Identity's results are kept fo
 A lapsed result is treated as **absent**, not as old data, and the treatment is total: it does not satisfy the recorded-result test the Optimal rule turns on, does not anchor or extend a streak, does not reach stats or history, and cannot be claimed. Expiry deletion is best-effort, so a lapsed result may still physically exist for some time afterwards — which is why "does this Identity hold a result for this date" is never answered by the record's existence alone. Every read path asks whether it is live, not whether it is there.
 
 ### Owner
-An Identity permitted to read the private operational statistics: site-wide aggregates such as daily play counts and flagged-result totals, never any individual player's data. Ownership is held per signed-in account; there is no Owner among anonymous identities.
+An Identity holding administrator rights over the site. The grant is a single allowlist and there is no second one: whatever is restricted to administrators is restricted to exactly this set. Today it permits reading the private operational statistics — site-wide aggregates such as daily play counts and flagged-result totals, never any individual player's data. Ownership is held per signed-in account; there is no Owner among anonymous identities.
 
 Because no email address is ever stored, an Owner cannot be named by email. The grant is a deploy-time allowlist of the opaque provider identifiers established at sign-in, and a signed-in visitor who is not on it is told their own identifier so that being added is self-service. Adding or removing an Owner takes effect only once the API is redeployed.
 
