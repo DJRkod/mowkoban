@@ -9,42 +9,14 @@ import * as ssm from "aws-cdk-lib/aws-ssm";
 import type { Construct } from "constructs";
 import path from "node:path";
 import { packageDir } from "./stub-fn";
+import {
+  BENCH_CONTENT_SECURITY_POLICY,
+  CONTENT_SECURITY_POLICY,
+} from "./csp";
 
 const here = packageDir(import.meta.url);
 
 const DOMAIN_NAME = "mowkoban.com";
-
-// KTD15 CSP + frame-ancestors delivered via the same header.
-const contentSecurityPolicy = (frameAncestors: string): string =>
-  [
-    "default-src 'self'",
-    "script-src 'self' https://accounts.google.com/gsi/client",
-    "frame-src https://accounts.google.com/gsi/",
-    "connect-src 'self' https://accounts.google.com/gsi/",
-    // Without style-src, default-src 'self' blocks the GIS button stylesheet
-    // and the button renders as unstyled fallback markup (giant G, raw text).
-    "style-src 'self' https://accounts.google.com/gsi/style",
-    `frame-ancestors ${frameAncestors}`,
-  ].join("; ");
-
-const CONTENT_SECURITY_POLICY = contentSecurityPolicy("'none'");
-
-/**
- * The admin bench's policy: identical to the live one except that it permits
- * SAME-ORIGIN framing.
- *
- * The bench renders the app inside a frame so its media queries, dynamic
- * viewport units and container queries resolve against the chosen device
- * dimensions rather than the surrounding window — a CSS-scaled preview would
- * show the desktop layout at reduced size and look convincing while being
- * wrong. `frame-ancestors 'none'` blocks even same-origin framing, so the
- * bench cannot work under the live policy.
- *
- * This is scoped to the bench behavior, which serves a separate bucket. The
- * live site keeps `'none'` and is still un-embeddable by anyone, including
- * itself.
- */
-const BENCH_CONTENT_SECURITY_POLICY = contentSecurityPolicy("'self'");
 
 export interface EdgeStackProps extends StackProps {
   /** `https://{id}.execute-api.{region}.amazonaws.com` token from the ApiStack. */
@@ -122,60 +94,43 @@ export class EdgeStack extends Stack {
       comment: "301 the bare /test to /test/",
     });
 
+    /* The CSP is the ONLY field that differs between the live site and the
+     * bench. Building both policies from one factory is what makes that true
+     * by construction rather than by two lists happening to agree. */
+    const securityHeadersBehavior = (
+      csp: string,
+    ): cloudfront.ResponseSecurityHeadersBehavior => ({
+      strictTransportSecurity: {
+        accessControlMaxAge: Duration.days(365 * 2),
+        includeSubdomains: true,
+        preload: true,
+        override: true,
+      },
+      contentTypeOptions: { override: true }, // X-Content-Type-Options: nosniff
+      referrerPolicy: {
+        // Not SAME_ORIGIN: the GIS button iframe needs the embedding
+        // origin in the Referer, or accounts.google.com/gsi/button
+        // rejects it 400 ("origin is not allowed") and GIS falls back
+        // to unstyled markup. This policy sends origin-only cross-site.
+        referrerPolicy:
+          cloudfront.HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN,
+        override: true,
+      },
+      contentSecurityPolicy: { contentSecurityPolicy: csp, override: true },
+    });
+
     const responseHeaders = new cloudfront.ResponseHeadersPolicy(
       this,
       "SecurityHeaders",
-      {
-        securityHeadersBehavior: {
-          strictTransportSecurity: {
-            accessControlMaxAge: Duration.days(365 * 2),
-            includeSubdomains: true,
-            preload: true,
-            override: true,
-          },
-          contentTypeOptions: { override: true }, // X-Content-Type-Options: nosniff
-          referrerPolicy: {
-            // Not SAME_ORIGIN: the GIS button iframe needs the embedding
-            // origin in the Referer, or accounts.google.com/gsi/button
-            // rejects it 400 ("origin is not allowed") and GIS falls back
-            // to unstyled markup. This policy sends origin-only cross-site.
-            referrerPolicy:
-              cloudfront.HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN,
-            override: true,
-          },
-          contentSecurityPolicy: {
-            contentSecurityPolicy: CONTENT_SECURITY_POLICY,
-            override: true,
-          },
-        },
-      },
+      { securityHeadersBehavior: securityHeadersBehavior(CONTENT_SECURITY_POLICY) },
     );
 
-    /* Same headers as the live site apart from frame-ancestors — see
+    /* Same headers as the live site apart from the CSP — see
      * BENCH_CONTENT_SECURITY_POLICY. Attached only to the /test/* behavior. */
     const benchResponseHeaders = new cloudfront.ResponseHeadersPolicy(
       this,
       "BenchSecurityHeaders",
-      {
-        securityHeadersBehavior: {
-          strictTransportSecurity: {
-            accessControlMaxAge: Duration.days(365 * 2),
-            includeSubdomains: true,
-            preload: true,
-            override: true,
-          },
-          contentTypeOptions: { override: true },
-          referrerPolicy: {
-            referrerPolicy:
-              cloudfront.HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN,
-            override: true,
-          },
-          contentSecurityPolicy: {
-            contentSecurityPolicy: BENCH_CONTENT_SECURITY_POLICY,
-            override: true,
-          },
-        },
-      },
+      { securityHeadersBehavior: securityHeadersBehavior(BENCH_CONTENT_SECURITY_POLICY) },
     );
 
     // The shared origin-verify secret lives in SSM, never in code (no-secrets

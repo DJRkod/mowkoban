@@ -30,9 +30,12 @@ import { generateLevel } from '../../../packages/game-core/src/generate/index.ts
  * date is; a month has at most five, so 16 is the ceiling by construction. */
 const SIZES = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] as const;
 
-/* One of production's four density/tall-grass variants
- * (services/pipeline/src/generate.ts PROFILE_VARIANTS), so a bench board looks
- * like a board a player could actually be served. */
+/* Deliberately NOT one of production's four PROFILE_VARIANTS
+ * (services/pipeline/src/generate.ts: 0.85/2, 0.7/4, 0.9/6, 0.75/8). The
+ * numbers sit between them so a bench board looks like a plausible board while
+ * never coinciding with a banked one -- these ship publicly with their optimal
+ * routes, and a bench board that happened to match a real one would hand over
+ * a real puzzle's solution. */
 const DENSITY = 0.85;
 const TALL_GRASS = 4;
 

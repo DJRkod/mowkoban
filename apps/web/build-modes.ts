@@ -10,13 +10,19 @@
  * means the bench's asset URLs resolve under the /test prefix the CloudFront
  * behavior serves.
  *
- * Bench-only code is gated on the `__BENCH__` define below, NEVER on
- * `import.meta.env.DEV`. The bench is a PRODUCTION-mode build, so a DEV gate
- * would be dead-code-eliminated out of the artifact that needs it -- the trap
- * recorded in
+ * What actually keeps bench code out of the live bundle is the entry graph:
+ * the two builds have disjoint roots, and bench modules are reachable only
+ * from the bench entries. That is asserted in
+ * apps/web/test/bench-side-effects.test.ts and, from the artifact side, by
+ * scripts/bundle-guard.mjs.
+ *
+ * The `__BENCH__` define below is for the case that graph cannot cover:
+ * bench-only behaviour inside a module BOTH builds import, where it lets the
+ * live build eliminate it. Nothing needs that today, so it is currently
+ * unused. When something does, gate it on `__BENCH__` and NEVER on
+ * `import.meta.env.DEV` -- the bench is a PRODUCTION-mode build, so a DEV gate
+ * would be eliminated from the one artifact that needs it, the trap recorded in
  * docs/solutions/developer-experience/playwright-e2e-prod-build-cannot-exercise-dev-only-features.md.
- * The same define is what keeps every line of bench code out of the live
- * bundle.
  */
 
 export const BENCH_MODE = 'bench';

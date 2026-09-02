@@ -211,7 +211,17 @@ describe("edge stack", () => {
     );
   });
 
-  it("relaxes frame-ancestors for the bench only", () => {
+  /** A CSP string as a directive -> value map, so assertions name directives
+   * rather than pinning the whole serialized string. */
+  const directives = (csp: string): Record<string, string> =>
+    Object.fromEntries(
+      csp.split(";").map((part) => {
+        const [name, ...rest] = part.trim().split(/\s+/);
+        return [name, rest.join(" ")];
+      }),
+    );
+
+  it("permits same-origin framing on the bench, in both directions", () => {
     const policies = Object.values(
       templates.edge.findResources("AWS::CloudFront::ResponseHeadersPolicy"),
     ).map(
@@ -221,15 +231,34 @@ describe("edge stack", () => {
     );
     expect(policies).toHaveLength(2);
 
-    const live = policies.filter((p) => p.includes("frame-ancestors 'none'"));
-    const bench = policies.filter((p) => p.includes("frame-ancestors 'self'"));
-    expect(live).toHaveLength(1);
-    expect(bench).toHaveLength(1);
+    const live = directives(
+      policies.find((p) => p.includes("frame-ancestors 'none'"))!,
+    );
+    const bench = directives(
+      policies.find((p) => p.includes("frame-ancestors 'self'"))!,
+    );
 
-    // The two policies differ in exactly one directive. The bench needs
-    // same-origin framing so its viewport frame works; nothing else about the
-    // live site's headers may drift along with it.
-    expect(bench[0]!.replace("frame-ancestors 'self'", "frame-ancestors 'none'")).toBe(live[0]);
+    /* TWO directives have to be relaxed, and getting only the first is the
+     * failure this test exists for: frame-ancestors lets the frame HOLD the
+     * app, frame-src lets the shell LOAD it. frame-src is present rather than
+     * absent, so it does not fall back to default-src — without 'self' the
+     * browser refuses the iframe and the bench renders an empty frame. */
+    expect(bench["frame-ancestors"]).toBe("'self'");
+    expect(bench["frame-src"]).toContain("'self'");
+
+    // The live site stays un-embeddable and may not load same-origin frames.
+    expect(live["frame-ancestors"]).toBe("'none'");
+    expect(live["frame-src"]).not.toContain("'self'");
+
+    /* Everything else must agree. Asserted per directive rather than by
+     * comparing the two serialized strings: a whole-string comparison pins
+     * the CURRENT set of differences, so adding a legitimate one turns this
+     * red and the honest fix looks like a regression. */
+    for (const name of Object.keys(live)) {
+      if (name === "frame-ancestors" || name === "frame-src") continue;
+      expect(bench[name], `directive ${name} must not drift`).toBe(live[name]);
+    }
+    expect(Object.keys(bench).sort()).toEqual(Object.keys(live).sort());
   });
 
   it("keeps the live site un-embeddable", () => {

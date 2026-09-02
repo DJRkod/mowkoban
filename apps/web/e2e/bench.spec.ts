@@ -137,6 +137,49 @@ test.describe('what the Owner can see', () => {
   });
 });
 
+test.describe('the served policy permits the bench to work', () => {
+  test('the CSP allows the shell to load a same-origin frame', async ({ page }) => {
+    /* frame-src is present in the policy, so it does not fall back to
+     * default-src 'self' -- without an explicit 'self' the browser refuses the
+     * iframe and the bench shows an empty frame with no error the page can
+     * see. The harness serves the production policy (vite.config.ts preview
+     * headers) precisely so this is reachable here. */
+    await gate(page, 200);
+    const response = await page.goto('bench.html');
+    const csp = response?.headers()['content-security-policy'] ?? '';
+    expect(csp, 'the preview harness must serve the production policy').toContain('frame-ancestors');
+    const frameSrc = csp.split(';').map((d) => d.trim()).find((d) => d.startsWith('frame-src'));
+    expect(frameSrc).toContain("'self'");
+    // And the consequence the directive exists for: the frame actually loads.
+    await expect(framed(page).locator('body')).toBeAttached();
+  });
+});
+
+test.describe('the bench serves its own assets', () => {
+  test('requests nothing same-origin outside /test/ and the API', async ({ page }) => {
+    /* Vite rewrites url() inside CSS to the build's base but leaves JS string
+     * literals alone, so a hardcoded '/tiles/x.png' would address the LIVE
+     * origin while the stylesheet fetched the bench's copy -- the preload
+     * would look like it worked and warm the wrong cache. No text pattern over
+     * minified output can catch that (the emitted form is a template literal
+     * either way), so this observes the requests themselves. */
+    await gate(page, 200);
+    const strays: string[] = [];
+    page.on('request', (request) => {
+      const url = new URL(request.url());
+      if (url.origin !== new URL(page.url()).origin) return;
+      if (url.pathname.startsWith('/test/') || url.pathname.startsWith('/api/v1/')) return;
+      strays.push(url.pathname);
+    });
+
+    await page.goto('bench.html');
+    await expect(page.getByTestId('bench-frame')).toBeVisible();
+    await expect(framed(page).locator('.board, [data-testid="attempt-ready"]')).toBeVisible();
+
+    expect(strays, `these resolved against the live origin, not the bench: ${strays.join(', ')}`).toEqual([]);
+  });
+});
+
 test.describe('the bench leaves the live site alone', () => {
   /* Service workers are blocked by default in the shared config so page.route
    * works; this suite opts back in, or the assertion below would pass because

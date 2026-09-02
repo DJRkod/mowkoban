@@ -20,8 +20,12 @@ import {
   API_PREFIX,
   isBetaDate,
   isRouteRevealed,
+  type ConfirmFriendResponse,
+  type InviteInfoResponse,
+  type InviteLinkResponse,
   type LeaderboardResponse,
   type MeResponse,
+  type RemoveFriendResponse,
   type ResultListEntry,
   type ResultResponse,
   type StatsResponse,
@@ -184,6 +188,8 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
           return json({ date, directions: board.directions });
         case '/stats':
           return json(statsFrom([...submitted.values()]));
+        case '/friends/invite-info':
+          return json({ displayName: 'A Neighbour' } satisfies InviteInfoResponse);
         case '/leaderboard':
           return json({
             date,
@@ -227,7 +233,22 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
       if (endpoint === '/account/name') return json({ user: { displayName: 'Bench Owner' } });
       if (endpoint === '/account/delete') return json({ deleted: true });
       if (endpoint === '/claim') return json({ claimed: 0 });
-      if (endpoint.startsWith('/friends/')) return json({ ok: true });
+
+      /* Per-endpoint rather than a `/friends/*` catch-all returning {ok:true}.
+       * The invite surface reads `token` off the response, so the catch-all
+       * rendered an invite link containing "undefined" -- a broken screen that
+       * looks like a real bug when the Owner is vetting something else. */
+      if (endpoint === '/friends/invite' || endpoint === '/friends/invite/regenerate') {
+        return json({ token: 'ab'.repeat(16) } satisfies InviteLinkResponse);
+      }
+      if (endpoint === '/friends/confirm') {
+        return json({
+          friend: { friendId: 'bench-friend-1', displayName: 'A Neighbour' },
+        } satisfies ConfirmFriendResponse);
+      }
+      if (endpoint === '/friends/remove') {
+        return json({ removed: true } satisfies RemoveFriendResponse);
+      }
       if (endpoint === '/auth/google') return json({ user: { displayName: 'Bench Owner' } });
     }
 

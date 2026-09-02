@@ -2,6 +2,10 @@ import { defineConfig } from 'vitest/config';
 import solid from 'vite-plugin-solid';
 import { mockApi } from './dev/mock-api';
 import { buildTargetFor, isBenchMode } from './build-modes';
+/* The same policy CloudFront serves for /test/*, imported rather than copied.
+ * The bench e2e harness previously ran against a preview server with no CSP at
+ * all, so a policy that blocked the bench's own iframe passed every gate. */
+import { BENCH_CONTENT_SECURITY_POLICY } from '../../infra/lib/csp';
 
 export default defineConfig(({ mode }) => {
   const target = buildTargetFor(mode);
@@ -9,6 +13,13 @@ export default defineConfig(({ mode }) => {
     // mockApi is dev-server-only (apply: 'serve'); production builds are untouched.
     plugins: [solid(), mockApi()],
     base: target.base,
+    /* Preview only. `vite preview` is what the bench e2e harness serves from,
+     * so giving it the production policy is what lets that harness fail on a
+     * CSP mistake instead of passing blind. The live harness is unaffected:
+     * CloudFront supplies the real header in production either way. */
+    ...(isBenchMode(mode)
+      ? { preview: { headers: { 'content-security-policy': BENCH_CONTENT_SECURITY_POLICY } } }
+      : {}),
     /* Bench-only code branches on this, never on import.meta.env.DEV -- see the
      * note in build-modes.ts. Declared for TypeScript in src/vite-env.d.ts. */
     define: {

@@ -41,6 +41,19 @@ describe('owner gate', () => {
     await expect(checkOwnerAccess(failing)).resolves.toBe('denied');
   });
 
+  it('denies when the request hangs instead of failing', async () => {
+    /* The failure deny-by-default does NOT cover: a promise that never
+     * settles. Both entries await this before rendering, so an unbounded hang
+     * leaves the page blank -- not even the denied surface. */
+    const hanging = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    ) as unknown as typeof fetch;
+    await expect(checkOwnerAccess(hanging, 10)).resolves.toBe('denied');
+  });
+
   it('probes the owner endpoint with the session cookie attached', async () => {
     const spy = vi.fn(async () => new Response('{}', { status: 200 }));
     await checkOwnerAccess(spy as unknown as typeof fetch);

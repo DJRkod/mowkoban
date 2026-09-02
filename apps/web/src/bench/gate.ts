@@ -30,15 +30,33 @@ export const OWNER_PROBE_PATH = `${API_PREFIX}/owner/stats`;
 export type GateResult = 'admitted' | 'denied';
 
 /**
+ * How long to wait for the probe before denying.
+ *
+ * Deny-by-default covers every way the request can FAIL, but not the way it can
+ * fail to finish. A connection that hangs never settles the promise, and both
+ * bench entries await this before rendering anything -- so without a bound the
+ * page stays blank indefinitely, showing not even the denied surface.
+ */
+const PROBE_TIMEOUT_MS = 8000;
+
+/**
  * Whether the current session belongs to an Owner.
  *
  * `fetchImpl` is injectable for tests; production passes nothing and uses the
  * page's own `fetch`.
  */
-export async function checkOwnerAccess(fetchImpl: typeof fetch = fetch): Promise<GateResult> {
+export async function checkOwnerAccess(
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs: number = PROBE_TIMEOUT_MS,
+): Promise<GateResult> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetchImpl(OWNER_PROBE_PATH, {
       method: 'GET',
+      /* An abort rejects the promise, so the existing catch already maps a
+       * timeout to 'denied' -- no extra branch, and no way to fall through. */
+      signal: controller.signal,
       /* Ask for JSON explicitly. The endpoint content-negotiates and returns a
        * rendered HTML stats page to anything sending `Accept: text/html`,
        * which a browser's default would. */
@@ -50,8 +68,10 @@ export async function checkOwnerAccess(fetchImpl: typeof fetch = fetch): Promise
     });
     return response.status === 200 ? 'admitted' : 'denied';
   } catch {
-    /* Network failure, DNS, offline, a blocked request. None of these are
-     * evidence of ownership. */
+    /* Network failure, DNS, offline, a blocked request, or the timeout above.
+     * None of these are evidence of ownership. */
     return 'denied';
+  } finally {
+    clearTimeout(timer);
   }
 }

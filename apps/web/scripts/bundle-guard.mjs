@@ -52,6 +52,19 @@ const FORBIDDEN_SOURCE_PATTERNS = [
   /game-core\/src\/validate\.ts$/,
 ];
 
+/* Source-map paths that must never reach the LIVE bundle. The bench build
+ * legitimately contains these, so they cannot join the shared list above --
+ * the separation between the two builds is a module-graph property, and
+ * nothing checked it from the artifact side until now. */
+const LIVE_ONLY_FORBIDDEN_SOURCE_PATTERNS = [/apps\/web\/src\/bench\//];
+
+/* Deliberately NOT checked here: whether asset URLs honour the build's base.
+ * The emitted form is a template literal (`${base}tiles/x.png`), not a quoted
+ * path, so no text pattern over minified output can tell a correct build from
+ * a broken one -- a guard written that way passes on both and guards nothing.
+ * The property is "what URLs does the page actually request", so it is
+ * asserted by observing requests in e2e/bench.spec.ts instead. */
+
 const failures = [];
 
 if (!existsSync(dist)) {
@@ -105,6 +118,10 @@ if (allJs.length === 0) {
   failures.push(`no JS files found under ${targetDir}/ — the build produced nothing to check`);
 }
 
+const sourcePatterns = isLiveBundle
+  ? [...FORBIDDEN_SOURCE_PATTERNS, ...LIVE_ONLY_FORBIDDEN_SOURCE_PATTERNS]
+  : FORBIDDEN_SOURCE_PATTERNS;
+
 for (const rel of allJs) {
   const code = readFileSync(path.join(dist, rel), 'utf8');
   for (const identifier of FORBIDDEN_IDENTIFIERS) {
@@ -117,9 +134,9 @@ for (const rel of allJs) {
     const map = JSON.parse(readFileSync(mapPath, 'utf8'));
     for (const source of map.sources ?? []) {
       const normalized = String(source).replace(/\\/g, '/');
-      for (const pattern of FORBIDDEN_SOURCE_PATTERNS) {
+      for (const pattern of sourcePatterns) {
         if (pattern.test(normalized)) {
-          failures.push(`generator/signature source '${source}' bundled into ${targetDir}/${rel}`);
+          failures.push(`forbidden source '${source}' bundled into ${targetDir}/${rel}`);
         }
       }
     }

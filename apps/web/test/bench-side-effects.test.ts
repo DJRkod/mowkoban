@@ -42,13 +42,18 @@ describe('the bench installs no service worker', () => {
   it('never reaches main.tsx, which is the only module that registers one', () => {
     // Transitively: the entries are the only roots of the bench graph, and no
     // bench module may pull in the live entry.
-    for (const rel of sourceFiles().filter(isBenchFile)) {
+    const benchFiles = sourceFiles().filter(isBenchFile);
+    // A scan of nothing passes silently and guards nothing.
+    expect(benchFiles.length).toBeGreaterThan(4);
+    for (const rel of benchFiles) {
       expect(read(rel), `${rel} must not import the live entry`).not.toMatch(/from '\.\.\/main'/);
     }
   });
 
   it('registers nothing itself either', () => {
-    for (const rel of sourceFiles().filter(isBenchFile)) {
+    const benchFiles = sourceFiles().filter(isBenchFile);
+    expect(benchFiles.length).toBeGreaterThan(4);
+    for (const rel of benchFiles) {
       expect(read(rel), `${rel} must not register a service worker`).not.toContain(
         'serviceWorker.register',
       );
@@ -88,7 +93,12 @@ describe('nothing on the live site links to the bench', () => {
       'src/sw-paths.ts': 'declines to serve /test; the opposite of linking to it',
     };
 
-    const scanned = sourceFiles().filter((f) => !isBenchFile(f) && !(f in NOT_A_LINK));
+    /* index.html is a live navigation surface too -- a bench link added there
+     * would be just as reachable and was previously unscanned. */
+    const scanned = [
+      ...sourceFiles().filter((f) => !isBenchFile(f) && !(f in NOT_A_LINK)),
+      'index.html',
+    ];
     /* A scan that walked nothing would pass silently and guard nothing. The
      * app has dozens of source files; a number this low means the walk broke. */
     expect(scanned.length).toBeGreaterThan(20);
@@ -97,7 +107,8 @@ describe('nothing on the live site links to the bench', () => {
     for (const rel of scanned) {
       const source = read(rel);
       // href="/test", href="/test/...", or a location assignment to the same.
-      if (/["'`]\/test(\/|["'`])/.test(source)) offenders.push(rel);
+      // Terminators include ? and # so href="/test?x" and href="/test#y" count.
+      if (/["'`]\/test($|[/?#"'`])/.test(source)) offenders.push(rel);
     }
     expect(offenders).toEqual([]);
   });
@@ -105,9 +116,12 @@ describe('nothing on the live site links to the bench', () => {
   it('finds a link when one exists', () => {
     // Proves the pattern above matches what it claims to, rather than being a
     // regex that can never fire.
-    const pattern = /["'`]\/test(\/|["'`])/;
+    const pattern = /["'`]\/test($|[/?#"'`])/;
     expect(pattern.test('<a href="/test">bench</a>')).toBe(true);
     expect(pattern.test("window.location.href = '/test/'")).toBe(true);
+    expect(pattern.test('<a href="/test?size=16">bench</a>')).toBe(true);
+    expect(pattern.test('<a href="/test#frame">bench</a>')).toBe(true);
     expect(pattern.test('viewHref("/testing-page")')).toBe(false);
+    expect(pattern.test('"/tests"')).toBe(false);
   });
 });
