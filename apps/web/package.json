@@ -8,6 +8,7 @@
     "build": "vite build",
     "build:bench": "vite build --mode bench",
     "bundle-guard": "node scripts/bundle-guard.mjs",
+    "bundle-guard:bench": "node scripts/bundle-guard.mjs dist-bench",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --passWithNoTests",
