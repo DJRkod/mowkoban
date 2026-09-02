@@ -15,11 +15,22 @@ const handler = new Function(`${code}; return handler;`)() as (event: {
 const rewrite = (uri: string): string => handler({ request: { uri } }).uri;
 
 describe("test-prefix CloudFront function", () => {
-  it("serves the bench index at the bench root", () => {
-    // defaultRootObject applies only at the distribution root, never to a
-    // behavior's sub-path, so without this /test/ asks S3 for the key "".
-    expect(rewrite("/test/")).toBe("/index.html");
-    expect(rewrite("/test")).toBe("/index.html");
+  it("serves the shell at the bench root", () => {
+    /* defaultRootObject applies only at the distribution root, never to a
+     * behavior's sub-path, so without this /test/ asks S3 for the key "".
+     *
+     * bench.html, not index.html: the bench build emits bench.html and
+     * app.html and no index.html, because index.html at the package root is
+     * the live app's. Mapping to index.html would 404 every visit to /test/ —
+     * which is what this pointed at until the bench e2e harness found it. */
+    expect(rewrite("/test/")).toBe("/bench.html");
+    expect(rewrite("/test")).toBe("/bench.html");
+  });
+
+  it("maps the bench root to a document the build actually emits", () => {
+    // Guards the specific mistake above: the target must be one of the two
+    // documents the bench build produces.
+    expect(["/bench.html", "/app.html"]).toContain(rewrite("/test/"));
   });
 
   it("strips the prefix from the bench's own documents", () => {
