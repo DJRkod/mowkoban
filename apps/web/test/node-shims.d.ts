@@ -2,6 +2,10 @@
  * dependency of the web package; tests only need file reads. */
 declare module 'node:fs' {
   export function readFileSync(path: string, encoding: 'utf8'): string;
+  export function readdirSync(
+    path: string,
+    options: { recursive: true; withFileTypes: false },
+  ): string[];
 }
 declare module 'node:path' {
   export function resolve(...segments: string[]): string;
