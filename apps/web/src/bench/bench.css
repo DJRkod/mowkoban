@@ -4,6 +4,15 @@
  * style the framed document -- it is a separate browsing context, which is
  * part of why the frame is honest. */
 
+/* Matches the live app's shell.css. The shell document loads NO other
+ * stylesheet, so without this the browser's default body margin left an 8px
+ * white gutter around the dark panel. */
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
 .bench {
   min-height: 100vh;
   margin: 0;
@@ -102,11 +111,23 @@
   flex: none;
 }
 
-/* The denied surface, shared by both bench documents. */
+/* The denied surface, shared by both bench documents.
+ *
+ * It paints its own background rather than inheriting the document's. With a
+ * colour and no background it rendered near-white text on the browser's
+ * default white canvas -- effectively a blank page. Every test passed, because
+ * they all assert text CONTENT and none of them look at what it renders as. */
 .denied {
-  max-width: 32rem;
-  margin: 4rem auto;
-  padding: 0 1.5rem;
-  font: 16px/1.5 system-ui, sans-serif;
+  box-sizing: border-box;
+  min-height: 100vh;
+  margin: 0;
+  padding: 4rem 1.5rem;
+  background: #14161a;
   color: #e8eaed;
+  font: 16px/1.5 system-ui, sans-serif;
+}
+
+.denied > * {
+  max-width: 32rem;
+  margin-inline: auto;
 }

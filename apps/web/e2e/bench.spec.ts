@@ -137,6 +137,53 @@ test.describe('what the Owner can see', () => {
   });
 });
 
+test.describe('the bench renders as something you can read', () => {
+  /* Every other assertion in this file checks text CONTENT. None of them look
+   * at what the page renders AS -- which is how the denied surface shipped
+   * with near-white text and no background, on the browser's default white
+   * canvas, effectively blank. These look at computed style. */
+
+  const rgb = (value: string): number[] =>
+    (value.match(/\d+(\.\d+)?/g) ?? []).map(Number);
+
+  test('the denied surface paints its own background and is legible on it', async ({ page }) => {
+    await gate(page, 403);
+    await page.goto('bench.html');
+    const el = page.getByTestId('bench-denied');
+    await expect(el).toBeVisible();
+
+    const style = await el.evaluate((node) => {
+      const s = getComputedStyle(node);
+      return { bg: s.backgroundColor, fg: s.color };
+    });
+
+    // A transparent background means it inherits the document canvas, which is
+    // what made this unreadable.
+    expect(style.bg, 'the denied surface must not rely on the document canvas').not.toBe(
+      'rgba(0, 0, 0, 0)',
+    );
+
+    // And the text must actually contrast with the surface it sits on.
+    const [br, bg, bb] = rgb(style.bg);
+    const [fr, fg2, fb] = rgb(style.fg);
+    const lum = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const delta = Math.abs(lum(br!, bg!, bb!) - lum(fr!, fg2!, fb!));
+    expect(delta, `text ${style.fg} on ${style.bg} is not readable`).toBeGreaterThan(80);
+  });
+
+  test('the shell fills the viewport with no default body gutter', async ({ page }) => {
+    await gate(page, 200);
+    await page.goto('bench.html');
+    const margin = await page.evaluate(() => {
+      const s = getComputedStyle(document.body);
+      return [s.marginTop, s.marginRight, s.marginBottom, s.marginLeft];
+    });
+    // The browser default is 8px, which shows as a pale border around the
+    // dark panel because the shell document loads no other stylesheet.
+    expect(margin, 'the body margin must be reset').toEqual(['0px', '0px', '0px', '0px']);
+  });
+});
+
 test.describe('the served policy permits the bench to work', () => {
   test('the CSP allows the shell to load a same-origin frame', async ({ page }) => {
     /* frame-src is present in the policy, so it does not fall back to
