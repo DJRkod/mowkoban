@@ -180,6 +180,38 @@ test.describe('the bench serves its own assets', () => {
   });
 });
 
+test.describe('the bench leaves real browser storage alone', () => {
+  test('a real in-progress attempt survives a bench session', async ({ page }) => {
+    /* Same origin means one localStorage, and the bench renders the REAL app,
+     * which clears the day's attempt when a result exists and re-saves on every
+     * move. This drives the frame through exactly that path and then reads the
+     * OUTER document's storage, which is the genuine one. */
+    await gate(page, 200);
+    await page.goto('bench.html');
+
+    /* Seed the date the app ACTUALLY operates on, read from the frame, not a
+     * hardcoded one. clearAttempt() clears the current puzzle date; seeding a
+     * different date produces a test that passes without exercising anything —
+     * which is exactly what the first version of this did. */
+    const date = await framed(page).locator('.attempt__date').first().textContent();
+    expect(date, 'could not read the date the framed app is on').toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const key = `mowkoban:attempt:${date}`;
+    await page.evaluate((k) => localStorage.setItem(k, '{"moves":["U","R"]}'), key);
+
+    await page.getByTestId('scenario-played').click();
+    await expect(framed(page).locator('.board__row').first()).toBeVisible();
+
+    const survived = await page.evaluate((k) => localStorage.getItem(k), key);
+    expect(survived, 'the bench cleared the real attempt state').toBe('{"moves":["U","R"]}');
+
+    const strayKeys = await page.evaluate(
+      (k) => Object.keys(localStorage).filter((other) => other.startsWith('mowkoban:') && other !== k),
+      key,
+    );
+    expect(strayKeys, `the bench wrote real storage keys: ${strayKeys.join(', ')}`).toEqual([]);
+  });
+});
+
 test.describe('the bench leaves the live site alone', () => {
   /* Service workers are blocked by default in the shared config so page.route
    * works; this suite opts back in, or the assertion below would pass because
