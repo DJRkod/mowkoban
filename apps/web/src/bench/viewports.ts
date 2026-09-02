@@ -5,10 +5,15 @@
  * never checks can break unwatched, and a viewport CI checks but the Owner
  * cannot inspect gives a red build no matching picture.
  *
- * Today only two of these have a Playwright counterpart -- 'mobile' and
- * 'desktop' in playwright.shared.ts. The four short-viewport projects that
- * match the rest live on the feat/mobile-arrow-pad branch; when that merges,
- * all six line up and this comment should say so plainly.
+ * Every id here that names a Playwright project MUST carry that project's
+ * exact dimensions. apps/web/test/bench-viewports.test.ts asserts it against
+ * @playwright/test's own device registry, because they had already drifted:
+ * 'mobile' read 412x915 (Chrome DevTools' figure for a Pixel 7) while the
+ * project runs Playwright's 412x839 -- 76px of height, which is the margin
+ * that decides whether something fits.
+ *
+ * The short-viewport projects matching the smaller presets live on the
+ * feat/mobile-arrow-pad branch; they line up when that merges.
  *
  * The frame establishes its own viewport, so the app's media queries, dynamic
  * viewport units and container queries resolve against these dimensions --
@@ -26,7 +31,11 @@ export interface ViewportPreset {
 }
 
 export const VIEWPORT_PRESETS: readonly ViewportPreset[] = [
-  { id: 'mobile', label: 'Phone', width: 412, height: 915 },
+  /* The top of the current phone range: Pixel 9 Pro XL and Pixel 10 Pro XL
+   * share these metrics. Every other preset here is 412px or narrower, so
+   * before this one nothing -- test or bench -- looked at a large phone. */
+  { id: 'mobile-large', label: 'Phone (large)', width: 448, height: 921 },
+  { id: 'mobile', label: 'Phone', width: 412, height: 839 },
   { id: 'mobile-short', label: 'Phone (short)', width: 375, height: 667 },
   { id: 'mobile-tiny', label: 'Phone (smallest)', width: 320, height: 568 },
   { id: 'mobile-landscape', label: 'Phone landscape', width: 667, height: 375 },
