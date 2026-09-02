@@ -78,6 +78,20 @@ Run in order; every step is idempotent.
    > touches one stack, deploy that stack by name instead of `--all`; that is
    > the narrowest way to keep an unrelated stack's context out of the blast
    > radius.
+   >
+   > **Naming one stack does not deploy only that stack — CDK also deploys its
+   > dependencies.** `MowkobanEdge` consumes `MowkobanApi`'s endpoint, so
+   > `cdk deploy MowkobanEdge` deploys the API too. On 2026-09-02 that ran
+   > without the API's context and replaced `GOOGLE_CLIENT_ID` with the
+   > `unset.` fallback, breaking Google sign-in for ~20 minutes, blanking
+   > `SITE_ORIGIN`'s CloudFront entry, and deleting
+   > `ALL_PLAYERS_AVERAGE_START_DATE` outright. Reading which stack *consumes*
+   > a context value is not enough; what matters is which stacks the command
+   > *deploys*. Before any targeted deploy, run
+   > `cdk diff <Stack>` and check the header of every stack it prints — if a
+   > stack you did not name appears with differences, its context is about to
+   > be applied too. Pass that stack's values, or accept that they will be
+   > replaced by defaults.
 
 3. **Deploy — two phases; the domain flag never gates the first deploy.**
 
@@ -589,6 +603,61 @@ deploy shipped `main` as merged. Check Actions before assuming a green tree on
 the next change.
 
 ---
+
+### Admin bench go-live — 2026-09-02 (plan 2026-09-01-001)
+
+The gated bench at `mowkoban.com/test`, plus the API-context incident that
+happened alongside it. Read the incident first; it is the more useful half.
+
+**Incident: a targeted deploy clobbered the API's context.** `cdk deploy
+MowkobanEdge -c domainEnabled=true` also deployed `MowkobanApi`, because Edge
+consumes the Api endpoint and CDK deploys dependencies. Without the API's
+context values, CloudFormation applied the code defaults:
+
+- `GOOGLE_CLIENT_ID` -> `unset.apps.googleusercontent.com`. `google.ts:39`
+  rejects any credential whose audience does not match, so **Google sign-in was
+  broken for roughly 20 minutes** — silently, since the rest of the site worked.
+- `SITE_ORIGIN` -> `https://mowkoban.com`, dropping the CloudFront entry.
+- `ALL_PLAYERS_AVERAGE_START_DATE` -> removed entirely.
+
+`cdk diff` had shown all three changes before the deploy. They were misread as
+an artifact of diffing with incomplete context. They were an accurate preview.
+
+**Recovery.** The client id was recovered from the served bundle rather than
+retyped (the method in
+`docs/solutions/best-practices/static-site-deploy-gate-recover-build-env-from-served-bundle.md`),
+and re-verified against the Lambda afterwards. `SITE_ORIGIN` was restored from
+the pre-deploy diff output. `ALL_PLAYERS_AVERAGE_START_DATE` was NOT in that
+output — CDK prints a removed key without its value, and the Lambda publishes no
+versions, so the original was unrecoverable. It was reconstructed from the
+counters table instead: `onTimeCount` is near-zero for dates through 2026-08-25
+and jumps to 94/104 on 2026-08-26, so 08-26 spans the original deploy and must
+stay suppressed. Set to `2026-08-26`. The dates that stay hidden as a result had
+3-4 on-time results, at or below the display floor, so nothing of value is lost.
+
+Note the counters cannot date the deploy naively: `onTimeCount` is incremented
+by any post-deploy submit including late archive ones, so its mere presence on a
+date proves only that the date received a later submission.
+
+**Bench deploy.** `cdk deploy MowkobanEdge -c domainEnabled=true` added
+`TestBucket`, the `/test/*` behavior, `TestPrefix` and `TestRedirect` functions,
+and the bench headers policy. Diff was additions only; no destroy lines. Bench
+published with the production client id and `BENCH_BUILD_ID`, guard green.
+
+**Live publish.** Required, not optional: the `/test` bypass ships in the
+service worker, so until the live site is republished a browser on v3 can serve
+the cached live shell at the bench URL. `CACHE_VERSION` v3 -> v4, which costs
+every current player one slower load.
+
+**Verified after:** `/test` 301 -> `/test/` 200; the served bench CSP carries
+both `frame-src 'self'` and `frame-ancestors 'self'`; both bench documents load
+the chunk holding the gate; `/api/v1/owner/stats` returns 401 without a session;
+live site 200 with sw v4 and the `/test` bypass present; the served bundle's
+client id matches the Lambda's; today's puzzle 200.
+
+**Still open:** AE5 (a live publish leaves the bench untouched) and R7 (the
+bench on a real phone) are hand-verified by design and have not been exercised
+yet.
 
 ## 3. Art-swap procedure
 
