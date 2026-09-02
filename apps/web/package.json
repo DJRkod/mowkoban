@@ -12,9 +12,10 @@
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --passWithNoTests",
-    "e2e": "playwright test && playwright test -c playwright.dev.config.ts",
+    "e2e": "playwright test && playwright test -c playwright.dev.config.ts && playwright test -c playwright.bench.config.ts",
     "e2e:prod": "playwright test",
-    "e2e:dev": "playwright test -c playwright.dev.config.ts"
+    "e2e:dev": "playwright test -c playwright.dev.config.ts",
+    "e2e:bench": "playwright test -c playwright.bench.config.ts"
   },
   "dependencies": {
     "@mowkoban/api-contract": "workspace:*",

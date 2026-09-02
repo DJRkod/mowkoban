@@ -79,7 +79,16 @@ describe('nothing on the live site links to the bench', () => {
     // R3. The bench is reachable by typing the URL and by nothing else. This
     // is true today because no link exists; it stays true because adding one
     // turns this red.
-    const scanned = sourceFiles().filter((f) => !isBenchFile(f));
+    /* Files that mention /test for a reason that is not a link. Kept as an
+     * explicit allowlist rather than by narrowing the pattern to href= and
+     * location=, because the broad string match is the useful part: any new
+     * mention of the bench path in live code should have to be justified here,
+     * where the justification is visible. */
+    const NOT_A_LINK: Record<string, string> = {
+      'src/sw-paths.ts': 'declines to serve /test; the opposite of linking to it',
+    };
+
+    const scanned = sourceFiles().filter((f) => !isBenchFile(f) && !(f in NOT_A_LINK));
     /* A scan that walked nothing would pass silently and guard nothing. The
      * app has dozens of source files; a number this low means the walk broke. */
     expect(scanned.length).toBeGreaterThan(20);

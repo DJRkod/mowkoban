@@ -10,9 +10,19 @@ import { sharedE2eConfig, sharedWebServer } from './playwright.shared';
 
 export default defineConfig({
   ...sharedE2eConfig(4173),
-  // theme.spec.ts needs the dev server (dev-only inverted theme + forced
-  // switcher) and runs under playwright.dev.config.ts instead.
-  testIgnore: '**/theme.spec.ts',
+  /* Specs whose behaviour only exists in another build, each with its own
+   * harness. Every entry here is the same rule: a config whose webServer
+   * builds one artifact cannot exercise behaviour that lives in another.
+   *
+   *   theme.spec.ts  needs the dev server (dev-only inverted theme + forced
+   *                  switcher)          -> playwright.dev.config.ts
+   *   bench.spec.ts  needs the bench build, served under the /test base
+   *                  from dist-bench    -> playwright.bench.config.ts
+   *
+   * Leaving bench.spec.ts in reaches this harness's live preview, where
+   * /test/bench.html does not exist, and every bench assertion fails for a
+   * reason that has nothing to do with the bench. */
+  testIgnore: ['**/theme.spec.ts', '**/bench.spec.ts'],
   webServer: sharedWebServer(
     4173,
     // The production build runs here (not in globalSetup) because Playwright
