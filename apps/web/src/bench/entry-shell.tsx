@@ -1,13 +1,21 @@
 /* Entry for the bench shell document (bench.html).
  *
- * Placeholder until U5 mounts the real shell -- presets, scenario controls,
- * build identity, and the frame. It renders the denied surface rather than a
- * neutral "coming soon", so the failure mode of an unfinished bench is the
- * same as the failure mode of an unauthorized visit: nothing is shown.
+ * Gate first, render second. Nothing about the bench reaches the DOM until the
+ * API has confirmed the visitor is an Owner, so a denied visitor never sees an
+ * unreleased design flash past on its way to being hidden.
  */
 import { render } from 'solid-js/web';
+import { BenchShell } from './BenchShell';
+import { Denied } from './Denied';
+import { checkOwnerAccess } from './gate';
+import './bench.css';
 
-const root = document.getElementById('root');
-if (root) {
-  render(() => <p>Access denied.</p>, root);
-}
+void (async () => {
+  const root = document.getElementById('root');
+  if (!root) return;
+  const access = await checkOwnerAccess();
+  render(
+    access === 'admitted' ? () => <BenchShell buildId={__BENCH_BUILD_ID__} /> : () => <Denied />,
+    root,
+  );
+})();

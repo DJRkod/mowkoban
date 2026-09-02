@@ -11,7 +11,13 @@ export default defineConfig(({ mode }) => {
     base: target.base,
     /* Bench-only code branches on this, never on import.meta.env.DEV -- see the
      * note in build-modes.ts. Declared for TypeScript in src/vite-env.d.ts. */
-    define: { __BENCH__: JSON.stringify(isBenchMode(mode)) },
+    define: {
+      __BENCH__: JSON.stringify(isBenchMode(mode)),
+      /* R8: the bench states which build it is showing. Supplied by the
+       * publish step as `<branch>@<short-sha>`; a build that did not set it
+       * says so rather than showing something reassuring and wrong. */
+      __BENCH_BUILD_ID__: JSON.stringify(process.env['BENCH_BUILD_ID'] ?? 'unidentified build'),
+    },
     build: {
       target: 'es2022',
       outDir: target.outDir,

@@ -9,3 +9,12 @@
  * build-modes.ts for the full reasoning.
  */
 declare const __BENCH__: boolean;
+
+/**
+ * Branch and commit of the bench build, as `<branch>@<short-sha>`.
+ *
+ * Set by the publish step from `BENCH_BUILD_ID`. A build that did not set it
+ * reads "unidentified build" -- deliberately conspicuous, because a vetting
+ * pass that cannot name what it looked at proves nothing.
+ */
+declare const __BENCH_BUILD_ID__: string;
