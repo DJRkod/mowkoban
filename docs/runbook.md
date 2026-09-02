@@ -902,7 +902,8 @@ ships. If that ever stops being true, the gate needs rethinking.
 ```sh
 # Same "nothing between the build and the sync" rule as section 7: anything
 # that runs vite build overwrites the artifact, and pnpm e2e does exactly that.
-BENCH_BUILD_ID="$(git rev-parse --abbrev-ref HEAD)@$(git rev-parse --short HEAD)" \
+VITE_GOOGLE_CLIENT_ID=... \
+  BENCH_BUILD_ID="$(git rev-parse --abbrev-ref HEAD)@$(git rev-parse --short HEAD)" \
   pnpm --filter @mowkoban/web run build:bench
 pnpm --filter @mowkoban/web run bundle-guard:bench
 
@@ -918,9 +919,16 @@ No invalidation step: the `/test/*` behavior has caching disabled, so an
 invalidation would be a no-op and printing one would imply a staleness risk the
 design removed.
 
-Unlike the live app, the bench build needs no `VITE_GOOGLE_CLIENT_ID` — it never
-signs anyone in. Its sign-in surface is answered by the fake backend, and the
-gate uses the session cookie the live site already set.
+`VITE_GOOGLE_CLIENT_ID` is the production one, same as the live build. The bench
+never signs anyone in — `POST /auth/google` is answered in-page by the fake
+backend, and the gate reads the session cookie the live site already set — but
+the Sign in with Google button still has to *render*, and Google serves unstyled
+fallback markup for an unrecognised client id (see
+`docs/solutions/integration-issues/google-gis-signin-button-strict-csp-embed.md`).
+Without the real id the Account screen would look broken on the one page whose
+job is telling you whether things look right. No new exposure: that id is
+already public in the live bundle, and mowkoban.com is already an authorised
+origin, which is why the button works under the `/test` path.
 
 ### 10.3 Why the two publishes cannot interfere
 
