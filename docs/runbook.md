@@ -118,6 +118,12 @@ Run in order; every step is idempotent.
    aws cloudfront create-invalidation --distribution-id <DistributionId output> --paths "/*"
    ```
 
+   The admin bench is published separately, to its own bucket
+   ([section 10](#10-publishing-the-admin-bench)) — `--delete` here cannot
+   reach it. Keep it that way: a bench living under a prefix in the site
+   bucket would be erased by this command on every deploy. Vetted changes go
+   to the bench **before** they come here.
+
 5. **Fill the puzzle bank and publish** (`services/pipeline`). The bank must
    be regenerated under the size profiles (6x6 Monday … 11x11 Saturday, and
    Sunday sizes 12x12–16x16 by which Sunday of the month the date is — the
@@ -696,6 +702,10 @@ VITE_GOOGLE_CLIENT_ID=... pnpm --filter @mowkoban/web build
 pnpm --filter @mowkoban/web run bundle-guard
 ```
 
+Publishing the admin bench has its own build and its own guard
+([section 10](#10-publishing-the-admin-bench)); `bundle-guard:bench` enforces
+the same no-generator-code rule against `dist-bench/`.
+
 **The build is last on purpose.** Playwright's `webServer` runs its own
 `vite build`, which overwrites `apps/web/dist/` **without**
 `VITE_GOOGLE_CLIENT_ID` — so a build placed before `pnpm e2e` is silently
@@ -853,3 +863,86 @@ The candidate learns their own sub by signing in and visiting
    ```
 
 Removing an owner is the same procedure with the sub dropped from the value.
+
+---
+
+## 10. Publishing the admin bench
+
+The bench is a gated copy of the app at `mowkoban.com/test`, running on a fake
+backend baked into its own build. It exists so a change can be played by hand
+before it reaches players — the standing gap being that production was the only
+place a build could be touched.
+
+**Promotion order: the bench first, the live site only after the owner's go.**
+That order is the whole point. Publishing both together, or the live site first,
+leaves the bench as decoration.
+
+### 10.1 Who can open it
+
+Anyone on the `OWNER_SUB` allowlist — the same identities `GET
+/api/v1/owner/stats` admits, granted the same way (section 9). Everyone else
+gets an Access denied page.
+
+The gate reads the `__Host-session` cookie, which is host-only by
+specification and per-device. So an owner must be signed in **on the device
+they open the bench from**: signing in on a desktop does not sign in a phone.
+The Access denied page says so without naming what is behind it.
+
+Nothing links to the bench. It is reachable only by typing the URL, and a test
+(`apps/web/test/bench-side-effects.test.ts`) fails if a link is ever added.
+
+Note what the gate does and does not buy. It runs in the page, not at the edge,
+so anyone who guesses the URL can still fetch the files — they just do not get a
+usable page. That is proportionate because nothing in the bench build is secret:
+the boards are fixtures, no player data is present, and no real puzzle solution
+ships. If that ever stops being true, the gate needs rethinking.
+
+### 10.2 Publish
+
+```sh
+# Same "nothing between the build and the sync" rule as section 7: anything
+# that runs vite build overwrites the artifact, and pnpm e2e does exactly that.
+BENCH_BUILD_ID="$(git rev-parse --abbrev-ref HEAD)@$(git rev-parse --short HEAD)" \
+  pnpm --filter @mowkoban/web run build:bench
+pnpm --filter @mowkoban/web run bundle-guard:bench
+
+aws s3 sync apps/web/dist-bench/ s3://<TestBucketName output>/ --delete
+```
+
+`BENCH_BUILD_ID` is what the bench displays so a vetting pass names a specific
+commit. A build that did not set it reads **"unidentified build"** — visibly
+wrong rather than reassuringly vague. `pnpm e2e` builds the bench without it, so
+always rebuild here rather than shipping whatever the last test run left behind.
+
+No invalidation step: the `/test/*` behavior has caching disabled, so an
+invalidation would be a no-op and printing one would imply a staleness risk the
+design removed.
+
+Unlike the live app, the bench build needs no `VITE_GOOGLE_CLIENT_ID` — it never
+signs anyone in. Its sign-in surface is answered by the fake backend, and the
+gate uses the session cookie the live site already set.
+
+### 10.3 Why the two publishes cannot interfere
+
+By construction, not by discipline:
+
+- **Different buckets.** The live sync targets the site bucket; the bench sync
+  targets `TestBucketName`. `--delete` cannot cross a bucket boundary, so the
+  live deploy can no longer erase the bench however carelessly it is run.
+- **Different behaviors.** `/test/*` serves the bench bucket; everything else
+  serves the site bucket. The pattern is `/test/*` and deliberately not `test*`,
+  which would also capture `/testing` and `/tests`.
+- **The service worker declines `/test`.** It takes root scope, so without that
+  a network hiccup could serve the cached live shell at the bench URL — a bench
+  showing the wrong build is worse than no bench.
+
+The bench carries no CDK context values of its own, so the context-loss warning
+in section 1 step 2 applies unchanged: it is about the values already listed
+there, and this adds none.
+
+### 10.4 What the bench does not tell you
+
+The backend is faked, so the bench vets the **web client** and nothing else. An
+API change, a puzzle-pipeline change, or anything about real data gets no more
+scrutiny than it did before. "Vetted on the bench" means the interface was
+looked at by a person, not that the system works.
