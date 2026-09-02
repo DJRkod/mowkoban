@@ -1,10 +1,14 @@
 /* The viewport presets the bench offers.
  *
- * These are the Playwright projects from playwright.shared.ts, deliberately.
- * If the Owner looks at a viewport CI never checks, a layout can be broken in
- * a size nobody is watching; if CI checks a viewport the Owner cannot look at,
- * a red build has no matching picture. Keeping one list means "does this look
- * right" and "does this stay right" ask about the same screens.
+ * The goal is one list of screens, so "does this look right" and "does this
+ * stay right" ask about the same ones: a viewport the Owner inspects but CI
+ * never checks can break unwatched, and a viewport CI checks but the Owner
+ * cannot inspect gives a red build no matching picture.
+ *
+ * Today only two of these have a Playwright counterpart -- 'mobile' and
+ * 'desktop' in playwright.shared.ts. The four short-viewport projects that
+ * match the rest live on the feat/mobile-arrow-pad branch; when that merges,
+ * all six line up and this comment should say so plainly.
  *
  * The frame establishes its own viewport, so the app's media queries, dynamic
  * viewport units and container queries resolve against these dimensions --

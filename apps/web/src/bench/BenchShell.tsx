@@ -4,8 +4,9 @@
  * app a genuine viewport, so orientation, viewport height, dynamic viewport
  * units and container queries all resolve against the chosen dimensions. A
  * CSS-scaled preview would have rendered the desktop layout at reduced size
- * and looked entirely convincing while being wrong -- see
- * docs/solutions/best-practices/proxy-holds-while-the-property-fails.md.
+ * and looked entirely convincing while being wrong. (That failure is written
+ * up in proxy-holds-while-the-property-fails.md, which is banked on the
+ * feat/mobile-arrow-pad branch and reaches docs/solutions/ when it merges.)
  *
  * Scenario changes reload the frame rather than mutating it, because the app
  * boots from its data: there is no way to hand a running app a different
