@@ -137,6 +137,53 @@ test.describe('what the Owner can see', () => {
   });
 });
 
+test.describe('the size it reports is the size the app got', () => {
+  test('native fills the window and reports what the frame actually is', async ({ page }) => {
+    await gate(page, 200);
+    await page.goto('bench.html');
+    await expect(page.getByTestId('bench-frame')).toBeVisible();
+
+    // The readout is measured from layout, so it must equal both the frame's
+    // real box AND the viewport the framed app reports. A nominal label cannot
+    // do that -- which is why native shows a measurement rather than a name.
+    await expect.poll(async () => (await page.getByTestId('bench-measured').textContent())?.trim())
+      .toMatch(/^\d+x\d+$/);
+
+    const shown = ((await page.getByTestId('bench-measured').textContent()) ?? '').trim();
+    const [w, h] = shown.split('x').map(Number);
+
+    const inner = await framed(page).locator('body').evaluate(() => ({
+      w: window.innerWidth,
+      h: window.innerHeight,
+    }));
+    expect(Math.abs(inner.w - w!), `reported ${shown}, app saw ${inner.w}x${inner.h}`).toBeLessThanOrEqual(2);
+    expect(Math.abs(inner.h - h!), `reported ${shown}, app saw ${inner.w}x${inner.h}`).toBeLessThanOrEqual(2);
+  });
+
+  test('a fixed preset reports the size on its label', async ({ page }) => {
+    await gate(page, 200);
+    await page.goto('bench.html');
+    await page.getByTestId('preset-mobile-large').click();
+    await expect.poll(async () => (await page.getByTestId('bench-measured').textContent())?.trim())
+      .toBe('448x921');
+    // And the app inside really got it.
+    await expect
+      .poll(() => framed(page).locator('body').evaluate(() => window.innerWidth))
+      .toBe(448);
+  });
+
+  test('offers the full desktop resolutions without shrinking them', async ({ page }) => {
+    await gate(page, 200);
+    await page.goto('bench.html');
+    await page.getByTestId('preset-desktop-1440').click();
+    // Larger than the window: the stage must scroll, not scale. A scaled frame
+    // would report a viewport the app never had.
+    await expect
+      .poll(() => framed(page).locator('body').evaluate(() => window.innerWidth))
+      .toBe(2560);
+  });
+});
+
 test.describe('the bench renders as something you can read', () => {
   /* Every other assertion in this file checks text CONTENT. None of them look
    * at what the page renders AS -- which is how the denied surface shipped

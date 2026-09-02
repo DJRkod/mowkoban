@@ -95,7 +95,7 @@ body {
   flex: 1;
   display: flex;
   justify-content: center;
-  align-items: flex-start;
+  align-items: stretch;
   padding: 1.5rem;
   /* The frame is fixed at the preset's pixel size; when that is wider or
    * taller than the window, scroll the stage rather than shrinking the frame.
@@ -109,6 +109,22 @@ body {
   background: #fff;
   /* Never let layout resize this: the numbers are the measurement. */
   flex: none;
+}
+
+/* Native fills edge to edge: the padding that frames a bounded preset would
+ * otherwise silently cost the app 48px of the viewport it is meant to be
+ * showing you at full size. */
+.bench__stage--native {
+  padding: 0;
+}
+
+/* The native preset is the one case where the frame SHOULD track its
+ * container -- it is showing the device you are on. It still reports its real
+ * size through the measured readout, so nothing is being guessed. */
+.bench__frame--native {
+  flex: 1 1 auto;
+  align-self: stretch;
+  width: 100%;
 }
 
 /* The denied surface, shared by both bench documents.

@@ -12,7 +12,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import { devices } from '@playwright/test';
-import { VIEWPORT_PRESETS, presetById, DEFAULT_PRESET_ID } from '../src/bench/viewports';
+import { VIEWPORT_PRESETS, isFixed, presetById, DEFAULT_PRESET_ID } from '../src/bench/viewports';
+
+/** Portrait phone presets that carry concrete dimensions. */
+const portraitPhones = () =>
+  VIEWPORT_PRESETS.filter(isFixed).filter((p) => p.id.startsWith('mobile') && p.width < p.height);
 
 /** Preset id -> the Playwright device its project spreads. */
 const PRESET_DEVICE: Record<string, string> = {
@@ -37,22 +41,14 @@ describe('bench presets match the Playwright projects they name', () => {
   it('covers the top of the current phone range, not only small screens', () => {
     /* The gap this closed: every preset was 412px or narrower, so neither the
      * bench nor CI ever looked at a large modern phone. */
-    const widest = Math.max(
-      ...VIEWPORT_PRESETS.filter((p) => p.id.startsWith('mobile') && p.width < p.height).map(
-        (p) => p.width,
-      ),
-    );
+    const widest = Math.max(...portraitPhones().map((p) => p.width));
     expect(widest, 'no portrait phone preset reaches current flagship width').toBeGreaterThanOrEqual(
       448,
     );
   });
 
   it('still covers the smallest screens still in use', () => {
-    const narrowest = Math.min(
-      ...VIEWPORT_PRESETS.filter((p) => p.id.startsWith('mobile') && p.width < p.height).map(
-        (p) => p.width,
-      ),
-    );
+    const narrowest = Math.min(...portraitPhones().map((p) => p.width));
     expect(narrowest).toBeLessThanOrEqual(320);
   });
 

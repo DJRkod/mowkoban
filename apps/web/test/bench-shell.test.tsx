@@ -8,7 +8,13 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@solidjs/testing-library';
 import { BenchShell } from '../src/bench/BenchShell';
-import { VIEWPORT_PRESETS, presetById, DEFAULT_PRESET_ID } from '../src/bench/viewports';
+import {
+  VIEWPORT_PRESETS,
+  presetById,
+  isFixed,
+  isNative,
+  DEFAULT_PRESET_ID,
+} from '../src/bench/viewports';
 import { LARGEST_BENCH_SIZE } from '../src/bench/fakeBackend';
 
 afterEach(cleanup);
@@ -33,18 +39,41 @@ describe('viewport presets', () => {
     }
   });
 
-  it('sizes the frame in pixels, not in percentages', () => {
+  it('opens on the device you are actually using', () => {
+    // The default is deliberately not a phone preset: the bench should show
+    // the app at the size you are holding, not one you have to dismiss.
+    expect(DEFAULT_PRESET_ID).toBe('native');
+    expect(isNative(presetById(DEFAULT_PRESET_ID))).toBe(true);
+  });
+
+  it('leaves the frame unsized on the native preset', () => {
     const { getByTestId } = shell();
     const frame = getByTestId('bench-frame');
-    const preset = presetById(DEFAULT_PRESET_ID);
+    // A fixed width here would be a lie about which device is being shown.
+    expect(frame.getAttribute('width')).toBeNull();
+    expect(frame.getAttribute('height')).toBeNull();
+  });
+
+  it('sizes the frame in pixels on a fixed preset, not in percentages', () => {
+    const { getByTestId } = shell();
+    fireEvent.click(getByTestId('preset-mobile'));
+    const frame = getByTestId('bench-frame');
+    const preset = presetById('mobile');
     expect(frame.getAttribute('width')).toBe(String(preset.width));
     expect(frame.getAttribute('height')).toBe(String(preset.height));
+  });
+
+  it('offers full desktop resolutions', () => {
+    expect(presetById('desktop-1080')).toMatchObject({ width: 1920, height: 1080 });
+    expect(presetById('desktop-1440')).toMatchObject({ width: 2560, height: 1440 });
   });
 
   it('resizes the frame when a preset is chosen', () => {
     const { getByTestId } = shell();
     fireEvent.click(getByTestId('preset-mobile-landscape'));
     const landscape = presetById('mobile-landscape');
+    expect(isFixed(landscape)).toBe(true);
+    if (!isFixed(landscape)) return;
     const frame = getByTestId('bench-frame');
     expect(frame.getAttribute('width')).toBe(String(landscape.width));
     expect(frame.getAttribute('height')).toBe(String(landscape.height));
