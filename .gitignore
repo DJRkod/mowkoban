@@ -1,6 +1,7 @@
 node_modules/
 .claude/
 dist/
+dist-bench/
 coverage/
 cdk.out/
 .env
