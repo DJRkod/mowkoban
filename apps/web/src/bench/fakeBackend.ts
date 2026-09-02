@@ -114,6 +114,9 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
   /** Results this session has recorded, keyed by date. */
   const submitted = new Map<string, ResultResponse>();
 
+  /** Whether the `played` scenario still owes a recap. See the /result case. */
+  let pendingPlayed = scenario.played;
+
   const recordResult = (date: string, moves: number, timeMs: number): ResultResponse => {
     const beta = isBetaDate(date);
     const result: ResultResponse = {
@@ -153,6 +156,20 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
               : ({ signedIn: false } satisfies MeResponse),
           );
         case '/result': {
+          /* The `played` scenario is satisfied HERE, against whatever date the
+           * app asks about, rather than against a date this module computes.
+           *
+           * Computing it here would mean two independent date rules that have
+           * to agree: the app's and the fake's. They do not — a puzzle date
+           * turns over at midnight US Central while the view's date follows
+           * the viewer, so west of Central they disagree every evening. Seeding
+           * eagerly produced a recap for 2026-09-02 while the app asked for
+           * 2026-09-01, which presents as a blank Ready screen rather than as
+           * an error. Answering the question actually asked cannot drift. */
+          if (pendingPlayed && date && !submitted.has(date)) {
+            pendingPlayed = false;
+            recordResult(date, board.optimalMoves + 4, 137_000);
+          }
           const result = submitted.get(date);
           return result ? json(result) : notFound('no result');
         }
@@ -238,19 +255,9 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
 
   window.fetch = patched;
 
-  if (scenario.played) {
-    /* Seed the recap: a finished day, four moves over optimal. */
-    recordResult(benchDate(now()), board.optimalMoves + 4, 137_000);
-  }
-
   return () => {
     window.fetch = realFetch;
   };
-}
-
-/** The date the bench treats as today's puzzle, in UTC. */
-function benchDate(nowMs: number): string {
-  return new Date(nowMs).toISOString().slice(0, 10);
 }
 
 function toListEntry(result: ResultResponse): ResultListEntry {

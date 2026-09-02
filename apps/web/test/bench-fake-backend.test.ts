@@ -107,8 +107,34 @@ describe('result lifecycle', () => {
     expect(result.wasted).toBe(4);
   });
 
+  it('gives the recap to whatever date the app asks about', async () => {
+    /* The bug this replaced: the recap was seeded against a date this module
+     * computed, and the app asks about a different one -- a puzzle date turns
+     * over at midnight US Central while the view's date follows the viewer, so
+     * west of Central they disagree every evening. The symptom was a blank
+     * Ready screen, not an error. Answering the question actually asked cannot
+     * drift, whatever date that is. */
+    install({ size: 6, played: true, signedIn: true });
+    const result = await (await fetch(`${API_PREFIX}/result?date=2027-03-14`)).json();
+    expect(result.date).toBe('2027-03-14');
+    expect(result.wasted).toBe(4);
+  });
+
+  it('gives the recap to exactly one date, not to every date asked', async () => {
+    install({ size: 6, played: true, signedIn: true });
+    expect((await fetch(`${API_PREFIX}/result?date=2026-09-01`)).status).toBe(200);
+    // A second, different date is genuinely unplayed.
+    expect((await fetch(`${API_PREFIX}/result?date=2026-08-20`)).status).toBe(404);
+  });
+
+  it('does not invent a recap when the scenario did not ask for one', async () => {
+    install({ size: 6, played: false, signedIn: true });
+    expect((await fetch(`${API_PREFIX}/result?date=2026-09-01`)).status).toBe(404);
+  });
+
   it('lists played dates for the archive', async () => {
     install({ size: 6, played: true, signedIn: true });
+    await fetch(`${API_PREFIX}/result?date=2026-09-01`);
     const list = await (await fetch(`${API_PREFIX}/results`)).json();
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ date: '2026-09-01', late: false });
@@ -126,6 +152,7 @@ describe('the rest of the app', () => {
 
   it('returns well-formed stats', async () => {
     install({ size: 6, played: true, signedIn: true });
+    await fetch(`${API_PREFIX}/result?date=2026-09-01`);
     const stats = await (await fetch(`${API_PREFIX}/stats`)).json();
     expect(stats.gamesPlayed).toBe(1);
     expect(stats.distribution).toHaveLength(6);
@@ -140,6 +167,7 @@ describe('the rest of the app', () => {
 
     cleanup?.();
     install({ size: 6, played: true, signedIn: true });
+    await fetch(`${API_PREFIX}/result?date=2026-09-01`);
     const played = await (await fetch(`${API_PREFIX}/leaderboard?date=2026-09-01`)).json();
     expect(played.viewerPlayed).toBe(true);
     expect(played.entries.filter((e: { you: boolean }) => e.you)).toHaveLength(1);
