@@ -678,7 +678,7 @@ the five minutes before each 05:00Z rollover, `ClosingSoonNotice`
 (`CLOSING_SOON_MS`) joins the play column — the only element that arrives after
 the layout has been solved. Measured: at 320x568 the pad sat **39px below the
 fold** with 57px to scroll; at 568x320, where the landscape query gives up the
-lawn's floor, tiles fell from 12.3px to **10.2px** on a 16x16 board, under the
+lawn's floor, tiles fell from 12.3px to **9.6px** on a 16x16 board, under the
 playability bar the floor exists to hold. Fixed in `dbf58da` before shipping.
 
 The blind spot was that `arrow-pad.spec.ts` never pinned its clock, so it

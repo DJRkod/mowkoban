@@ -13,6 +13,11 @@ Deliberately *not* the player's local midnight. Outside Central the puzzle arriv
 ### Attempt
 The one scored run a player gets per puzzle date: timed, no undo, no restart. The clock starts when the player presses Start (board reveal), never earlier; every move persists locally so a closed browser resumes mid-run. Completing the lawn submits the run to the server referee, which replays the moves before recording a result.
 
+### Closing window
+The tail of a puzzle date's live window, during which a player with an Attempt still in progress is warned on screen that the date is about to stop being current. It is the only warning a player mid-run gets that the deadline is approaching.
+
+The window exists because the boundary is unforgiving by design: finishing after the Release records the run as late, and there is no grace on either side (see Official result). It appears only for an Attempt on the date that is currently live — an archive run is already recording late and has nothing to race. Because it mounts partway through a run, it is the one element that can join a playing surface after that surface's layout has settled.
+
 ### Ready Screen
 The pre-attempt gate for an unplayed date. The board is deliberately hidden here — no previewing the lawn before the clock — and reading the how-to-play instructions never starts the timer. Idle work that must not be charged to the clock (such as warming board art) belongs in this phase.
 
