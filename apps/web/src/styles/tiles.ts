@@ -20,24 +20,34 @@ export function tileClass(state: TileState, variant?: number): string {
   return variant && variant > 1 ? `${base} tile--${state}-${variant}` : base;
 }
 
-/** Every sprite the board can render (tiles.css + board.css). */
+/** Every sprite the board can render (tiles.css + board.css).
+ *
+ * Built from the build's base rather than written root-absolute. Vite rewrites
+ * url() inside CSS to the base, but not string literals in JS — so under the
+ * bench's non-root base a hardcoded root-absolute path here would warm a URL
+ * from the LIVE origin while the stylesheet fetches the bench's own. The preload
+ * would appear to work and do nothing, which defeats the one thing it exists
+ * for: art in cache before the attempt clock starts. BASE_URL is `/` for the
+ * live build, so those strings are unchanged. */
+const SPRITE_BASE = import.meta.env.BASE_URL;
+
 export const TILE_SPRITE_URLS = [
-  '/tiles/mowed1.png',
-  '/tiles/mowed2.png',
-  '/tiles/mowed3.png',
-  '/tiles/mowed4.png',
-  '/tiles/grass1.png',
-  '/tiles/tallgrass1.png',
-  '/tiles/rock1.png',
-  '/tiles/rock2.png',
-  '/tiles/mowrio-u.png',
-  '/tiles/mowrio-d.png',
-  '/tiles/mowrio-l.png',
-  '/tiles/mowrio-r.png',
-  '/tiles/fence-left.png',
-  '/tiles/fence-right.png',
-  '/tiles/fence-top.png',
-  '/tiles/fence-bottom.png',
+  `${SPRITE_BASE}tiles/mowed1.png`,
+  `${SPRITE_BASE}tiles/mowed2.png`,
+  `${SPRITE_BASE}tiles/mowed3.png`,
+  `${SPRITE_BASE}tiles/mowed4.png`,
+  `${SPRITE_BASE}tiles/grass1.png`,
+  `${SPRITE_BASE}tiles/tallgrass1.png`,
+  `${SPRITE_BASE}tiles/rock1.png`,
+  `${SPRITE_BASE}tiles/rock2.png`,
+  `${SPRITE_BASE}tiles/mowrio-u.png`,
+  `${SPRITE_BASE}tiles/mowrio-d.png`,
+  `${SPRITE_BASE}tiles/mowrio-l.png`,
+  `${SPRITE_BASE}tiles/mowrio-r.png`,
+  `${SPRITE_BASE}tiles/fence-left.png`,
+  `${SPRITE_BASE}tiles/fence-right.png`,
+  `${SPRITE_BASE}tiles/fence-top.png`,
+  `${SPRITE_BASE}tiles/fence-bottom.png`,
 ] as const;
 
 let preloaded = false;

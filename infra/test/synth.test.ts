@@ -102,8 +102,10 @@ describe("data stack", () => {
 });
 
 describe("edge stack", () => {
-  it("both buckets block all public access", () => {
-    templates.edge.resourceCountIs("AWS::S3::Bucket", 2);
+  it("every bucket blocks all public access", () => {
+    // Site, puzzles, and the admin bench. The bench holds nothing secret, but
+    // it is reached the same way as everything else here: OAC only.
+    templates.edge.resourceCountIs("AWS::S3::Bucket", 3);
     const buckets = templates.edge.findResources("AWS::S3::Bucket");
     for (const b of Object.values(buckets)) {
       expect((b as any).Properties.PublicAccessBlockConfiguration).toEqual({
@@ -116,20 +118,20 @@ describe("edge stack", () => {
   });
 
   it("buckets are reachable only via Origin Access Control", () => {
-    templates.edge.resourceCountIs("AWS::CloudFront::OriginAccessControl", 2);
+    templates.edge.resourceCountIs("AWS::CloudFront::OriginAccessControl", 3);
     const dist = templates.edge.findResources(
       "AWS::CloudFront::Distribution",
     );
     const config = (Object.values(dist)[0] as any).Properties
       .DistributionConfig;
     const s3Origins = config.Origins.filter((o: any) => o.S3OriginConfig);
-    expect(s3Origins).toHaveLength(2);
+    expect(s3Origins).toHaveLength(3);
     for (const origin of s3Origins) {
       expect(origin.OriginAccessControlId).toBeDefined();
     }
   });
 
-  it("distribution has default + puzzles/* + /api/* behaviors, with the date-gate function on puzzles/*", () => {
+  it("distribution has default + puzzles/* + /api/* + /test/* behaviors, with the date-gate function on puzzles/*", () => {
     const dist = templates.edge.findResources(
       "AWS::CloudFront::Distribution",
     );
@@ -138,10 +140,16 @@ describe("edge stack", () => {
       .DistributionConfig;
     expect(config.DefaultCacheBehavior).toBeDefined();
     const behaviors = config.CacheBehaviors;
-    expect(behaviors).toHaveLength(2);
+    expect(behaviors).toHaveLength(3);
     const patterns = behaviors.map((b: any) => b.PathPattern);
     expect(patterns).toContain("puzzles/*");
     expect(patterns).toContain("/api/*");
+    expect(patterns).toContain("/test/*");
+    /* NOT `test*`. CloudFront path patterns support only `*`, so `test*` would
+     * also capture /testing and /tests and route live traffic to the bench
+     * bucket. The bare /test is handled by a redirect on the default behavior
+     * instead. */
+    expect(patterns).not.toContain("test*");
 
     const puzzles = behaviors.find((b: any) => b.PathPattern === "puzzles/*");
     expect(puzzles.FunctionAssociations).toHaveLength(1);
@@ -162,6 +170,112 @@ describe("edge stack", () => {
     expect(api.OriginRequestPolicyId).toBe(
       "b689b0a8-53d0-40ab-baf2-68738e2966ac", // AllViewerExceptHostHeader
     );
+  });
+
+  it("serves the bench from its own bucket, uncached", () => {
+    const config = (
+      Object.values(
+        templates.edge.findResources("AWS::CloudFront::Distribution"),
+      )[0] as any
+    ).Properties.DistributionConfig;
+    const bench = config.CacheBehaviors.find(
+      (b: any) => b.PathPattern === "/test/*",
+    );
+    // CachingDisabled: the bench is read by one person a few times a day, so
+    // caching buys nothing, while an edge holding a previous bench build is
+    // exactly the stale-artifact failure the bench exists to avoid.
+    expect(bench.CachePolicyId).toBe("4135ea2d-6df8-44a3-9df3-4b5a84be39ad");
+    expect(bench.FunctionAssociations).toHaveLength(1);
+    expect(bench.FunctionAssociations[0].EventType).toBe("viewer-request");
+
+    // Its own origin, not the site bucket's.
+    const siteOrigin = config.Origins.find(
+      (o: any) => o.Id === config.DefaultCacheBehavior.TargetOriginId,
+    );
+    const benchOrigin = config.Origins.find(
+      (o: any) => o.Id === bench.TargetOriginId,
+    );
+    expect(benchOrigin).toBeDefined();
+    expect(benchOrigin.Id).not.toBe(siteOrigin.Id);
+  });
+
+  it("redirects the bare /test from the default behavior", () => {
+    const config = (
+      Object.values(
+        templates.edge.findResources("AWS::CloudFront::Distribution"),
+      )[0] as any
+    ).Properties.DistributionConfig;
+    expect(config.DefaultCacheBehavior.FunctionAssociations).toHaveLength(1);
+    expect(config.DefaultCacheBehavior.FunctionAssociations[0].EventType).toBe(
+      "viewer-request",
+    );
+  });
+
+  /** A CSP string as a directive -> value map, so assertions name directives
+   * rather than pinning the whole serialized string. */
+  const directives = (csp: string): Record<string, string> =>
+    Object.fromEntries(
+      csp.split(";").map((part) => {
+        const [name, ...rest] = part.trim().split(/\s+/);
+        return [name, rest.join(" ")];
+      }),
+    );
+
+  it("permits same-origin framing on the bench, in both directions", () => {
+    const policies = Object.values(
+      templates.edge.findResources("AWS::CloudFront::ResponseHeadersPolicy"),
+    ).map(
+      (p: any) =>
+        p.Properties.ResponseHeadersPolicyConfig.SecurityHeadersConfig
+          .ContentSecurityPolicy.ContentSecurityPolicy as string,
+    );
+    expect(policies).toHaveLength(2);
+
+    const live = directives(
+      policies.find((p) => p.includes("frame-ancestors 'none'"))!,
+    );
+    const bench = directives(
+      policies.find((p) => p.includes("frame-ancestors 'self'"))!,
+    );
+
+    /* TWO directives have to be relaxed, and getting only the first is the
+     * failure this test exists for: frame-ancestors lets the frame HOLD the
+     * app, frame-src lets the shell LOAD it. frame-src is present rather than
+     * absent, so it does not fall back to default-src — without 'self' the
+     * browser refuses the iframe and the bench renders an empty frame. */
+    expect(bench["frame-ancestors"]).toBe("'self'");
+    expect(bench["frame-src"]).toContain("'self'");
+
+    // The live site stays un-embeddable and may not load same-origin frames.
+    expect(live["frame-ancestors"]).toBe("'none'");
+    expect(live["frame-src"]).not.toContain("'self'");
+
+    /* Everything else must agree. Asserted per directive rather than by
+     * comparing the two serialized strings: a whole-string comparison pins
+     * the CURRENT set of differences, so adding a legitimate one turns this
+     * red and the honest fix looks like a regression. */
+    for (const name of Object.keys(live)) {
+      if (name === "frame-ancestors" || name === "frame-src") continue;
+      expect(bench[name], `directive ${name} must not drift`).toBe(live[name]);
+    }
+    expect(Object.keys(bench).sort()).toEqual(Object.keys(live).sort());
+  });
+
+  it("keeps the live site un-embeddable", () => {
+    const config = (
+      Object.values(
+        templates.edge.findResources("AWS::CloudFront::Distribution"),
+      )[0] as any
+    ).Properties.DistributionConfig;
+    const policies = templates.edge.findResources(
+      "AWS::CloudFront::ResponseHeadersPolicy",
+    );
+    const liveRef = config.DefaultCacheBehavior.ResponseHeadersPolicyId.Ref;
+    const livePolicy = (policies as any)[liveRef].Properties
+      .ResponseHeadersPolicyConfig.SecurityHeadersConfig.ContentSecurityPolicy
+      .ContentSecurityPolicy as string;
+    expect(livePolicy).toContain("frame-ancestors 'none'");
+    expect(livePolicy).not.toContain("frame-ancestors 'self'");
   });
 
   it("the API origin carries the x-origin-verify secret header", () => {

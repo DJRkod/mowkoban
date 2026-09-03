@@ -9,22 +9,14 @@ import * as ssm from "aws-cdk-lib/aws-ssm";
 import type { Construct } from "constructs";
 import path from "node:path";
 import { packageDir } from "./stub-fn";
+import {
+  BENCH_CONTENT_SECURITY_POLICY,
+  CONTENT_SECURITY_POLICY,
+} from "./csp";
 
 const here = packageDir(import.meta.url);
 
 const DOMAIN_NAME = "mowkoban.com";
-
-// KTD15 CSP + frame-ancestors 'none' delivered via the same header.
-const CONTENT_SECURITY_POLICY = [
-  "default-src 'self'",
-  "script-src 'self' https://accounts.google.com/gsi/client",
-  "frame-src https://accounts.google.com/gsi/",
-  "connect-src 'self' https://accounts.google.com/gsi/",
-  // Without style-src, default-src 'self' blocks the GIS button stylesheet
-  // and the button renders as unstyled fallback markup (giant G, raw text).
-  "style-src 'self' https://accounts.google.com/gsi/style",
-  "frame-ancestors 'none'",
-].join("; ");
 
 export interface EdgeStackProps extends StackProps {
   /** `https://{id}.execute-api.{region}.amazonaws.com` token from the ApiStack. */
@@ -51,6 +43,7 @@ export class EdgeStack extends Stack {
   readonly distribution: cloudfront.Distribution;
   readonly siteBucket: s3.Bucket;
   readonly puzzlesBucket: s3.Bucket;
+  readonly testBucket: s3.Bucket;
 
   constructor(scope: Construct, id: string, props: EdgeStackProps) {
     super(scope, id, props);
@@ -63,6 +56,12 @@ export class EdgeStack extends Stack {
 
     this.siteBucket = new s3.Bucket(this, "SiteBucket", bucketDefaults);
     this.puzzlesBucket = new s3.Bucket(this, "PuzzlesBucket", bucketDefaults);
+    /* The admin bench gets storage of its own rather than a prefix in the site
+     * bucket. The live publish syncs with `--delete`, which would erase a
+     * shared prefix on every deploy unless someone remembered an exclude; a
+     * separate bucket removes the class of mistake instead of documenting it.
+     * It is also what lets the bench carry its own response-headers policy. */
+    this.testBucket = new s3.Bucket(this, "TestBucket", bucketDefaults);
 
     const dateGate = new cloudfront.Function(this, "DateGate", {
       code: cloudfront.FunctionCode.fromFile({
@@ -73,33 +72,65 @@ export class EdgeStack extends Stack {
         "404 for puzzles/YYYY-MM-DD.json beyond the global window's future edge (KTD6)",
     });
 
+    // Strips the /test prefix so the bench bucket's root-level keys resolve.
+    const testPrefix = new cloudfront.Function(this, "TestPrefix", {
+      code: cloudfront.FunctionCode.fromFile({
+        filePath: path.join(here, "test-prefix.js"),
+      }),
+      runtime: cloudfront.FunctionRuntime.JS_2_0,
+      comment: "Rewrite /test/* to the bench bucket's root keys",
+    });
+
+    /* Sends the bare /test to /test/. Runs on the DEFAULT behavior, so it is on
+     * the path of every live request — which is why it does exactly one string
+     * comparison and returns everything else untouched. The alternative, a
+     * `test*` behavior pattern, would also capture /testing and /tests and
+     * route real traffic to the bench bucket. */
+    const testRedirect = new cloudfront.Function(this, "TestRedirect", {
+      code: cloudfront.FunctionCode.fromFile({
+        filePath: path.join(here, "test-redirect.js"),
+      }),
+      runtime: cloudfront.FunctionRuntime.JS_2_0,
+      comment: "301 the bare /test to /test/",
+    });
+
+    /* The CSP is the ONLY field that differs between the live site and the
+     * bench. Building both policies from one factory is what makes that true
+     * by construction rather than by two lists happening to agree. */
+    const securityHeadersBehavior = (
+      csp: string,
+    ): cloudfront.ResponseSecurityHeadersBehavior => ({
+      strictTransportSecurity: {
+        accessControlMaxAge: Duration.days(365 * 2),
+        includeSubdomains: true,
+        preload: true,
+        override: true,
+      },
+      contentTypeOptions: { override: true }, // X-Content-Type-Options: nosniff
+      referrerPolicy: {
+        // Not SAME_ORIGIN: the GIS button iframe needs the embedding
+        // origin in the Referer, or accounts.google.com/gsi/button
+        // rejects it 400 ("origin is not allowed") and GIS falls back
+        // to unstyled markup. This policy sends origin-only cross-site.
+        referrerPolicy:
+          cloudfront.HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN,
+        override: true,
+      },
+      contentSecurityPolicy: { contentSecurityPolicy: csp, override: true },
+    });
+
     const responseHeaders = new cloudfront.ResponseHeadersPolicy(
       this,
       "SecurityHeaders",
-      {
-        securityHeadersBehavior: {
-          strictTransportSecurity: {
-            accessControlMaxAge: Duration.days(365 * 2),
-            includeSubdomains: true,
-            preload: true,
-            override: true,
-          },
-          contentTypeOptions: { override: true }, // X-Content-Type-Options: nosniff
-          referrerPolicy: {
-            // Not SAME_ORIGIN: the GIS button iframe needs the embedding
-            // origin in the Referer, or accounts.google.com/gsi/button
-            // rejects it 400 ("origin is not allowed") and GIS falls back
-            // to unstyled markup. This policy sends origin-only cross-site.
-            referrerPolicy:
-              cloudfront.HeadersReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN,
-            override: true,
-          },
-          contentSecurityPolicy: {
-            contentSecurityPolicy: CONTENT_SECURITY_POLICY,
-            override: true,
-          },
-        },
-      },
+      { securityHeadersBehavior: securityHeadersBehavior(CONTENT_SECURITY_POLICY) },
+    );
+
+    /* Same headers as the live site apart from the CSP — see
+     * BENCH_CONTENT_SECURITY_POLICY. Attached only to the /test/* behavior. */
+    const benchResponseHeaders = new cloudfront.ResponseHeadersPolicy(
+      this,
+      "BenchSecurityHeaders",
+      { securityHeadersBehavior: securityHeadersBehavior(BENCH_CONTENT_SECURITY_POLICY) },
     );
 
     // The shared origin-verify secret lives in SSM, never in code (no-secrets
@@ -144,9 +175,35 @@ export class EdgeStack extends Stack {
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
         cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
         responseHeadersPolicy: responseHeaders,
+        functionAssociations: [
+          {
+            function: testRedirect,
+            eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
+          },
+        ],
       },
       defaultRootObject: "index.html",
       additionalBehaviors: {
+        /* The admin bench. Its own bucket, its own headers policy, and no edge
+         * caching: it is read by one person a few times a day, so caching buys
+         * nothing measurable, while any window in which the edge holds a
+         * previous bench build is exactly the stale-artifact failure the bench
+         * exists to avoid. */
+        "/test/*": {
+          origin: origins.S3BucketOrigin.withOriginAccessControl(
+            this.testBucket as s3.IBucket,
+          ),
+          viewerProtocolPolicy:
+            cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+          cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+          responseHeadersPolicy: benchResponseHeaders,
+          functionAssociations: [
+            {
+              function: testPrefix,
+              eventType: cloudfront.FunctionEventType.VIEWER_REQUEST,
+            },
+          ],
+        },
         // Immutable date-keyed puzzle files behind the KTD6 date gate.
         "puzzles/*": {
           origin: origins.S3BucketOrigin.withOriginAccessControl(
@@ -209,6 +266,10 @@ export class EdgeStack extends Stack {
     new CfnOutput(this, "SiteBucketName", { value: this.siteBucket.bucketName });
     new CfnOutput(this, "PuzzlesBucketName", {
       value: this.puzzlesBucket.bucketName,
+    });
+    new CfnOutput(this, "TestBucketName", {
+      value: this.testBucket.bucketName,
+      description: "Admin bench publish target (docs/runbook.md)",
     });
     new CfnOutput(this, "DistributionId", {
       value: this.distribution.distributionId,

@@ -78,6 +78,20 @@ Run in order; every step is idempotent.
    > touches one stack, deploy that stack by name instead of `--all`; that is
    > the narrowest way to keep an unrelated stack's context out of the blast
    > radius.
+   >
+   > **Naming one stack does not deploy only that stack — CDK also deploys its
+   > dependencies.** `MowkobanEdge` consumes `MowkobanApi`'s endpoint, so
+   > `cdk deploy MowkobanEdge` deploys the API too. On 2026-09-02 that ran
+   > without the API's context and replaced `GOOGLE_CLIENT_ID` with the
+   > `unset.` fallback, breaking Google sign-in for ~20 minutes, blanking
+   > `SITE_ORIGIN`'s CloudFront entry, and deleting
+   > `ALL_PLAYERS_AVERAGE_START_DATE` outright. Reading which stack *consumes*
+   > a context value is not enough; what matters is which stacks the command
+   > *deploys*. Before any targeted deploy, run
+   > `cdk diff <Stack>` and check the header of every stack it prints — if a
+   > stack you did not name appears with differences, its context is about to
+   > be applied too. Pass that stack's values, or accept that they will be
+   > replaced by defaults.
 
 3. **Deploy — two phases; the domain flag never gates the first deploy.**
 
@@ -117,6 +131,12 @@ Run in order; every step is idempotent.
    aws s3 sync apps/web/dist/ s3://<SiteBucketName output>/ --delete
    aws cloudfront create-invalidation --distribution-id <DistributionId output> --paths "/*"
    ```
+
+   The admin bench is published separately, to its own bucket
+   ([section 10](#10-publishing-the-admin-bench)) — `--delete` here cannot
+   reach it. Keep it that way: a bench living under a prefix in the site
+   bucket would be erased by this command on every deploy. Vetted changes go
+   to the bench **before** they come here.
 
 5. **Fill the puzzle bank and publish** (`services/pipeline`). The bank must
    be regenerated under the size profiles (6x6 Monday … 11x11 Saturday, and
@@ -584,6 +604,112 @@ the next change.
 
 ---
 
+### Admin bench go-live — 2026-09-02 (plan 2026-09-01-001)
+
+The gated bench at `mowkoban.com/test`, plus the API-context incident that
+happened alongside it. Read the incident first; it is the more useful half.
+
+**Incident: a targeted deploy clobbered the API's context.** `cdk deploy
+MowkobanEdge -c domainEnabled=true` also deployed `MowkobanApi`, because Edge
+consumes the Api endpoint and CDK deploys dependencies. Without the API's
+context values, CloudFormation applied the code defaults:
+
+- `GOOGLE_CLIENT_ID` -> `unset.apps.googleusercontent.com`. `google.ts:39`
+  rejects any credential whose audience does not match, so **Google sign-in was
+  broken for roughly 20 minutes** — silently, since the rest of the site worked.
+- `SITE_ORIGIN` -> `https://mowkoban.com`, dropping the CloudFront entry.
+- `ALL_PLAYERS_AVERAGE_START_DATE` -> removed entirely.
+
+`cdk diff` had shown all three changes before the deploy. They were misread as
+an artifact of diffing with incomplete context. They were an accurate preview.
+
+**Recovery.** The client id was recovered from the served bundle rather than
+retyped (the method in
+`docs/solutions/best-practices/static-site-deploy-gate-recover-build-env-from-served-bundle.md`),
+and re-verified against the Lambda afterwards. `SITE_ORIGIN` was restored from
+the pre-deploy diff output. `ALL_PLAYERS_AVERAGE_START_DATE` was NOT in that
+output — CDK prints a removed key without its value, and the Lambda publishes no
+versions, so the original was unrecoverable. It was reconstructed from the
+counters table instead: `onTimeCount` is near-zero for dates through 2026-08-25
+and jumps to 94/104 on 2026-08-26, so 08-26 spans the original deploy and must
+stay suppressed. Set to `2026-08-26`. The dates that stay hidden as a result had
+3-4 on-time results, at or below the display floor, so nothing of value is lost.
+
+Note the counters cannot date the deploy naively: `onTimeCount` is incremented
+by any post-deploy submit including late archive ones, so its mere presence on a
+date proves only that the date received a later submission.
+
+**Bench deploy.** `cdk deploy MowkobanEdge -c domainEnabled=true` added
+`TestBucket`, the `/test/*` behavior, `TestPrefix` and `TestRedirect` functions,
+and the bench headers policy. Diff was additions only; no destroy lines. Bench
+published with the production client id and `BENCH_BUILD_ID`, guard green.
+
+**Live publish.** Required, not optional: the `/test` bypass ships in the
+service worker, so until the live site is republished a browser on v3 can serve
+the cached live shell at the bench URL. `CACHE_VERSION` v3 -> v4, which costs
+every current player one slower load.
+
+**Verified after:** `/test` 301 -> `/test/` 200; the served bench CSP carries
+both `frame-src 'self'` and `frame-ancestors 'self'`; both bench documents load
+the chunk holding the gate; `/api/v1/owner/stats` returns 401 without a session;
+live site 200 with sw v4 and the `/test` bypass present; the served bundle's
+client id matches the Lambda's; today's puzzle 200.
+
+**Still open:** R7 (the bench on a real phone) is hand-verified by design and
+has not been exercised. AE5 (a live publish leaves the bench untouched) was
+exercised on 2026-09-03 — see the arrow-pad entry below.
+
+### Arrow pad to production — 2026-09-03 (PR #44)
+
+**DEPLOYED 2026-09-03 ~05:35Z. Web bundle only — no stack was touched.** The
+on-screen arrow pad, vetted on the bench first, which is the promotion order
+section 10 asks for and the first time it was followed end to end.
+
+**Sequence run:** section 7 gates on the branch -> PR #44, CI green -> merge to
+`main` -> confirm `main`'s tree is byte-identical to the reviewed branch ->
+recover `GOOGLE_CLIENT_ID` from the API Lambda -> `rm -rf dist` -> build with the
+production id -> `bundle-guard` -> pre-sync diff -> `s3 sync --delete` ->
+invalidate -> verify against the **served** bundle. No `cdk deploy`: the diff
+touched no `infra/`, so the S3 sync is the whole deploy.
+
+**A five-minute-a-day layout defect, caught by the clock.** The gates were run
+at 04:57Z and eight arrow-pad guards failed that pass at every other hour. For
+the five minutes before each 05:00Z rollover, `ClosingSoonNotice`
+(`CLOSING_SOON_MS`) joins the play column — the only element that arrives after
+the layout has been solved. Measured: at 320x568 the pad sat **39px below the
+fold** with 57px to scroll; at 568x320, where the landscape query gives up the
+lawn's floor, tiles fell from 12.3px to **9.6px** on a 16x16 board, under the
+playability bar the floor exists to hold. Fixed in `dbf58da` before shipping.
+
+The blind spot was that `arrow-pad.spec.ts` never pinned its clock, so it
+measured whichever of two layouts the wall clock happened to serve, and the five
+minutes the notice is up were the five minutes nobody looked at.
+`archive.spec.ts` and `beta.spec.ts` already pinned for exactly this reason. It
+now pins both states and asserts the closing state on every viewport; the new
+guard was run against the unfixed CSS first and fails on the three broken
+viewports. Suite 84 -> 90.
+
+**`--delete` pre-sync diff:** 25 files each side, differing only in the three
+superseded hashed assets. Worth doing every time; the site bucket is the one
+place a wrong `--delete` is not recoverable from the repo.
+
+**The invalidation failed on the first attempt** with a connection error, after
+the sync had already run. Hashed assets are safe under new filenames, but a
+cached `index.html` would have kept pointing at a bundle the sync had just
+deleted. Retried until it took. Treat the invalidation as part of the deploy
+rather than a trailing nicety: a sync without it is a half-finished publish.
+
+**Verified after, against the served bundle rather than `dist/`:**
+`index.html` -> `main-qzaE9QND.js`, byte-identical to the local build
+(76,454 B); `arrowpad` present (0 before); `--lawn-floor-give` present in the
+served CSS; the served bundle's client id matches the Lambda's; site 200,
+`/api/v1/owner/stats` 401 signed out, `/test` still 200.
+
+**AE5 is now exercised.** This was a live publish while the bench was up: the
+site bucket and the test bucket are different buckets, the test bucket still
+held its 29 objects afterwards, and `/test` kept serving. The acceptance example
+that had only ever been reasoned about has now been observed.
+
 ## 3. Art-swap procedure
 
 The placeholder tile art is a pure-CSS pattern system; the swap procedure is
@@ -696,6 +822,10 @@ VITE_GOOGLE_CLIENT_ID=... pnpm --filter @mowkoban/web build
 pnpm --filter @mowkoban/web run bundle-guard
 ```
 
+Publishing the admin bench has its own build and its own guard
+([section 10](#10-publishing-the-admin-bench)); `bundle-guard:bench` enforces
+the same no-generator-code rule against `dist-bench/`.
+
 **The build is last on purpose.** Playwright's `webServer` runs its own
 `vite build`, which overwrites `apps/web/dist/` **without**
 `VITE_GOOGLE_CLIENT_ID` — so a build placed before `pnpm e2e` is silently
@@ -717,6 +847,16 @@ FOUND=$(grep -o '[0-9a-zA-Z_.-]*apps\.googleusercontent\.com' apps/web/dist/asse
 
 Compare, never print: both values are recoverable from the Lambda, but a client
 id in a terminal or a log is one more place it can be copied out of.
+
+**On Git Bash, scope `MSYS2_ARG_CONV_EXCL` to the `aws` call — never `export`
+it.** The AWS CLI needs it so MSYS leaves `/`-prefixed arguments alone, but
+exported it applies to every later command in the shell, and it mangles the path
+pnpm hands to node: `corepack/dist/pnpm.js` was resolved under `C:\c\Users\...`
+and the build died with `MODULE_NOT_FOUND`. Write it per command instead —
+`EXPECTED=$(MSYS2_ARG_CONV_EXCL="*" aws lambda ...)` — so the build that follows
+runs in an unmodified environment. Hit on 2026-09-03 between recovering the
+client id and building; the client-id compare above then aborted the deploy on
+an empty `dist/`, which is the abort behaving correctly.
 
 The e2e suite mocks all network beyond the vite-preview origin; the
 deployed-stage checklist above is what proves the real edge.
@@ -853,3 +993,94 @@ The candidate learns their own sub by signing in and visiting
    ```
 
 Removing an owner is the same procedure with the sub dropped from the value.
+
+---
+
+## 10. Publishing the admin bench
+
+The bench is a gated copy of the app at `mowkoban.com/test`, running on a fake
+backend baked into its own build. It exists so a change can be played by hand
+before it reaches players — the standing gap being that production was the only
+place a build could be touched.
+
+**Promotion order: the bench first, the live site only after the owner's go.**
+That order is the whole point. Publishing both together, or the live site first,
+leaves the bench as decoration.
+
+### 10.1 Who can open it
+
+Anyone on the `OWNER_SUB` allowlist — the same identities `GET
+/api/v1/owner/stats` admits, granted the same way (section 9). Everyone else
+gets an Access denied page.
+
+The gate reads the `__Host-session` cookie, which is host-only by
+specification and per-device. So an owner must be signed in **on the device
+they open the bench from**: signing in on a desktop does not sign in a phone.
+The Access denied page says so without naming what is behind it.
+
+Nothing links to the bench. It is reachable only by typing the URL, and a test
+(`apps/web/test/bench-side-effects.test.ts`) fails if a link is ever added.
+
+Note what the gate does and does not buy. It runs in the page, not at the edge,
+so anyone who guesses the URL can still fetch the files — they just do not get a
+usable page. That is proportionate because nothing in the bench build is secret:
+the boards are fixtures, no player data is present, and no real puzzle solution
+ships. If that ever stops being true, the gate needs rethinking.
+
+### 10.2 Publish
+
+```sh
+# Same "nothing between the build and the sync" rule as section 7: anything
+# that runs vite build overwrites the artifact, and pnpm e2e does exactly that.
+VITE_GOOGLE_CLIENT_ID=... \
+  BENCH_BUILD_ID="$(git rev-parse --abbrev-ref HEAD)@$(git rev-parse --short HEAD)" \
+  pnpm --filter @mowkoban/web run build:bench
+pnpm --filter @mowkoban/web run bundle-guard:bench
+
+aws s3 sync apps/web/dist-bench/ s3://<TestBucketName output>/ --delete
+```
+
+`BENCH_BUILD_ID` is what the bench displays so a vetting pass names a specific
+commit. A build that did not set it reads **"unidentified build"** — visibly
+wrong rather than reassuringly vague. `pnpm e2e` builds the bench without it, so
+always rebuild here rather than shipping whatever the last test run left behind.
+
+No invalidation step: the `/test/*` behavior has caching disabled, so an
+invalidation would be a no-op and printing one would imply a staleness risk the
+design removed.
+
+`VITE_GOOGLE_CLIENT_ID` is the production one, same as the live build. The bench
+never signs anyone in — `POST /auth/google` is answered in-page by the fake
+backend, and the gate reads the session cookie the live site already set — but
+the Sign in with Google button still has to *render*, and Google serves unstyled
+fallback markup for an unrecognised client id (see
+`docs/solutions/integration-issues/google-gis-signin-button-strict-csp-embed.md`).
+Without the real id the Account screen would look broken on the one page whose
+job is telling you whether things look right. No new exposure: that id is
+already public in the live bundle, and mowkoban.com is already an authorised
+origin, which is why the button works under the `/test` path.
+
+### 10.3 Why the two publishes cannot interfere
+
+By construction, not by discipline:
+
+- **Different buckets.** The live sync targets the site bucket; the bench sync
+  targets `TestBucketName`. `--delete` cannot cross a bucket boundary, so the
+  live deploy can no longer erase the bench however carelessly it is run.
+- **Different behaviors.** `/test/*` serves the bench bucket; everything else
+  serves the site bucket. The pattern is `/test/*` and deliberately not `test*`,
+  which would also capture `/testing` and `/tests`.
+- **The service worker declines `/test`.** It takes root scope, so without that
+  a network hiccup could serve the cached live shell at the bench URL — a bench
+  showing the wrong build is worse than no bench.
+
+The bench carries no CDK context values of its own, so the context-loss warning
+in section 1 step 2 applies unchanged: it is about the values already listed
+there, and this adds none.
+
+### 10.4 What the bench does not tell you
+
+The backend is faked, so the bench vets the **web client** and nothing else. An
+API change, a puzzle-pipeline change, or anything about real data gets no more
+scrutiny than it did before. "Vetted on the bench" means the interface was
+looked at by a person, not that the system works.

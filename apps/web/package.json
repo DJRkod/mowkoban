@@ -6,13 +6,16 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:bench": "vite build --mode bench",
     "bundle-guard": "node scripts/bundle-guard.mjs",
+    "bundle-guard:bench": "node scripts/bundle-guard.mjs dist-bench",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --passWithNoTests",
-    "e2e": "playwright test && playwright test -c playwright.dev.config.ts",
+    "e2e": "playwright test && playwright test -c playwright.dev.config.ts && playwright test -c playwright.bench.config.ts",
     "e2e:prod": "playwright test",
-    "e2e:dev": "playwright test -c playwright.dev.config.ts"
+    "e2e:dev": "playwright test -c playwright.dev.config.ts",
+    "e2e:bench": "playwright test -c playwright.bench.config.ts"
   },
   "dependencies": {
     "@mowkoban/api-contract": "workspace:*",

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- Same viewport declaration as the live shell. This document is what the
+         bench frames, so its responsive layout must resolve against the frame's
+         dimensions exactly as the live app resolves against a device's. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <meta name="theme-color" content="#4a8f3c" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1c2b18" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <title>Mowkoban — bench app</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/bench/entry-app.tsx"></script>
+  </body>
+</html>

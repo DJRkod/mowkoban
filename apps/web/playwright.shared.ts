@@ -36,6 +36,18 @@ export function sharedE2eConfig(port: number) {
           permissions: ['clipboard-read', 'clipboard-write'],
         },
       },
+      /* The top of the current phone range -- Pixel 9 Pro XL and Pixel 10 Pro
+       * XL share these metrics. Added because every other phone project here
+       * and on the arrow-pad branch is 412px or narrower: the whole viewport
+       * strategy was "does it survive small", and nothing looked at a large
+       * modern phone at all. */
+      {
+        name: 'mobile-large',
+        use: {
+          ...devices['Pixel 9 Pro XL'],
+          permissions: ['clipboard-read', 'clipboard-write'],
+        },
+      },
       {
         name: 'desktop',
         use: {

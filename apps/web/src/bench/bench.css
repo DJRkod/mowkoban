@@ -1,0 +1,149 @@
+/* Bench chrome. Deliberately plain and deliberately not themed: the frame
+ * below carries the product's own look, and chrome that competed with it would
+ * make it harder to judge what is actually being vetted. Nothing here may
+ * style the framed document -- it is a separate browsing context, which is
+ * part of why the frame is honest. */
+
+/* Matches the live app's shell.css. The shell document loads NO other
+ * stylesheet, so without this the browser's default body margin left an 8px
+ * white gutter around the dark panel. */
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+.bench {
+  min-height: 100vh;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  background: #14161a;
+  color: #e8eaed;
+  font: 14px/1.4 system-ui, sans-serif;
+}
+
+.bench__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 1.5rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid #2a2e35;
+  background: #1b1e24;
+}
+
+.bench__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.bench__chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid #3a3f48;
+  border-radius: 6px;
+  background: #22262d;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.bench__chip[aria-pressed='true'] {
+  border-color: #6aa84f;
+  background: #253022;
+}
+
+.bench__dim {
+  font-size: 11px;
+  color: #9aa0a6;
+  font-variant-numeric: tabular-nums;
+}
+
+.bench__field {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.bench__field select {
+  padding: 0.25rem;
+  background: #22262d;
+  color: inherit;
+  border: 1px solid #3a3f48;
+  border-radius: 4px;
+  font: inherit;
+}
+
+.bench__build {
+  margin: 0;
+  margin-left: auto;
+  color: #9aa0a6;
+  font-size: 12px;
+}
+
+.bench__build code {
+  color: #e8eaed;
+}
+
+.bench__stage {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  padding: 1.5rem;
+  /* The frame is fixed at the preset's pixel size; when that is wider or
+   * taller than the window, scroll the stage rather than shrinking the frame.
+   * Shrinking it would defeat the entire point. */
+  overflow: auto;
+}
+
+.bench__frame {
+  border: 1px solid #3a3f48;
+  border-radius: 4px;
+  background: #fff;
+  /* Never let layout resize this: the numbers are the measurement. */
+  flex: none;
+}
+
+/* Native fills edge to edge: the padding that frames a bounded preset would
+ * otherwise silently cost the app 48px of the viewport it is meant to be
+ * showing you at full size. */
+.bench__stage--native {
+  padding: 0;
+}
+
+/* The native preset is the one case where the frame SHOULD track its
+ * container -- it is showing the device you are on. It still reports its real
+ * size through the measured readout, so nothing is being guessed. */
+.bench__frame--native {
+  flex: 1 1 auto;
+  align-self: stretch;
+  width: 100%;
+}
+
+/* The denied surface, shared by both bench documents.
+ *
+ * It paints its own background rather than inheriting the document's. With a
+ * colour and no background it rendered near-white text on the browser's
+ * default white canvas -- effectively a blank page. Every test passed, because
+ * they all assert text CONTENT and none of them look at what it renders as. */
+.denied {
+  box-sizing: border-box;
+  min-height: 100vh;
+  margin: 0;
+  padding: 4rem 1.5rem;
+  background: #14161a;
+  color: #e8eaed;
+  font: 16px/1.5 system-ui, sans-serif;
+}
+
+.denied > * {
+  max-width: 32rem;
+  margin-inline: auto;
+}

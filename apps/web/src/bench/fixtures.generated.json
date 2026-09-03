@@ -1,0 +1,4574 @@
+{
+  "seedBase": 20260901,
+  "density": 0.85,
+  "tallGrass": 4,
+  "boards": {
+    "6": {
+      "seed": 20260907,
+      "level": {
+        "size": {
+          "rows": 6,
+          "cols": 6
+        },
+        "grid": [
+          [
+            "Mowed",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Rock"
+          ],
+          [
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ]
+        ],
+        "start": {
+          "row": 0,
+          "col": 0
+        },
+        "fences": [
+          [
+            {
+              "row": 1,
+              "col": 2
+            },
+            {
+              "row": 2,
+              "col": 2
+            }
+          ],
+          [
+            {
+              "row": 1,
+              "col": 3
+            },
+            {
+              "row": 2,
+              "col": 3
+            }
+          ],
+          [
+            {
+              "row": 2,
+              "col": 3
+            },
+            {
+              "row": 2,
+              "col": 4
+            }
+          ],
+          [
+            {
+              "row": 3,
+              "col": 3
+            },
+            {
+              "row": 3,
+              "col": 4
+            }
+          ]
+        ]
+      },
+      "optimalMoves": 35,
+      "directions": [
+        "R",
+        "R",
+        "R",
+        "R",
+        "R",
+        "D",
+        "D",
+        "L",
+        "D",
+        "D",
+        "D",
+        "R",
+        "U",
+        "L",
+        "U",
+        "U",
+        "U",
+        "L",
+        "L",
+        "L",
+        "D",
+        "R",
+        "R",
+        "D",
+        "D",
+        "D",
+        "L",
+        "L",
+        "R",
+        "U",
+        "U",
+        "L",
+        "L",
+        "U",
+        "U"
+      ]
+    },
+    "7": {
+      "seed": 20260908,
+      "level": {
+        "size": {
+          "rows": 7,
+          "cols": 7
+        },
+        "grid": [
+          [
+            "Mowed",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Rock",
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "TallGrass",
+            "Grass",
+            "Rock",
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ]
+        ],
+        "start": {
+          "row": 0,
+          "col": 0
+        },
+        "fences": [
+          [
+            {
+              "row": 3,
+              "col": 0
+            },
+            {
+              "row": 4,
+              "col": 0
+            }
+          ],
+          [
+            {
+              "row": 3,
+              "col": 1
+            },
+            {
+              "row": 4,
+              "col": 1
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 2
+            },
+            {
+              "row": 6,
+              "col": 2
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 3
+            },
+            {
+              "row": 6,
+              "col": 3
+            }
+          ]
+        ]
+      },
+      "optimalMoves": 46,
+      "directions": [
+        "R",
+        "R",
+        "D",
+        "R",
+        "U",
+        "D",
+        "R",
+        "U",
+        "R",
+        "D",
+        "U",
+        "R",
+        "D",
+        "D",
+        "L",
+        "D",
+        "R",
+        "D",
+        "D",
+        "D",
+        "L",
+        "U",
+        "L",
+        "D",
+        "L",
+        "L",
+        "L",
+        "L",
+        "U",
+        "U",
+        "R",
+        "D",
+        "R",
+        "R",
+        "U",
+        "R",
+        "U",
+        "L",
+        "L",
+        "L",
+        "L",
+        "U",
+        "U",
+        "D",
+        "R",
+        "D"
+      ]
+    },
+    "8": {
+      "seed": 20260909,
+      "level": {
+        "size": {
+          "rows": 8,
+          "cols": 8
+        },
+        "grid": [
+          [
+            "Mowed",
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Rock",
+            "Rock",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Rock"
+          ],
+          [
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock"
+          ]
+        ],
+        "start": {
+          "row": 0,
+          "col": 0
+        },
+        "fences": [
+          [
+            {
+              "row": 2,
+              "col": 4
+            },
+            {
+              "row": 2,
+              "col": 5
+            }
+          ],
+          [
+            {
+              "row": 3,
+              "col": 4
+            },
+            {
+              "row": 3,
+              "col": 5
+            }
+          ],
+          [
+            {
+              "row": 4,
+              "col": 3
+            },
+            {
+              "row": 4,
+              "col": 4
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 3
+            },
+            {
+              "row": 5,
+              "col": 4
+            }
+          ],
+          [
+            {
+              "row": 6,
+              "col": 3
+            },
+            {
+              "row": 6,
+              "col": 4
+            }
+          ],
+          [
+            {
+              "row": 6,
+              "col": 3
+            },
+            {
+              "row": 7,
+              "col": 3
+            }
+          ],
+          [
+            {
+              "row": 6,
+              "col": 4
+            },
+            {
+              "row": 7,
+              "col": 4
+            }
+          ]
+        ]
+      },
+      "optimalMoves": 58,
+      "directions": [
+        "D",
+        "D",
+        "D",
+        "D",
+        "R",
+        "D",
+        "L",
+        "D",
+        "D",
+        "R",
+        "U",
+        "R",
+        "R",
+        "U",
+        "L",
+        "D",
+        "D",
+        "R",
+        "R",
+        "R",
+        "R",
+        "U",
+        "U",
+        "D",
+        "R",
+        "U",
+        "U",
+        "L",
+        "U",
+        "R",
+        "U",
+        "L",
+        "U",
+        "U",
+        "R",
+        "L",
+        "L",
+        "L",
+        "L",
+        "D",
+        "D",
+        "L",
+        "D",
+        "D",
+        "R",
+        "U",
+        "R",
+        "U",
+        "D",
+        "D",
+        "D",
+        "D",
+        "R",
+        "U",
+        "U",
+        "U",
+        "U",
+        "U"
+      ]
+    },
+    "9": {
+      "seed": 20260910,
+      "level": {
+        "size": {
+          "rows": 9,
+          "cols": 9
+        },
+        "grid": [
+          [
+            "Mowed",
+            "Grass",
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Rock"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock"
+          ]
+        ],
+        "start": {
+          "row": 0,
+          "col": 0
+        },
+        "fences": [
+          [
+            {
+              "row": 1,
+              "col": 7
+            },
+            {
+              "row": 1,
+              "col": 8
+            }
+          ],
+          [
+            {
+              "row": 2,
+              "col": 7
+            },
+            {
+              "row": 2,
+              "col": 8
+            }
+          ],
+          [
+            {
+              "row": 6,
+              "col": 3
+            },
+            {
+              "row": 6,
+              "col": 4
+            }
+          ],
+          [
+            {
+              "row": 7,
+              "col": 1
+            },
+            {
+              "row": 8,
+              "col": 1
+            }
+          ],
+          [
+            {
+              "row": 7,
+              "col": 2
+            },
+            {
+              "row": 8,
+              "col": 2
+            }
+          ],
+          [
+            {
+              "row": 7,
+              "col": 3
+            },
+            {
+              "row": 7,
+              "col": 4
+            }
+          ]
+        ]
+      },
+      "optimalMoves": 71,
+      "directions": [
+        "R",
+        "D",
+        "R",
+        "R",
+        "R",
+        "U",
+        "R",
+        "D",
+        "R",
+        "R",
+        "D",
+        "L",
+        "U",
+        "U",
+        "R",
+        "R",
+        "D",
+        "D",
+        "D",
+        "L",
+        "L",
+        "L",
+        "L",
+        "U",
+        "L",
+        "D",
+        "L",
+        "U",
+        "L",
+        "L",
+        "D",
+        "D",
+        "R",
+        "D",
+        "L",
+        "R",
+        "U",
+        "R",
+        "D",
+        "D",
+        "D",
+        "L",
+        "L",
+        "D",
+        "R",
+        "R",
+        "R",
+        "U",
+        "U",
+        "U",
+        "R",
+        "U",
+        "R",
+        "R",
+        "D",
+        "L",
+        "D",
+        "L",
+        "D",
+        "R",
+        "D",
+        "R",
+        "R",
+        "U",
+        "U",
+        "L",
+        "R",
+        "R",
+        "U",
+        "U",
+        "L"
+      ]
+    },
+    "10": {
+      "seed": 20260911,
+      "level": {
+        "size": {
+          "rows": 10,
+          "cols": 10
+        },
+        "grid": [
+          [
+            "Mowed",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "TallGrass",
+            "Grass",
+            "TallGrass",
+            "TallGrass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ]
+        ],
+        "start": {
+          "row": 0,
+          "col": 0
+        },
+        "fences": [
+          [
+            {
+              "row": 1,
+              "col": 5
+            },
+            {
+              "row": 2,
+              "col": 5
+            }
+          ],
+          [
+            {
+              "row": 1,
+              "col": 6
+            },
+            {
+              "row": 2,
+              "col": 6
+            }
+          ],
+          [
+            {
+              "row": 3,
+              "col": 2
+            },
+            {
+              "row": 3,
+              "col": 3
+            }
+          ],
+          [
+            {
+              "row": 3,
+              "col": 6
+            },
+            {
+              "row": 3,
+              "col": 7
+            }
+          ],
+          [
+            {
+              "row": 4,
+              "col": 1
+            },
+            {
+              "row": 4,
+              "col": 2
+            }
+          ],
+          [
+            {
+              "row": 4,
+              "col": 2
+            },
+            {
+              "row": 4,
+              "col": 3
+            }
+          ],
+          [
+            {
+              "row": 4,
+              "col": 6
+            },
+            {
+              "row": 4,
+              "col": 7
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 1
+            },
+            {
+              "row": 5,
+              "col": 2
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 2
+            },
+            {
+              "row": 5,
+              "col": 3
+            }
+          ],
+          [
+            {
+              "row": 6,
+              "col": 2
+            },
+            {
+              "row": 6,
+              "col": 3
+            }
+          ]
+        ]
+      },
+      "optimalMoves": 87,
+      "directions": [
+        "R",
+        "R",
+        "D",
+        "L",
+        "L",
+        "D",
+        "D",
+        "D",
+        "R",
+        "D",
+        "D",
+        "R",
+        "U",
+        "U",
+        "U",
+        "U",
+        "R",
+        "U",
+        "U",
+        "R",
+        "D",
+        "R",
+        "U",
+        "R",
+        "D",
+        "R",
+        "R",
+        "U",
+        "R",
+        "D",
+        "D",
+        "D",
+        "D",
+        "D",
+        "L",
+        "U",
+        "L",
+        "U",
+        "R",
+        "U",
+        "D",
+        "L",
+        "U",
+        "L",
+        "L",
+        "D",
+        "D",
+        "R",
+        "U",
+        "L",
+        "L",
+        "D",
+        "U",
+        "L",
+        "D",
+        "D",
+        "D",
+        "R",
+        "R",
+        "U",
+        "R",
+        "D",
+        "R",
+        "R",
+        "R",
+        "D",
+        "D",
+        "D",
+        "L",
+        "U",
+        "U",
+        "L",
+        "D",
+        "D",
+        "L",
+        "U",
+        "L",
+        "U",
+        "L",
+        "L",
+        "L",
+        "L",
+        "D",
+        "R",
+        "R",
+        "D",
+        "R"
+      ]
+    },
+    "11": {
+      "seed": 20260912,
+      "level": {
+        "size": {
+          "rows": 11,
+          "cols": 11
+        },
+        "grid": [
+          [
+            "Mowed",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Rock",
+            "TallGrass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Rock",
+            "Rock"
+          ],
+          [
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ]
+        ],
+        "start": {
+          "row": 0,
+          "col": 0
+        },
+        "fences": [
+          [
+            {
+              "row": 2,
+              "col": 4
+            },
+            {
+              "row": 2,
+              "col": 5
+            }
+          ],
+          [
+            {
+              "row": 3,
+              "col": 4
+            },
+            {
+              "row": 3,
+              "col": 5
+            }
+          ],
+          [
+            {
+              "row": 3,
+              "col": 5
+            },
+            {
+              "row": 4,
+              "col": 5
+            }
+          ],
+          [
+            {
+              "row": 3,
+              "col": 6
+            },
+            {
+              "row": 4,
+              "col": 6
+            }
+          ],
+          [
+            {
+              "row": 3,
+              "col": 7
+            },
+            {
+              "row": 4,
+              "col": 7
+            }
+          ],
+          [
+            {
+              "row": 4,
+              "col": 3
+            },
+            {
+              "row": 5,
+              "col": 3
+            }
+          ],
+          [
+            {
+              "row": 4,
+              "col": 4
+            },
+            {
+              "row": 4,
+              "col": 5
+            }
+          ],
+          [
+            {
+              "row": 4,
+              "col": 4
+            },
+            {
+              "row": 5,
+              "col": 4
+            }
+          ],
+          [
+            {
+              "row": 6,
+              "col": 2
+            },
+            {
+              "row": 7,
+              "col": 2
+            }
+          ],
+          [
+            {
+              "row": 6,
+              "col": 3
+            },
+            {
+              "row": 7,
+              "col": 3
+            }
+          ],
+          [
+            {
+              "row": 6,
+              "col": 5
+            },
+            {
+              "row": 6,
+              "col": 6
+            }
+          ],
+          [
+            {
+              "row": 7,
+              "col": 5
+            },
+            {
+              "row": 7,
+              "col": 6
+            }
+          ]
+        ]
+      },
+      "optimalMoves": 107,
+      "directions": [
+        "D",
+        "D",
+        "R",
+        "D",
+        "R",
+        "R",
+        "D",
+        "R",
+        "U",
+        "L",
+        "U",
+        "R",
+        "L",
+        "U",
+        "L",
+        "L",
+        "U",
+        "R",
+        "R",
+        "R",
+        "D",
+        "R",
+        "U",
+        "R",
+        "R",
+        "R",
+        "R",
+        "R",
+        "D",
+        "L",
+        "L",
+        "L",
+        "L",
+        "D",
+        "L",
+        "D",
+        "R",
+        "R",
+        "U",
+        "R",
+        "R",
+        "R",
+        "D",
+        "D",
+        "D",
+        "L",
+        "U",
+        "U",
+        "L",
+        "D",
+        "L",
+        "L",
+        "L",
+        "D",
+        "L",
+        "L",
+        "L",
+        "D",
+        "R",
+        "R",
+        "R",
+        "L",
+        "D",
+        "R",
+        "D",
+        "R",
+        "U",
+        "U",
+        "R",
+        "U",
+        "R",
+        "D",
+        "L",
+        "D",
+        "R",
+        "D",
+        "R",
+        "U",
+        "R",
+        "D",
+        "D",
+        "D",
+        "L",
+        "U",
+        "L",
+        "D",
+        "L",
+        "U",
+        "L",
+        "D",
+        "L",
+        "L",
+        "L",
+        "L",
+        "L",
+        "L",
+        "U",
+        "R",
+        "R",
+        "R",
+        "U",
+        "U",
+        "L",
+        "D",
+        "L",
+        "L",
+        "U"
+      ]
+    },
+    "12": {
+      "seed": 20260913,
+      "level": {
+        "size": {
+          "rows": 12,
+          "cols": 12
+        },
+        "grid": [
+          [
+            "Mowed",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Rock",
+            "TallGrass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Rock",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ]
+        ],
+        "start": {
+          "row": 0,
+          "col": 0
+        },
+        "fences": [
+          [
+            {
+              "row": 2,
+              "col": 0
+            },
+            {
+              "row": 2,
+              "col": 1
+            }
+          ],
+          [
+            {
+              "row": 3,
+              "col": 0
+            },
+            {
+              "row": 3,
+              "col": 1
+            }
+          ],
+          [
+            {
+              "row": 3,
+              "col": 6
+            },
+            {
+              "row": 4,
+              "col": 6
+            }
+          ],
+          [
+            {
+              "row": 3,
+              "col": 7
+            },
+            {
+              "row": 4,
+              "col": 7
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 3
+            },
+            {
+              "row": 5,
+              "col": 4
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 7
+            },
+            {
+              "row": 6,
+              "col": 7
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 8
+            },
+            {
+              "row": 6,
+              "col": 8
+            }
+          ],
+          [
+            {
+              "row": 6,
+              "col": 3
+            },
+            {
+              "row": 6,
+              "col": 4
+            }
+          ],
+          [
+            {
+              "row": 9,
+              "col": 9
+            },
+            {
+              "row": 9,
+              "col": 10
+            }
+          ],
+          [
+            {
+              "row": 10,
+              "col": 4
+            },
+            {
+              "row": 10,
+              "col": 5
+            }
+          ],
+          [
+            {
+              "row": 10,
+              "col": 9
+            },
+            {
+              "row": 10,
+              "col": 10
+            }
+          ],
+          [
+            {
+              "row": 10,
+              "col": 9
+            },
+            {
+              "row": 11,
+              "col": 9
+            }
+          ],
+          [
+            {
+              "row": 10,
+              "col": 10
+            },
+            {
+              "row": 11,
+              "col": 10
+            }
+          ],
+          [
+            {
+              "row": 11,
+              "col": 4
+            },
+            {
+              "row": 11,
+              "col": 5
+            }
+          ]
+        ]
+      },
+      "optimalMoves": 126,
+      "directions": [
+        "D",
+        "D",
+        "D",
+        "D",
+        "D",
+        "D",
+        "D",
+        "D",
+        "D",
+        "R",
+        "R",
+        "L",
+        "D",
+        "R",
+        "D",
+        "R",
+        "R",
+        "U",
+        "U",
+        "R",
+        "D",
+        "D",
+        "R",
+        "U",
+        "R",
+        "D",
+        "R",
+        "R",
+        "R",
+        "R",
+        "U",
+        "L",
+        "U",
+        "R",
+        "U",
+        "U",
+        "U",
+        "U",
+        "U",
+        "U",
+        "U",
+        "U",
+        "U",
+        "L",
+        "D",
+        "D",
+        "D",
+        "L",
+        "U",
+        "U",
+        "L",
+        "U",
+        "L",
+        "D",
+        "D",
+        "D",
+        "L",
+        "U",
+        "L",
+        "U",
+        "U",
+        "L",
+        "D",
+        "D",
+        "L",
+        "D",
+        "U",
+        "U",
+        "U",
+        "L",
+        "L",
+        "D",
+        "D",
+        "D",
+        "R",
+        "D",
+        "L",
+        "D",
+        "D",
+        "R",
+        "R",
+        "U",
+        "U",
+        "R",
+        "U",
+        "R",
+        "D",
+        "D",
+        "L",
+        "D",
+        "D",
+        "L",
+        "L",
+        "D",
+        "R",
+        "R",
+        "R",
+        "U",
+        "U",
+        "R",
+        "R",
+        "R",
+        "D",
+        "L",
+        "L",
+        "D",
+        "R",
+        "D",
+        "R",
+        "D",
+        "R",
+        "U",
+        "U",
+        "L",
+        "R",
+        "U",
+        "U",
+        "U",
+        "U",
+        "R",
+        "D",
+        "L",
+        "L",
+        "L",
+        "U",
+        "L"
+      ]
+    },
+    "13": {
+      "seed": 20260914,
+      "level": {
+        "size": {
+          "rows": 13,
+          "cols": 13
+        },
+        "grid": [
+          [
+            "Mowed",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock"
+          ],
+          [
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Rock"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Rock"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock"
+          ],
+          [
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass"
+          ]
+        ],
+        "start": {
+          "row": 0,
+          "col": 0
+        },
+        "fences": [
+          [
+            {
+              "row": 3,
+              "col": 3
+            },
+            {
+              "row": 3,
+              "col": 4
+            }
+          ],
+          [
+            {
+              "row": 4,
+              "col": 3
+            },
+            {
+              "row": 4,
+              "col": 4
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 2
+            },
+            {
+              "row": 6,
+              "col": 2
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 3
+            },
+            {
+              "row": 6,
+              "col": 3
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 4
+            },
+            {
+              "row": 6,
+              "col": 4
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 5
+            },
+            {
+              "row": 6,
+              "col": 5
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 6
+            },
+            {
+              "row": 5,
+              "col": 7
+            }
+          ],
+          [
+            {
+              "row": 6,
+              "col": 6
+            },
+            {
+              "row": 6,
+              "col": 7
+            }
+          ],
+          [
+            {
+              "row": 7,
+              "col": 9
+            },
+            {
+              "row": 8,
+              "col": 9
+            }
+          ],
+          [
+            {
+              "row": 7,
+              "col": 10
+            },
+            {
+              "row": 8,
+              "col": 10
+            }
+          ],
+          [
+            {
+              "row": 9,
+              "col": 7
+            },
+            {
+              "row": 9,
+              "col": 8
+            }
+          ],
+          [
+            {
+              "row": 10,
+              "col": 6
+            },
+            {
+              "row": 10,
+              "col": 7
+            }
+          ],
+          [
+            {
+              "row": 10,
+              "col": 7
+            },
+            {
+              "row": 10,
+              "col": 8
+            }
+          ],
+          [
+            {
+              "row": 10,
+              "col": 9
+            },
+            {
+              "row": 11,
+              "col": 9
+            }
+          ],
+          [
+            {
+              "row": 10,
+              "col": 10
+            },
+            {
+              "row": 11,
+              "col": 10
+            }
+          ],
+          [
+            {
+              "row": 11,
+              "col": 6
+            },
+            {
+              "row": 11,
+              "col": 7
+            }
+          ],
+          [
+            {
+              "row": 11,
+              "col": 7
+            },
+            {
+              "row": 11,
+              "col": 8
+            }
+          ]
+        ]
+      },
+      "optimalMoves": 148,
+      "directions": [
+        "D",
+        "D",
+        "D",
+        "R",
+        "D",
+        "R",
+        "R",
+        "U",
+        "U",
+        "L",
+        "D",
+        "U",
+        "L",
+        "U",
+        "U",
+        "R",
+        "R",
+        "D",
+        "R",
+        "U",
+        "R",
+        "R",
+        "D",
+        "D",
+        "L",
+        "L",
+        "D",
+        "D",
+        "D",
+        "L",
+        "L",
+        "L",
+        "L",
+        "D",
+        "R",
+        "D",
+        "L",
+        "D",
+        "R",
+        "D",
+        "L",
+        "D",
+        "R",
+        "U",
+        "R",
+        "R",
+        "R",
+        "D",
+        "D",
+        "L",
+        "U",
+        "L",
+        "D",
+        "D",
+        "R",
+        "R",
+        "R",
+        "R",
+        "U",
+        "U",
+        "L",
+        "U",
+        "U",
+        "L",
+        "L",
+        "U",
+        "L",
+        "U",
+        "R",
+        "R",
+        "D",
+        "R",
+        "U",
+        "R",
+        "U",
+        "L",
+        "U",
+        "U",
+        "R",
+        "R",
+        "R",
+        "R",
+        "D",
+        "L",
+        "L",
+        "D",
+        "D",
+        "D",
+        "L",
+        "D",
+        "D",
+        "R",
+        "D",
+        "D",
+        "D",
+        "R",
+        "U",
+        "R",
+        "R",
+        "D",
+        "R",
+        "R",
+        "U",
+        "U",
+        "U",
+        "L",
+        "L",
+        "D",
+        "L",
+        "L",
+        "U",
+        "U",
+        "R",
+        "R",
+        "R",
+        "U",
+        "L",
+        "R",
+        "U",
+        "L",
+        "L",
+        "D",
+        "L",
+        "U",
+        "U",
+        "R",
+        "R",
+        "R",
+        "U",
+        "U",
+        "L",
+        "U",
+        "U",
+        "R",
+        "D",
+        "R",
+        "U",
+        "L",
+        "U",
+        "L",
+        "L",
+        "D",
+        "L",
+        "U",
+        "L",
+        "D",
+        "D",
+        "R"
+      ]
+    },
+    "14": {
+      "seed": 20260915,
+      "level": {
+        "size": {
+          "rows": 14,
+          "cols": 14
+        },
+        "grid": [
+          [
+            "Mowed",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Rock",
+            "Rock"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Rock",
+            "Rock",
+            "Rock"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "TallGrass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Rock",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Rock",
+            "Rock",
+            "Rock",
+            "Rock",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ]
+        ],
+        "start": {
+          "row": 0,
+          "col": 0
+        },
+        "fences": [
+          [
+            {
+              "row": 2,
+              "col": 9
+            },
+            {
+              "row": 2,
+              "col": 10
+            }
+          ],
+          [
+            {
+              "row": 3,
+              "col": 9
+            },
+            {
+              "row": 3,
+              "col": 10
+            }
+          ],
+          [
+            {
+              "row": 4,
+              "col": 2
+            },
+            {
+              "row": 4,
+              "col": 3
+            }
+          ],
+          [
+            {
+              "row": 4,
+              "col": 9
+            },
+            {
+              "row": 4,
+              "col": 10
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 2
+            },
+            {
+              "row": 5,
+              "col": 3
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 4
+            },
+            {
+              "row": 6,
+              "col": 4
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 5
+            },
+            {
+              "row": 6,
+              "col": 5
+            }
+          ],
+          [
+            {
+              "row": 6,
+              "col": 6
+            },
+            {
+              "row": 7,
+              "col": 6
+            }
+          ],
+          [
+            {
+              "row": 6,
+              "col": 7
+            },
+            {
+              "row": 7,
+              "col": 7
+            }
+          ],
+          [
+            {
+              "row": 6,
+              "col": 9
+            },
+            {
+              "row": 7,
+              "col": 9
+            }
+          ],
+          [
+            {
+              "row": 6,
+              "col": 10
+            },
+            {
+              "row": 7,
+              "col": 10
+            }
+          ],
+          [
+            {
+              "row": 8,
+              "col": 2
+            },
+            {
+              "row": 8,
+              "col": 3
+            }
+          ],
+          [
+            {
+              "row": 9,
+              "col": 2
+            },
+            {
+              "row": 9,
+              "col": 3
+            }
+          ],
+          [
+            {
+              "row": 10,
+              "col": 9
+            },
+            {
+              "row": 11,
+              "col": 9
+            }
+          ],
+          [
+            {
+              "row": 10,
+              "col": 10
+            },
+            {
+              "row": 11,
+              "col": 10
+            }
+          ],
+          [
+            {
+              "row": 11,
+              "col": 10
+            },
+            {
+              "row": 11,
+              "col": 11
+            }
+          ],
+          [
+            {
+              "row": 12,
+              "col": 2
+            },
+            {
+              "row": 13,
+              "col": 2
+            }
+          ],
+          [
+            {
+              "row": 12,
+              "col": 3
+            },
+            {
+              "row": 13,
+              "col": 3
+            }
+          ],
+          [
+            {
+              "row": 12,
+              "col": 10
+            },
+            {
+              "row": 12,
+              "col": 11
+            }
+          ],
+          [
+            {
+              "row": 13,
+              "col": 10
+            },
+            {
+              "row": 13,
+              "col": 11
+            }
+          ]
+        ]
+      },
+      "optimalMoves": 171,
+      "directions": [
+        "D",
+        "D",
+        "R",
+        "R",
+        "U",
+        "L",
+        "U",
+        "R",
+        "R",
+        "D",
+        "D",
+        "R",
+        "U",
+        "U",
+        "D",
+        "R",
+        "U",
+        "R",
+        "R",
+        "R",
+        "R",
+        "R",
+        "D",
+        "D",
+        "R",
+        "R",
+        "R",
+        "D",
+        "D",
+        "L",
+        "U",
+        "L",
+        "L",
+        "D",
+        "D",
+        "L",
+        "U",
+        "D",
+        "D",
+        "R",
+        "R",
+        "D",
+        "R",
+        "U",
+        "U",
+        "R",
+        "D",
+        "D",
+        "D",
+        "D",
+        "D",
+        "D",
+        "L",
+        "D",
+        "R",
+        "D",
+        "L",
+        "L",
+        "U",
+        "U",
+        "U",
+        "U",
+        "U",
+        "L",
+        "U",
+        "L",
+        "R",
+        "D",
+        "D",
+        "D",
+        "L",
+        "U",
+        "U",
+        "L",
+        "U",
+        "L",
+        "L",
+        "L",
+        "D",
+        "R",
+        "D",
+        "R",
+        "D",
+        "D",
+        "R",
+        "D",
+        "R",
+        "U",
+        "R",
+        "D",
+        "D",
+        "L",
+        "L",
+        "L",
+        "U",
+        "L",
+        "L",
+        "U",
+        "U",
+        "U",
+        "L",
+        "L",
+        "U",
+        "R",
+        "U",
+        "U",
+        "R",
+        "R",
+        "R",
+        "U",
+        "L",
+        "U",
+        "R",
+        "R",
+        "U",
+        "R",
+        "U",
+        "L",
+        "U",
+        "L",
+        "L",
+        "D",
+        "R",
+        "D",
+        "L",
+        "L",
+        "L",
+        "D",
+        "R",
+        "D",
+        "L",
+        "L",
+        "U",
+        "U",
+        "L",
+        "L",
+        "L",
+        "D",
+        "R",
+        "R",
+        "D",
+        "D",
+        "D",
+        "L",
+        "U",
+        "U",
+        "L",
+        "D",
+        "D",
+        "D",
+        "R",
+        "R",
+        "D",
+        "L",
+        "L",
+        "D",
+        "D",
+        "R",
+        "R",
+        "D",
+        "R",
+        "U",
+        "R",
+        "D",
+        "D",
+        "L",
+        "L",
+        "L",
+        "U",
+        "L",
+        "D"
+      ]
+    },
+    "15": {
+      "seed": 20260916,
+      "level": {
+        "size": {
+          "rows": 15,
+          "cols": 15
+        },
+        "grid": [
+          [
+            "Mowed",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Rock",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Rock",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "TallGrass",
+            "TallGrass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ]
+        ],
+        "start": {
+          "row": 0,
+          "col": 0
+        },
+        "fences": [
+          [
+            {
+              "row": 2,
+              "col": 10
+            },
+            {
+              "row": 3,
+              "col": 10
+            }
+          ],
+          [
+            {
+              "row": 2,
+              "col": 11
+            },
+            {
+              "row": 3,
+              "col": 11
+            }
+          ],
+          [
+            {
+              "row": 2,
+              "col": 12
+            },
+            {
+              "row": 3,
+              "col": 12
+            }
+          ],
+          [
+            {
+              "row": 2,
+              "col": 13
+            },
+            {
+              "row": 2,
+              "col": 14
+            }
+          ],
+          [
+            {
+              "row": 3,
+              "col": 13
+            },
+            {
+              "row": 3,
+              "col": 14
+            }
+          ],
+          [
+            {
+              "row": 4,
+              "col": 9
+            },
+            {
+              "row": 5,
+              "col": 9
+            }
+          ],
+          [
+            {
+              "row": 4,
+              "col": 10
+            },
+            {
+              "row": 5,
+              "col": 10
+            }
+          ],
+          [
+            {
+              "row": 4,
+              "col": 11
+            },
+            {
+              "row": 5,
+              "col": 11
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 3
+            },
+            {
+              "row": 6,
+              "col": 3
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 4
+            },
+            {
+              "row": 6,
+              "col": 4
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 12
+            },
+            {
+              "row": 6,
+              "col": 12
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 13
+            },
+            {
+              "row": 6,
+              "col": 13
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 14
+            },
+            {
+              "row": 6,
+              "col": 14
+            }
+          ],
+          [
+            {
+              "row": 8,
+              "col": 4
+            },
+            {
+              "row": 9,
+              "col": 4
+            }
+          ],
+          [
+            {
+              "row": 8,
+              "col": 5
+            },
+            {
+              "row": 9,
+              "col": 5
+            }
+          ],
+          [
+            {
+              "row": 8,
+              "col": 6
+            },
+            {
+              "row": 8,
+              "col": 7
+            }
+          ],
+          [
+            {
+              "row": 8,
+              "col": 7
+            },
+            {
+              "row": 9,
+              "col": 7
+            }
+          ],
+          [
+            {
+              "row": 8,
+              "col": 8
+            },
+            {
+              "row": 9,
+              "col": 8
+            }
+          ],
+          [
+            {
+              "row": 9,
+              "col": 6
+            },
+            {
+              "row": 9,
+              "col": 7
+            }
+          ],
+          [
+            {
+              "row": 11,
+              "col": 0
+            },
+            {
+              "row": 11,
+              "col": 1
+            }
+          ],
+          [
+            {
+              "row": 12,
+              "col": 0
+            },
+            {
+              "row": 12,
+              "col": 1
+            }
+          ]
+        ]
+      },
+      "optimalMoves": 195,
+      "directions": [
+        "R",
+        "D",
+        "D",
+        "L",
+        "D",
+        "R",
+        "R",
+        "D",
+        "D",
+        "L",
+        "L",
+        "D",
+        "D",
+        "D",
+        "D",
+        "R",
+        "U",
+        "U",
+        "R",
+        "D",
+        "D",
+        "D",
+        "R",
+        "D",
+        "L",
+        "D",
+        "D",
+        "L",
+        "U",
+        "U",
+        "U",
+        "L",
+        "D",
+        "D",
+        "D",
+        "D",
+        "R",
+        "R",
+        "R",
+        "R",
+        "R",
+        "R",
+        "U",
+        "D",
+        "L",
+        "U",
+        "L",
+        "L",
+        "U",
+        "R",
+        "R",
+        "R",
+        "R",
+        "D",
+        "D",
+        "R",
+        "U",
+        "R",
+        "D",
+        "R",
+        "U",
+        "R",
+        "D",
+        "R",
+        "R",
+        "R",
+        "U",
+        "U",
+        "U",
+        "U",
+        "L",
+        "D",
+        "D",
+        "L",
+        "L",
+        "L",
+        "L",
+        "U",
+        "R",
+        "U",
+        "R",
+        "U",
+        "R",
+        "U",
+        "R",
+        "D",
+        "R",
+        "U",
+        "U",
+        "U",
+        "L",
+        "L",
+        "L",
+        "U",
+        "L",
+        "L",
+        "L",
+        "L",
+        "D",
+        "L",
+        "D",
+        "R",
+        "D",
+        "R",
+        "U",
+        "U",
+        "R",
+        "D",
+        "R",
+        "R",
+        "D",
+        "L",
+        "D",
+        "L",
+        "L",
+        "L",
+        "D",
+        "D",
+        "L",
+        "L",
+        "U",
+        "L",
+        "U",
+        "R",
+        "R",
+        "U",
+        "L",
+        "L",
+        "L",
+        "U",
+        "U",
+        "R",
+        "R",
+        "U",
+        "U",
+        "L",
+        "D",
+        "L",
+        "R",
+        "U",
+        "L",
+        "U",
+        "U",
+        "U",
+        "U",
+        "R",
+        "D",
+        "D",
+        "R",
+        "U",
+        "U",
+        "R",
+        "R",
+        "R",
+        "R",
+        "D",
+        "L",
+        "D",
+        "R",
+        "D",
+        "R",
+        "R",
+        "R",
+        "R",
+        "U",
+        "L",
+        "U",
+        "L",
+        "D",
+        "L",
+        "U",
+        "U",
+        "R",
+        "R",
+        "R",
+        "R",
+        "D",
+        "D",
+        "D",
+        "D",
+        "D",
+        "L",
+        "L",
+        "U",
+        "L",
+        "L",
+        "L",
+        "L",
+        "L",
+        "L",
+        "U",
+        "U",
+        "R",
+        "D",
+        "R"
+      ]
+    },
+    "16": {
+      "seed": 20260917,
+      "level": {
+        "size": {
+          "rows": 16,
+          "cols": 16
+        },
+        "grid": [
+          [
+            "Mowed",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Rock",
+            "Rock",
+            "Grass"
+          ],
+          [
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Rock",
+            "TallGrass",
+            "TallGrass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Rock",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Rock",
+            "Rock",
+            "Grass",
+            "TallGrass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "TallGrass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ],
+          [
+            "Rock",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass",
+            "Grass"
+          ]
+        ],
+        "start": {
+          "row": 0,
+          "col": 0
+        },
+        "fences": [
+          [
+            {
+              "row": 0,
+              "col": 5
+            },
+            {
+              "row": 1,
+              "col": 5
+            }
+          ],
+          [
+            {
+              "row": 0,
+              "col": 6
+            },
+            {
+              "row": 1,
+              "col": 6
+            }
+          ],
+          [
+            {
+              "row": 0,
+              "col": 11
+            },
+            {
+              "row": 1,
+              "col": 11
+            }
+          ],
+          [
+            {
+              "row": 0,
+              "col": 12
+            },
+            {
+              "row": 1,
+              "col": 12
+            }
+          ],
+          [
+            {
+              "row": 1,
+              "col": 5
+            },
+            {
+              "row": 1,
+              "col": 6
+            }
+          ],
+          [
+            {
+              "row": 2,
+              "col": 5
+            },
+            {
+              "row": 2,
+              "col": 6
+            }
+          ],
+          [
+            {
+              "row": 3,
+              "col": 1
+            },
+            {
+              "row": 4,
+              "col": 1
+            }
+          ],
+          [
+            {
+              "row": 3,
+              "col": 2
+            },
+            {
+              "row": 4,
+              "col": 2
+            }
+          ],
+          [
+            {
+              "row": 3,
+              "col": 3
+            },
+            {
+              "row": 4,
+              "col": 3
+            }
+          ],
+          [
+            {
+              "row": 4,
+              "col": 10
+            },
+            {
+              "row": 4,
+              "col": 11
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 10
+            },
+            {
+              "row": 5,
+              "col": 11
+            }
+          ],
+          [
+            {
+              "row": 5,
+              "col": 11
+            },
+            {
+              "row": 5,
+              "col": 12
+            }
+          ],
+          [
+            {
+              "row": 6,
+              "col": 8
+            },
+            {
+              "row": 7,
+              "col": 8
+            }
+          ],
+          [
+            {
+              "row": 6,
+              "col": 9
+            },
+            {
+              "row": 7,
+              "col": 9
+            }
+          ],
+          [
+            {
+              "row": 6,
+              "col": 10
+            },
+            {
+              "row": 6,
+              "col": 11
+            }
+          ],
+          [
+            {
+              "row": 6,
+              "col": 11
+            },
+            {
+              "row": 6,
+              "col": 12
+            }
+          ],
+          [
+            {
+              "row": 7,
+              "col": 6
+            },
+            {
+              "row": 8,
+              "col": 6
+            }
+          ],
+          [
+            {
+              "row": 7,
+              "col": 7
+            },
+            {
+              "row": 8,
+              "col": 7
+            }
+          ],
+          [
+            {
+              "row": 7,
+              "col": 8
+            },
+            {
+              "row": 8,
+              "col": 8
+            }
+          ],
+          [
+            {
+              "row": 9,
+              "col": 14
+            },
+            {
+              "row": 10,
+              "col": 14
+            }
+          ],
+          [
+            {
+              "row": 9,
+              "col": 15
+            },
+            {
+              "row": 10,
+              "col": 15
+            }
+          ],
+          [
+            {
+              "row": 13,
+              "col": 3
+            },
+            {
+              "row": 14,
+              "col": 3
+            }
+          ],
+          [
+            {
+              "row": 13,
+              "col": 4
+            },
+            {
+              "row": 14,
+              "col": 4
+            }
+          ],
+          [
+            {
+              "row": 14,
+              "col": 8
+            },
+            {
+              "row": 15,
+              "col": 8
+            }
+          ],
+          [
+            {
+              "row": 14,
+              "col": 9
+            },
+            {
+              "row": 15,
+              "col": 9
+            }
+          ]
+        ]
+      },
+      "optimalMoves": 220,
+      "directions": [
+        "R",
+        "R",
+        "R",
+        "D",
+        "L",
+        "D",
+        "R",
+        "D",
+        "L",
+        "L",
+        "U",
+        "U",
+        "L",
+        "D",
+        "D",
+        "D",
+        "R",
+        "D",
+        "R",
+        "U",
+        "R",
+        "R",
+        "D",
+        "D",
+        "L",
+        "D",
+        "L",
+        "U",
+        "L",
+        "L",
+        "D",
+        "D",
+        "D",
+        "R",
+        "U",
+        "R",
+        "R",
+        "D",
+        "R",
+        "D",
+        "L",
+        "L",
+        "D",
+        "U",
+        "R",
+        "D",
+        "D",
+        "R",
+        "D",
+        "L",
+        "L",
+        "D",
+        "L",
+        "U",
+        "D",
+        "D",
+        "R",
+        "R",
+        "U",
+        "R",
+        "D",
+        "R",
+        "R",
+        "U",
+        "R",
+        "D",
+        "R",
+        "R",
+        "R",
+        "R",
+        "U",
+        "R",
+        "D",
+        "R",
+        "U",
+        "U",
+        "L",
+        "U",
+        "R",
+        "R",
+        "D",
+        "D",
+        "D",
+        "R",
+        "U",
+        "U",
+        "U",
+        "U",
+        "U",
+        "L",
+        "D",
+        "L",
+        "U",
+        "U",
+        "R",
+        "R",
+        "U",
+        "U",
+        "U",
+        "L",
+        "D",
+        "L",
+        "L",
+        "U",
+        "U",
+        "R",
+        "R",
+        "U",
+        "R",
+        "U",
+        "U",
+        "U",
+        "L",
+        "U",
+        "L",
+        "L",
+        "L",
+        "L",
+        "D",
+        "D",
+        "R",
+        "D",
+        "L",
+        "L",
+        "U",
+        "U",
+        "U",
+        "L",
+        "D",
+        "D",
+        "D",
+        "L",
+        "U",
+        "L",
+        "U",
+        "R",
+        "U",
+        "L",
+        "L",
+        "L",
+        "D",
+        "R",
+        "D",
+        "D",
+        "D",
+        "D",
+        "R",
+        "U",
+        "R",
+        "D",
+        "R",
+        "D",
+        "R",
+        "U",
+        "U",
+        "R",
+        "D",
+        "D",
+        "D",
+        "L",
+        "L",
+        "L",
+        "L",
+        "U",
+        "L",
+        "D",
+        "D",
+        "D",
+        "R",
+        "U",
+        "R",
+        "D",
+        "R",
+        "U",
+        "R",
+        "D",
+        "D",
+        "L",
+        "L",
+        "L",
+        "D",
+        "L",
+        "D",
+        "R",
+        "R",
+        "R",
+        "U",
+        "R",
+        "D",
+        "D",
+        "D",
+        "L",
+        "U",
+        "R",
+        "R",
+        "U",
+        "U",
+        "R",
+        "R",
+        "U",
+        "U",
+        "L",
+        "D",
+        "L",
+        "U",
+        "U",
+        "R",
+        "U",
+        "U",
+        "U",
+        "U",
+        "R",
+        "U",
+        "R",
+        "R",
+        "U",
+        "L",
+        "L",
+        "U",
+        "L"
+      ]
+    }
+  }
+}

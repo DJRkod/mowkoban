@@ -13,6 +13,11 @@ Deliberately *not* the player's local midnight. Outside Central the puzzle arriv
 ### Attempt
 The one scored run a player gets per puzzle date: timed, no undo, no restart. The clock starts when the player presses Start (board reveal), never earlier; every move persists locally so a closed browser resumes mid-run. Completing the lawn submits the run to the server referee, which replays the moves before recording a result.
 
+### Closing window
+The tail of a puzzle date's live window, during which a player with an Attempt still in progress is warned on screen that the date is about to stop being current. It is the only warning a player mid-run gets that the deadline is approaching.
+
+The window exists because the boundary is unforgiving by design: finishing after the Release records the run as late, and there is no grace on either side (see Official result). It appears only for an Attempt on the date that is currently live — an archive run is already recording late and has nothing to race. Because it mounts partway through a run, it is the one element that can join a playing surface after that surface's layout has settled.
+
 ### Ready Screen
 The pre-attempt gate for an unplayed date. The board is deliberately hidden here — no previewing the lawn before the clock — and reading the how-to-play instructions never starts the timer. Idle work that must not be charged to the clock (such as warming board art) belongs in this phase.
 
@@ -74,7 +79,7 @@ How long a recorded result survives. An anonymous Identity's results are kept fo
 A lapsed result is treated as **absent**, not as old data, and the treatment is total: it does not satisfy the recorded-result test the Optimal rule turns on, does not anchor or extend a streak, does not reach stats or history, and cannot be claimed. Expiry deletion is best-effort, so a lapsed result may still physically exist for some time afterwards — which is why "does this Identity hold a result for this date" is never answered by the record's existence alone. Every read path asks whether it is live, not whether it is there.
 
 ### Owner
-An Identity permitted to read the private operational statistics: site-wide aggregates such as daily play counts and flagged-result totals, never any individual player's data. Ownership is held per signed-in account; there is no Owner among anonymous identities.
+An Identity holding administrator rights over the site. The grant is a single allowlist and there is no second one: whatever is restricted to administrators is restricted to exactly this set. Today it permits reading the private operational statistics — site-wide aggregates such as daily play counts and flagged-result totals, never any individual player's data. Ownership is held per signed-in account; there is no Owner among anonymous identities.
 
 Because no email address is ever stored, an Owner cannot be named by email. The grant is a deploy-time allowlist of the opaque provider identifiers established at sign-in, and a signed-in visitor who is not on it is told their own identifier so that being added is self-service. Adding or removing an Owner takes effect only once the API is redeployed.
 
