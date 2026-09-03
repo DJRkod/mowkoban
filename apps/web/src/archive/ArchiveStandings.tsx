@@ -24,6 +24,7 @@
 import { Component, For, Match, Show, Switch, createSignal } from 'solid-js';
 import type { JSX } from 'solid-js';
 import type { LeaderboardEntry } from '@mowkoban/api-contract';
+import { reportArchiveStandingsOpen } from '../analytics';
 import { fetchLeaderboard } from '../leaderboard/api';
 import { LeaderboardRow } from '../leaderboard/LeaderboardRow';
 import './archive.css';
@@ -100,7 +101,16 @@ export const ArchiveStandings: Component<{ date: string; children: JSX.Element }
     // Only ever on the first open. A collapse-and-reopen re-reveals the panel
     // that is still sitting in the DOM; an errored panel refetches from its own
     // Retry, so the user asks for the second request explicitly.
-    if (opening && state() === 'idle') void load();
+    if (opening && state() === 'idle') {
+      /* U9's usage signal, and it counts the same thing the fetch does: the
+         moment a viewer asked to SEE this day's standings. Re-revealing a
+         panel that never left the DOM is not another ask, and a collapse is
+         not an open at all — so this sits inside the first-open branch rather
+         than beside setExpanded. Fired before load() because the ask happened
+         whether or not the board comes back, and it can never throw. */
+      reportArchiveStandingsOpen();
+      void load();
+    }
   }
 
   return (

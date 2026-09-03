@@ -44,6 +44,10 @@ let signedIn: boolean;
 let boards: Record<string, LeaderboardResponse>;
 /** Dates whose GET /leaderboard fails, for the panel's error state. */
 let failBoard: Set<string>;
+/** Bodies of the fire-and-forget POST /beacon calls (U9's open counter). */
+let beaconBodies: { kind: string }[];
+/** When set, every POST /beacon rejects: analytics must never affect play. */
+let failBeacon: boolean;
 
 function response(status: number, body: unknown): Response {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as unknown as Response;
@@ -53,9 +57,16 @@ function stubFetch() {
   fetchCalls = [];
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (url: string) => {
+    vi.fn(async (url: string, init?: RequestInit) => {
       fetchCalls.push(url);
       if (url.endsWith('/me')) return response(200, { signedIn });
+      if (url.endsWith('/beacon')) {
+        // Recorded before the failure branch: a beacon that was ATTEMPTED and
+        // then failed is what the swallowing case needs to assert.
+        beaconBodies.push(JSON.parse(String(init?.body)) as { kind: string });
+        if (failBeacon) throw new TypeError('network down');
+        return response(200, { ok: true });
+      }
       if (url.includes('/leaderboard')) {
         const date = url.split('date=')[1]!;
         if (failBoard.has(date)) {
@@ -119,6 +130,8 @@ beforeEach(() => {
   signedIn = true;
   boards = {};
   failBoard = new Set();
+  beaconBodies = [];
+  failBeacon = false;
   stubFetch();
 });
 
@@ -712,5 +725,91 @@ describe('archive row leaderboards (U6)', () => {
     expect(button.closest('a')).toBeNull();
     expect(button.parentElement).toBe(link.parentElement);
     expect(button.getAttribute('type')).toBe('button');
+  });
+
+  /* U9: the panel-open counter.
+   *
+   * This whole feature rests on one player saying an archived leaderboard
+   * "would be nice" — no observed behaviour behind it. The counter is what
+   * gives a later decision (keep it, extend it with a rank on the row itself,
+   * retire it) something to read, so the cases below pin down exactly what the
+   * number means: opens a viewer asked for, not renders and not collapses. */
+  describe('panel-open counter (U9)', () => {
+    function openBeacons(): { kind: string }[] {
+      return beaconBodies.filter((b) => b.kind === 'archive-standings-open');
+    }
+
+    it('fires exactly one open beacon when a panel is expanded, and none before', async () => {
+      listEntries = [played(YESTERDAY)];
+      const r = renderArchive();
+      await r.findByTestId('archive-list');
+      const button = await r.findByRole('button', { name: `Leaderboard for ${YESTERDAY}` });
+
+      // A rendered control is not an open: seventeen collapsed rows count zero.
+      expect(beaconBodies).toEqual([]);
+
+      fireEvent.click(button);
+      expect(button.getAttribute('aria-expanded')).toBe('true');
+      expect(openBeacons()).toEqual([{ kind: 'archive-standings-open' }]);
+      // Nothing beyond the kind: the beacon path sends no identifier of its own.
+      expect(beaconBodies).toHaveLength(1);
+    });
+
+    it('counts neither a collapse nor a reopen of the retained panel', async () => {
+      listEntries = [played(YESTERDAY)];
+      boards[YESTERDAY] = {
+        date: YESTERDAY,
+        viewerPlayed: true,
+        entries: [
+          boardEntry({
+            displayName: 'Alice',
+            friendId: 'f1',
+            result: { moves: 3, optimalMoves: 2, timeMs: 20000 },
+          }),
+        ],
+      };
+      const r = renderArchive();
+      await r.findByTestId('archive-list');
+      const button = await r.findByRole('button', { name: `Leaderboard for ${YESTERDAY}` });
+
+      fireEvent.click(button); // open
+      await vi.waitFor(() => expect(r.container.textContent).toContain('Alice'));
+      fireEvent.click(button); // collapse
+      fireEvent.click(button); // reopen the panel that never left the DOM
+      await vi.waitFor(() => expect(button.getAttribute('aria-expanded')).toBe('true'));
+
+      // Re-revealing a panel that is still mounted is not a new ask, and the
+      // count tracks the fetch for exactly that reason.
+      expect(openBeacons()).toHaveLength(1);
+      expect(leaderboardCalls()).toHaveLength(1);
+    });
+
+    it('leaves the panel working when the beacon request fails', async () => {
+      failBeacon = true;
+      listEntries = [played(YESTERDAY)];
+      boards[YESTERDAY] = {
+        date: YESTERDAY,
+        viewerPlayed: true,
+        entries: [
+          boardEntry({
+            displayName: 'Alice',
+            friendId: 'f1',
+            result: { moves: 3, optimalMoves: 2, timeMs: 20000 },
+          }),
+        ],
+      };
+      const r = renderArchive();
+      await r.findByTestId('archive-list');
+      const button = await r.findByRole('button', { name: `Leaderboard for ${YESTERDAY}` });
+
+      expect(() => fireEvent.click(button)).not.toThrow();
+      expect(openBeacons()).toHaveLength(1); // attempted, then rejected
+      const panel = await vi.waitFor(() => {
+        const el = r.container.querySelector('[data-testid="archive-standings"]')!;
+        expect(el.textContent).toContain('Alice');
+        return el;
+      });
+      expect(panel.hasAttribute('hidden')).toBe(false);
+    });
   });
 });

@@ -1,4 +1,4 @@
-/* First-party boot analytics (U17, KTD11): fire-and-forget beacons only —
+/* First-party analytics (U17, KTD11): fire-and-forget beacons only —
  * no third-party trackers, no identifiers beyond what API calls already carry.
  *
  * On boot:
@@ -7,6 +7,7 @@
  *     the address bar and any re-share stay clean;
  *   - a 'visit' beacon always fires; the SERVER alone decides whether it
  *     counts as a day-2 return.
+ * In play, one further signal: opening a past day's standings (U9).
  * Every failure is swallowed: analytics must never affect play.
  */
 import type { BeaconKind } from '@mowkoban/api-contract';
@@ -52,4 +53,18 @@ export function reportBoot(): void {
     /* URL cleanup is best-effort */
   }
   postBeacon('visit');
+}
+
+/**
+ * Call when an Archive row's standings panel is DISCLOSED (U9).
+ *
+ * Deliberately the same postBeacon path as boot rather than a second fetch:
+ * one place swallows failures, one place decides what a beacon carries, and
+ * an open therefore sends exactly what a visit does — a kind and the anon id
+ * the API already sees. Nothing about which date was opened travels with it;
+ * a per-date breakdown would be a browsing trail, and the question this
+ * answers ("is the panel used at all?") does not need one.
+ */
+export function reportArchiveStandingsOpen(): void {
+  postBeacon('archive-standings-open');
 }

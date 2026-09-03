@@ -125,6 +125,11 @@ export function registerCounterRoutes(router: Router<CounterDeps>): void {
     if (body.kind === 'share-tap') {
       // No identity read, no identifiers stored: a raw daily tally.
       await bumpCounter(ctx, `share-tap#${today}`);
+    } else if (body.kind === 'archive-standings-open') {
+      // Same shape as share-tap, and for the same reason: the question is
+      // whether the archived leaderboard is opened at all, which a daily
+      // total answers without knowing who opened which day (U9).
+      await bumpCounter(ctx, `archive-standings-open#${today}`);
     } else if (body.kind === 'visit') {
       await recordVisit(ctx, today);
     } else {
@@ -171,9 +176,10 @@ export function registerCounterRoutes(router: Router<CounterDeps>): void {
     let flaggedResults = 0;
     const days: OwnerStatsDay[] = [];
     for (const date of dates) {
-      const [shareTap, day2, agg] = await Promise.all([
+      const [shareTap, day2, archiveOpen, agg] = await Promise.all([
         getItem(`share-tap#${date}`),
         getItem(`day2#${date}`),
+        getItem(`archive-standings-open#${date}`),
         getItem(aggCounterId(date)),
       ]);
       const plays = num(agg, 'resultCount');
@@ -181,6 +187,9 @@ export function registerCounterRoutes(router: Router<CounterDeps>): void {
         date,
         shareTaps: num(shareTap, 'count'),
         day2Returns: num(day2, 'count'),
+        // 0 rather than omitted on a day nobody opened one: a missing item is
+        // "no opens", and the reader has to be able to tell that from a gap.
+        archiveStandingsOpens: num(archiveOpen, 'count'),
         plays,
         signedInPlays: num(agg, 'signedInCount'),
         ...(plays > 0
@@ -224,6 +233,7 @@ export function renderOwnerStatsHtml(stats: OwnerStatsResponse): string {
   <td>${d.avgOverOptimal === undefined ? '—' : `+${d.avgOverOptimal}`}</td>
   <td>${d.day2Returns}</td>
   <td>${d.shareTaps}</td>
+  <td>${d.archiveStandingsOpens}</td>
 </tr>`,
     )
     .join('\n');
@@ -243,9 +253,10 @@ Totals: <strong>${total((d) => d.plays)}</strong> plays
 (${total((d) => d.signedInPlays)} signed-in),
 <strong>${total((d) => d.day2Returns)}</strong> day-2 returns,
 <strong>${total((d) => d.shareTaps)}</strong> share taps,
+<strong>${total((d) => d.archiveStandingsOpens)}</strong> archive standings opens,
 <strong>${stats.flaggedResults}</strong> flagged results.</p>
 <table>
-<thead><tr><th>Date</th><th>Plays</th><th>Signed-in</th><th>Avg over optimal</th><th>Day-2 returns</th><th>Share taps</th></tr></thead>
+<thead><tr><th>Date</th><th>Plays</th><th>Signed-in</th><th>Avg over optimal</th><th>Day-2 returns</th><th>Share taps</th><th>Archive opens</th></tr></thead>
 <tbody>
 ${rows}
 </tbody>
