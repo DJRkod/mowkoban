@@ -199,6 +199,7 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
                   {
                     displayName: 'Bench Owner',
                     you: true,
+                    late: false,
                     result: {
                       moves: submitted.get(date)!.moves,
                       optimalMoves: board.optimalMoves,
@@ -209,6 +210,7 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
                     displayName: 'A Neighbour',
                     you: false,
                     friendId: 'bench-friend-1',
+                    late: false,
                     result: { moves: board.optimalMoves + 4, optimalMoves: board.optimalMoves, timeMs: 92_000 },
                   },
                 ]

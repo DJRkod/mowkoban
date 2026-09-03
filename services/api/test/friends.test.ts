@@ -131,6 +131,7 @@ describe('happy path: invite -> confirm -> mutual visibility', () => {
       friendId: 'sub-b',
       displayName: 'Bob',
       you: false,
+      late: false,
       result: { moves: 15, optimalMoves: 10, timeMs: 51_000 },
     });
 
@@ -142,6 +143,7 @@ describe('happy path: invite -> confirm -> mutual visibility', () => {
       friendId: 'sub-a',
       displayName: 'Alice',
       you: false,
+      late: false,
       result: { moves: 11, optimalMoves: 10, timeMs: 42_000 },
     });
   });

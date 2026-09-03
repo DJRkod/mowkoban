@@ -42,7 +42,6 @@ import {
   type InviteInfoResponse,
   type LeaderboardEntry,
   type LeaderboardResponse,
-  type LeaderboardResult,
   type InviteLinkResponse,
   type RemoveFriendRequest,
   type RemoveFriendResponse,
@@ -52,8 +51,8 @@ import { hashId } from '../lib/log';
 import { requireSession, type DocClientLike } from '../auth/sessions';
 import { createMintLimiter, type MintLimiter } from '../score/rateLimit';
 import { holdsLiveResult } from '../score/holdsLiveResult';
-import { fetchBoardResult } from '../score/boardResult';
-import { isCurrentPuzzle, requireDate } from '../score/window';
+import { fetchBoardResult, type BoardDisplay } from '../score/boardResult';
+import { requireDate } from '../score/window';
 
 export interface FriendsDeps extends BaseDeps {
   ddb: DocClientLike;
@@ -267,7 +266,6 @@ export function registerFriendRoutes(router: Router<FriendsDeps>): void {
     const session = await requireSession(ctx);
     const date = requireDate(ctx.query['date']);
     const nowMs = ctx.now();
-    const dateInWindow = isCurrentPuzzle(date, nowMs);
     const viewerPlayed = await holdsLiveResult(
       ctx.ddb,
       ctx.config.tables.results,
@@ -275,21 +273,35 @@ export function registerFriendRoutes(router: Router<FriendsDeps>): void {
       date,
       nowMs,
     );
-    const showResults = dateInWindow && viewerPlayed;
+    /* The gate is per-date and nothing else. There was once a second conjunct
+     * requiring `date` to be the current puzzle; removing it is what gave the
+     * Archive a Leaderboard. What kept the back catalogue closed was never the
+     * window — it is this gate, which still answers "has the requester played
+     * THIS date", so reaching someone's history means solving each of those
+     * puzzles rather than merely asking for them. */
+    const showResults = viewerPlayed;
 
     const rows = await partitionRows(ctx, session.userId);
     const friendIds = rows.map((r) => r.friendId).filter((id) => !id.startsWith(INVITE_PREFIX));
 
-    /** The board result for one identity, or null when gated/unplayed/late.
+    /** What one identity contributes to this date's board, and whether they
+     * were late.
      *
      * The late/beta/TTL rule itself lives in score/boardResult rather than
      * here. That split was what kept this route and GET /friends/today from
      * disagreeing about what a stored row displays as while both were live;
      * with the old route retired it is now the seam this route shares with the
      * result and archive surfaces. score/boardResult.test.ts pins them
-     * together. */
-    const resultFor = async (identityId: string): Promise<LeaderboardResult | null> => {
-      if (!showResults) return null;
+     * together.
+     *
+     * A gated response returns before that rule is consulted, so no row is
+     * read at all. That is deliberate: `late` reports something about a
+     * specific date's play, and reaching past the gate to populate it would
+     * tell a requester who has not played which of their friends had — the
+     * participation leak the gate exists to prevent, rebuilt out of a field
+     * that is not a board field. */
+    const displayFor = async (identityId: string): Promise<BoardDisplay> => {
+      if (!showResults) return { result: null, late: false };
       return fetchBoardResult(ctx.ddb, ctx.config.tables.results, identityId, date, nowMs);
     };
 
@@ -310,19 +322,22 @@ export function registerFriendRoutes(router: Router<FriendsDeps>): void {
 
     const friendPairs = await Promise.all(
       friendIds.map(async (friendId): Promise<Ranked | undefined> => {
-        const [displayName, result] = await Promise.all([
+        const [displayName, display] = await Promise.all([
           displayNameFor(friendId),
-          resultFor(friendId),
+          displayFor(friendId),
         ]);
         // An edge referencing a mid-deletion account renders as absent.
         if (displayName === undefined) return undefined;
-        return { userId: friendId, entry: { displayName, you: false, friendId, result } };
+        return {
+          userId: friendId,
+          entry: { displayName, you: false, friendId, result: display.result, late: display.late },
+        };
       }),
     );
 
-    const [viewerName, viewerResult] = await Promise.all([
+    const [viewerName, viewerDisplay] = await Promise.all([
       displayNameFor(session.userId),
-      resultFor(session.userId),
+      displayFor(session.userId),
     ]);
     // The mid-deletion drop applies to FRIEND edges only. Silently dropping the
     // viewer would leave them absent from their own leaderboard and, with one
@@ -333,7 +348,15 @@ export function registerFriendRoutes(router: Router<FriendsDeps>): void {
 
     const pairs: Ranked[] = [
       ...friendPairs.filter((p): p is Ranked => p !== undefined),
-      { userId: session.userId, entry: { displayName: viewerName, you: true, result: viewerResult } },
+      {
+        userId: session.userId,
+        entry: {
+          displayName: viewerName,
+          you: true,
+          result: viewerDisplay.result,
+          late: viewerDisplay.late,
+        },
+      },
     ];
 
     const byId = (a: Ranked, b: Ranked) => (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0);

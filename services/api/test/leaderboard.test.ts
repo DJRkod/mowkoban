@@ -280,17 +280,89 @@ describe('GET /leaderboard gating and shape', () => {
     expect(res.rawBody).not.toContain('"moves":5');
   });
 
-  it('shows nothing for a date that is no longer the current puzzle', async () => {
+  /* The archive window. This block replaces a test that asserted the exact
+   * opposite — that a date which had stopped being the current puzzle showed
+   * nothing at all. That was the rule until the Archive gained a Leaderboard;
+   * what survives the change is the PER-DATE gate, not the window. */
+  it('shows a past date to a viewer who holds a result for it', async () => {
     const h = makeHarness();
     const c = await friends(h, ['sub-b', 'Bo']);
-    seedResult(h.ddb, 'sub-a', TODAY);
-    seedResult(h.ddb, 'sub-b', TODAY);
+    seedResult(h.ddb, 'sub-a', TODAY, { moves: 12 });
+    seedResult(h.ddb, 'sub-b', TODAY, { moves: 10 });
     h.clock.now = Date.parse('2026-09-15T05:00:00Z'); // TODAY is now archive
 
     const res = await board(h, c['sub-a']!);
-    // viewerPlayed reports the viewer alone, so it stays true out of window.
     expect(res.body.viewerPlayed).toBe(true);
+    expect(order(res.body)).toEqual(['Bo', 'Alice']);
+    expect(res.body.entries.every((e: { result: unknown }) => e.result !== null)).toBe(true);
+  });
+
+  it('still withholds a past date from a viewer who holds no result for it', async () => {
+    // The gate is what bounds the change; only the window check was removed.
+    const h = makeHarness();
+    const c = await friends(h, ['sub-b', 'Bo']);
+    seedResult(h.ddb, 'sub-b', TODAY, { moves: 10 }); // Bo played; Alice did not
+    h.clock.now = Date.parse('2026-09-15T05:00:00Z');
+
+    const res = await board(h, c['sub-a']!);
+    expect(res.body.viewerPlayed).toBe(false);
     expect(res.body.entries.every((e: { result: unknown }) => e.result === null)).toBe(true);
+    // `late` never survives the gate: a viewer who has not played must not
+    // learn which of their friends did, let alone when.
+    expect(res.body.entries.every((e: { late: unknown }) => e.late === false)).toBe(true);
+    expect(res.rawBody).not.toContain('"moves":10');
+  });
+
+  it('marks a friend who recorded late, and withholds their board fields', async () => {
+    const h = makeHarness();
+    const c = await friends(h, ['sub-b', 'Bo']);
+    seedResult(h.ddb, 'sub-a', TODAY, { moves: 12 });
+    seedResult(h.ddb, 'sub-b', TODAY, { moves: 10, late: true });
+    h.clock.now = Date.parse('2026-09-15T05:00:00Z');
+
+    const res = await board(h, c['sub-a']!);
+    const bo = res.body.entries.find((e: { displayName: string }) => e.displayName === 'Bo');
+    expect(bo.late).toBe(true);
+    expect(bo.result).toBeNull();
+    // Late is not a ranking: Bo sorts with the unplayed, behind Alice.
+    expect(order(res.body)).toEqual(['Alice', 'Bo']);
+  });
+
+  it('marks the viewer late when they caught up from the Archive', async () => {
+    // holdsLiveResult does not consider lateness, so a catch-up run opens the
+    // gate — and then contributes nothing to the board it just unlocked. The
+    // viewer must be told why rather than rendered blank.
+    const h = makeHarness();
+    const c = await friends(h, ['sub-b', 'Bo']);
+    seedResult(h.ddb, 'sub-a', TODAY, { moves: 12, late: true });
+    seedResult(h.ddb, 'sub-b', TODAY, { moves: 10 });
+    h.clock.now = Date.parse('2026-09-15T05:00:00Z');
+
+    const res = await board(h, c['sub-a']!);
+    expect(res.body.viewerPlayed).toBe(true);
+    const me = res.body.entries.find((e: { you: boolean }) => e.you);
+    expect(me.late).toBe(true);
+    expect(me.result).toBeNull();
+    expect(order(res.body)).toEqual(['Bo', 'Alice']);
+  });
+
+  it('serves each date its own board, so the date parameter is load-bearing', async () => {
+    // A route that ignored `date` and always read the current puzzle would
+    // pass every single-date assertion above.
+    const h = makeHarness();
+    const c = await friends(h, ['sub-b', 'Bo']);
+    const earlier = '2026-09-13';
+    seedResult(h.ddb, 'sub-a', TODAY, { moves: 12 });
+    seedResult(h.ddb, 'sub-b', TODAY, { moves: 10 });
+    seedResult(h.ddb, 'sub-a', earlier, { moves: 30 });
+    h.clock.now = Date.parse('2026-09-15T05:00:00Z');
+
+    const today = await board(h, c['sub-a']!, TODAY);
+    const before = await board(h, c['sub-a']!, earlier);
+    expect(order(today.body)).toEqual(['Bo', 'Alice']);
+    expect(order(before.body)).toEqual(['Alice', 'Bo']); // Bo never played it
+    const meEarlier = before.body.entries.find((e: { you: boolean }) => e.you);
+    expect(meEarlier.result.moves).toBe(30);
   });
 
   it('requires a session', async () => {

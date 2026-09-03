@@ -112,9 +112,10 @@ describe('LeaderboardView populated state', () => {
           friendId: 'sub-a',
           displayName: '<img src=x onerror="window.pwned=1">',
           you: false,
+          late: false,
           result: { moves: 12, optimalMoves: 10, timeMs: 65_000 },
         },
-        { friendId: 'sub-b', displayName: 'Bob', you: false, result: null },
+        { friendId: 'sub-b', displayName: 'Bob', you: false, late: false, result: null },
       ],
     };
   });
@@ -231,6 +232,10 @@ describe('LeaderboardView pre-result (gated) state', () => {
     friendId: 'sub-a',
     displayName: 'Alice',
     you: false,
+    // Gated, so `late` is false regardless of what Alice actually did — the
+    // server withholds it with the board fields rather than telling an
+    // unplayed viewer who played and when.
+    late: false,
     result: null, // the server gated it; the client never sees the numbers
   };
 
@@ -305,6 +310,7 @@ describe('LeaderboardView pre-result (gated) state', () => {
           friendId: 'sub-a',
           displayName: 'Alice',
           you: false,
+          late: false,
           result: { moves: 12, optimalMoves: 10, timeMs: 60_000 },
         },
       ],
@@ -380,10 +386,10 @@ describe('LeaderboardView ranking', () => {
     date: '2026-08-14',
     viewerPlayed: true,
     entries: [
-      { friendId: 'sub-b', displayName: 'Bo', you: false, result: { moves: 10, optimalMoves: 9, timeMs: 30_000 } },
-      { displayName: 'You', you: true, result: { moves: 12, optimalMoves: 9, timeMs: 40_000 } },
-      { friendId: 'sub-c', displayName: 'Cy', you: false, result: { moves: 14, optimalMoves: 9, timeMs: 50_000 } },
-      { friendId: 'sub-d', displayName: 'Di', you: false, result: null },
+      { friendId: 'sub-b', displayName: 'Bo', you: false, late: false, result: { moves: 10, optimalMoves: 9, timeMs: 30_000 } },
+      { displayName: 'You', you: true, late: false, result: { moves: 12, optimalMoves: 9, timeMs: 40_000 } },
+      { friendId: 'sub-c', displayName: 'Cy', you: false, late: false, result: { moves: 14, optimalMoves: 9, timeMs: 50_000 } },
+      { friendId: 'sub-d', displayName: 'Di', you: false, late: false, result: null },
     ],
     ...over,
   });
@@ -417,8 +423,8 @@ describe('LeaderboardView ranking', () => {
     // implement differently twice.
     boardResponse = ranked({
       entries: [
-        { friendId: 'sub-c', displayName: 'Cy', you: false, result: { moves: 99, optimalMoves: 9, timeMs: 50_000 } },
-        { friendId: 'sub-b', displayName: 'Bo', you: false, result: { moves: 10, optimalMoves: 9, timeMs: 30_000 } },
+        { friendId: 'sub-c', displayName: 'Cy', you: false, late: false, result: { moves: 99, optimalMoves: 9, timeMs: 50_000 } },
+        { friendId: 'sub-b', displayName: 'Bo', you: false, late: false, result: { moves: 10, optimalMoves: 9, timeMs: 30_000 } },
       ],
     });
     const r = render(() => <LeaderboardView />);
@@ -462,7 +468,7 @@ describe('LeaderboardView ranking', () => {
 
   it('renders the invite state, not a one-row ranking, when alone (KTD6 / KTD14)', async () => {
     boardResponse = ranked({
-      entries: [{ displayName: 'You', you: true, result: { moves: 12, optimalMoves: 9, timeMs: 40_000 } }],
+      entries: [{ displayName: 'You', you: true, late: false, result: { moves: 12, optimalMoves: 9, timeMs: 40_000 } }],
     });
     const r = render(() => <LeaderboardView />);
     await r.findByTestId('invite-explainer');

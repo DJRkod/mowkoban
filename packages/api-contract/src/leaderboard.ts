@@ -11,15 +11,25 @@
 //   - SCOPE: the viewer's confirmed friends plus the viewer. Not global —
 //     `results` has no date index, and display names are visible only after a
 //     two-sided confirm.
-//   - WINDOW: the current puzzle only. Extending to archive dates would let a
-//     newly added friend browse a player's whole back catalogue.
+//   - WINDOW: any date the requester holds a result for, current or archived.
+//     The back-catalogue worry that once justified a current-puzzle-only
+//     window is met by the GATE below instead: a newly added friend still sees
+//     nothing for a date they did not play themselves, so reaching someone's
+//     history means solving each of those puzzles first rather than simply
+//     asking. What a past date shows is the standings as they were contested —
+//     late results contribute no board fields (score/boardResult), and every
+//     archive submission records late, so a catch-up run cannot join a ranking
+//     it was not part of.
 //   - GATE: board fields are withheld from a requester holding no recorded
 //     result for the date (score/holdsLiveResult, shared with GET /solution).
 //     `displayName`, `you`, and `friendId` survive it — none is board-derived,
 //     the roster stays readable so the pre-result state can name who is
 //     playing, and it stays ACTIONABLE: the remove control keys on `friendId`,
 //     so withholding it would strip every Remove button before the viewer has
-//     played.
+//     played. `late` does NOT survive it: it reports something about a
+//     specific date's play, so a gated response reports `late: false`
+//     throughout rather than telling a requester who has not played which of
+//     their friends did.
 //   - ORDER: the server sorts. Ordering is what a leaderboard IS, and deriving
 //     it per-client invites two clients to disagree — especially on the tie
 //     rule, which is arbitrary and therefore easy to implement differently
@@ -60,11 +70,29 @@ export interface LeaderboardEntry {
    */
   friendId?: string;
   /**
-   * null = no board data for this date, for EITHER reason: the player has not
-   * played, OR the response is gated (`viewerPlayed === false`). Check
-   * `viewerPlayed` before claiming anyone has not played.
+   * null = no board data for this date, for THREE reasons now: the player has
+   * not played, the response is gated (`viewerPlayed === false`), or they
+   * played late (`late === true`). Check `viewerPlayed` before claiming anyone
+   * has not played, and `late` before claiming it too — on an archive date the
+   * third reason is the common one.
    */
   result: LeaderboardResult | null;
+  /**
+   * Whether this player's result for the date was recorded after the date
+   * stopped being the current puzzle. A late result contributes no board
+   * fields, so without this the client cannot tell "played late" from "never
+   * played" and would render the second about someone who did the first.
+   *
+   * Always false on a gated response (see GATE above) and always false on the
+   * current puzzle, where nothing can be late yet.
+   *
+   * Clients model it as `boolean | undefined`. That mirrors the SHAPE of
+   * `viewerPlayed` below but not its reasoning — read that field's note, which
+   * disclaims the old-API case for itself. Here the old-API case is real: an
+   * API predating this field serves this route, so absence means UNKNOWN and
+   * must not be rendered as "not late".
+   */
+  late: boolean;
 }
 
 /** Response for GET /leaderboard?date=YYYY-MM-DD. */
