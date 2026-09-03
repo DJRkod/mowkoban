@@ -4,7 +4,11 @@ Six places a past date's Leaderboard could live, once the Archive is allowed to
 show one. The decision is **where it goes**, not what it contains — every
 variant shows the same four-row board.
 
-> **Not yet chosen.** Filed to inform the decision. Two things are already
+> **Chosen: 01, the per-row chevron**, expanding the standings in place. The
+> label treatment beneath it is the open sub-decision. The five other
+> placements stay filed as the record of what 01 was chosen over.
+>
+> Two further things are already
 > settled and constrain every option below: a past Leaderboard shows the
 > **final standings among those who played the date while it was live** (archive
 > catch-up runs never appear, which falls out of the existing late-result rule),
@@ -119,6 +123,63 @@ different boards rather than the same four rows relabelled. The dark bar at the
 top of each page is prototype chrome, deliberately unlike the app so it cannot
 be mistaken for part of the design under review.
 
+## Labelling the control (open sub-decision)
+
+A bare caret does not say what it opens, so the control carries the word
+**Leaderboard** — the settled product term (`CONCEPTS.md`: "the surface is the
+Leaderboard in all product copy"; "Board" or "Ranks" would contradict it).
+Five treatments, measured at 412x839 **and 320x568**, because a label eats
+horizontal room and 320 is the width where that costs something.
+
+Each still is a screenshot *of* the corresponding prototype, so the two cannot
+drift apart. `label-contact-sheet.png` shows all five at 320px;
+`label-options.json` carries the raw measurements.
+
+| File | Treatment | Controls | Control width | Row | Wraps at 320? |
+|------|-----------|---------:|--------------:|----:|:-------------:|
+| `01a-label-inline-*.png` | `LEADERBOARD ▾` on one line, micro-caps | 17 of 17 | 121px | 44px | no |
+| `01b-label-stacked-*.png` | Caret above, `LEADERBOARD` beneath | 17 of 17 | 86.4px | 44px | no |
+| `01c-label-played-only-*.png` | 01a, but only on rows with a result | **4 of 17** | 121px | 44px | no |
+| `01d-label-on-expand-*.png` | Bare caret; the word appears on expand | 17 of 17 | **44px** | 44px | no |
+| `01e-text-button-*.png` | Sentence case in the accent colour | 17 of 17 | 116.7px | 44px | no |
+
+### What the label renders establish
+
+**The label fits, everywhere.** Nothing wraps at 320px in any treatment — date
+and result stay on one line, and the row holds at 44px throughout. Wrapping was
+the risk that justified measuring at 320, and it did not materialise. What the
+label costs is width, not height: 121px of a 320px row, leaving the date and
+result 173px to share.
+
+**01e is the one to rule out.** In the accent colour, `Leaderboard` sits beside
+`Play` as a second green affordance on the same row, and the two read as equal
+actions when one is the primary thing to do and the other is a disclosure.
+Micro-caps exist in this row precisely to mark subordinate text — that is what
+`LATE` and `BETA` already use.
+
+**01b separates the caret from its label.** Stacking buys 35px of width but
+puts the caret adrift at the top of the control with the word below it; at a
+glance they read as two elements rather than one button. The narrower control
+is not worth that.
+
+**01c is the honest one.** The label's problem was never fit, it is that
+`LEADERBOARD` repeated down 13 rows where nobody played promises something
+those rows cannot deliver. Scoping to played rows drops the control count from
+17 to 4 and leaves the `Play` rows exactly as they are today. The ragged right
+edge that results is visible in the render and is the real cost.
+
+**01d keeps the row narrowest but says nothing.** A 44px bare caret is the
+cheapest control here and reintroduces the exact problem the label was added to
+fix. Filed because it is the honest floor, not as a recommendation.
+
+Every treatment still measures **0px** from the control to `.archive__link` —
+the full-row link into a puzzle. The label changes what the control says, not
+what a mis-tap does, and that remains the sharpest open risk in 01.
+
+Accessibility note applied to all five: seventeen buttons named "Leaderboard"
+would be unusable by voice or screen reader, so each carries
+`aria-label="Leaderboard for <date>"` with `aria-expanded` reflecting state.
+
 ## How the set was produced
 
 A disposable Playwright harness — `apps/web/e2e/mockup-capture.spec.ts` plus
@@ -131,7 +192,14 @@ full text of every loaded stylesheet, inlined the tile sprites as data URIs, and
 wrote the `prototype/` pages. The prototypes were then re-opened over `file://`
 and driven — expand, toggle, open the sheet, step the date — with an assertion
 that no page produced a script error, because generating a page is not evidence
-that it works.
+that it works. The label variants were generated the same way, and their stills
+are screenshots of the finished prototypes rather than a separate render pass.
+
+A third thing worth recording: the first label measurement reported `wrapped:
+true` for every open row. Nothing had wrapped — the check thresholded row
+height at 44.5px and a 1px border cleared it. Replaced with a direct test of
+the thing that matters, whether the date and the result land on different
+lines.
 
 Two things went wrong in the first pass and are worth recording, because both
 produced output that looked finished:

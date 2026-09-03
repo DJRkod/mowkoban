@@ -1,9 +1,7 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>Past-Leaderboard prototypes — Mowkoban</title>
+<title>Leaderboard-label variants — Mowkoban</title>
 <style>.board-play { display: contents; }
 .board-frame { width: 100%; display: flex; flex-direction: column; align-items: center; flex: 1 1 0%; container-type: size; }
 .board-frame { --lawn-floor-give: 0px; min-height: calc(min(40dvh, 320px) - var(--lawn-floor-give)); }
@@ -254,23 +252,25 @@ input { font: inherit; color: var(--color-text); background: var(--color-surface
 [data-theme="inverted"] { --color-bg: #0d0f19; --color-surface: #000000; --color-text: #dbcfe0; --color-text-muted: #a399ac; --color-accent: #b570c3; --color-accent-strong: #c385cf; --color-accent-contrast: #000000; --color-border: #292d3d; --tile-base: #9557b0; }
 @media (prefers-color-scheme: dark) {
   [data-theme="inverted"] { --color-bg: #ece7ef; --color-surface: #e2dbe5; --color-text: #1b1623; --color-text-muted: #655871; --color-accent: #833b9a; --color-accent-strong: #702e88; --color-accent-contrast: #efe9f3; --color-border: #ccc0d4; --tile-base: #b385c7; }
-}</style>
-<style>
+}</style><style>
 .archive__row--split { display: flex; align-items: stretch; }
-.archive__row--split > .archive__link { flex: 1 1 auto; }
-.archive__disclose, .archive__sheetbtn {
-  flex: 0 0 auto; width: 44px; min-height: 44px;
-  display: grid; place-items: center;
-  /* The global element-level button rule (shell.css:102) dresses every button
-   * as a padded pill; a row-edge control has to undo radius and padding as
-   * well as border and background. */
-  background: none; border: 0; border-radius: 0; padding: 0;
+.archive__row--split > .archive__link { flex: 1 1 auto; min-width: 0; }
+.archive__disclose {
+  flex: 0 0 auto; min-height: 44px;
+  display: flex; align-items: center; justify-content: center; gap: 0.3rem;
+  /* The element-level button rule (shell.css:102) dresses every button as a
+   * padded pill; a row-edge control must undo radius and padding too. */
+  background: none; border: 0; border-radius: 0; padding: 0 0.6rem;
   border-left: 1px solid var(--color-border);
   color: var(--color-text-muted); font-weight: inherit; cursor: pointer;
+  white-space: nowrap;
 }
-.archive__disclose { font-size: 0.8rem; }
-.archive__sheetbtn { font-size: 1rem; }
+.archive__disclose-label {
+  font-size: 0.75em; text-transform: uppercase; letter-spacing: 0.05em;
+}
+.archive__caret { font-size: 0.7em; transition: transform 150ms ease; }
 .archive__disclose[aria-expanded="true"] { color: var(--color-accent); }
+.archive__disclose[aria-expanded="true"] .archive__caret { transform: rotate(180deg); }
 .archive__standings { margin: 0; padding: 0 0 0.35rem; list-style: none;
   background: color-mix(in srgb, var(--color-text) 4%, transparent); }
 .archive__standings .friends__row { padding: 0.4rem 0.9rem 0.4rem 1.4rem; font-size: 0.9rem; }
@@ -278,52 +278,32 @@ input { font: inherit; color: var(--color-text); background: var(--color-surface
 .archive__standings-head { padding: 0.45rem 0.9rem 0.1rem 1.4rem;
   font-size: 0.75rem; letter-spacing: 0.05em; text-transform: uppercase;
   color: var(--color-text-muted); }
-.archive__rank { color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
-.mock__scrim { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 40; }
-.mock__sheet { position: fixed; inset-inline: 0; inset-block-end: 0; z-index: 41;
-  background: var(--color-surface); border-top: 1px solid var(--color-border);
-  border-radius: 1rem 1rem 0 0; padding: 0.85rem 0 1.2rem;
-  transform: translateY(100%); transition: transform 180ms ease; }
-.mock__sheet[data-open="true"] { transform: translateY(0); }
-.mock__sheet h3 { margin: 0 0 0.5rem; padding: 0 0.9rem; font-size: 1rem; }
-.mock__sheet .friends__list { margin: 0; border: 0; border-radius: 0; }
-.mock__grabber { width: 36px; height: 4px; border-radius: 2px; margin: 0 auto 0.6rem;
-  background: var(--color-border); }
-.mock__datenav { display: flex; align-items: center; justify-content: space-between;
-  gap: 0.5rem; margin: 0 0 0.75rem; }
-.mock__datenav button { min-width: 44px; min-height: 44px; }
-.mock__datenav strong { font-variant-numeric: tabular-nums; }
-.mock__daysection { margin-top: 1.25rem; }
-.mock__daysection h3 { margin: 0 0 0.5rem; font-size: 1rem; }
-</style>
-<style>
+</style><style>
 .proto-bar { position: sticky; top: 0; z-index: 100; display: flex; flex-wrap: wrap;
-  gap: 0.4rem; align-items: center; padding: 0.5rem 0.7rem;
-  background: #14180f; color: #cfd6c4; font: 12px/1.4 ui-monospace, monospace; }
-.proto-bar a { color: #cfd6c4; text-decoration: none; padding: 0.25rem 0.5rem;
+  gap: 0.35rem; align-items: center; padding: 0.45rem 0.6rem;
+  background: #14180f; color: #cfd6c4; font: 11px/1.4 ui-monospace, monospace; }
+.proto-bar a { color: #cfd6c4; text-decoration: none; padding: 0.2rem 0.4rem;
   border: 1px solid #3a4230; border-radius: 4px; }
 .proto-bar a[aria-current="page"] { background: #3a4230; color: #fff; }
 .proto-bar .proto-note { flex: 1 1 100%; color: #8d9a80; }
 </style>
-</head>
-<body>
-<nav class="proto-bar"><a href="./index.html" aria-current="page">index</a><a href="./01-chevron.html">01 chevron</a><a href="./02-rank.html">02 rank</a><a href="./04-day-screen.html">04 day screen</a><a href="./05-bottom-sheet.html">05 sheet</a><a href="./06-date-stepper.html">06 stepper</a><span class="proto-note">Open any option above. Resize the window to judge responsiveness.</span></nav>
-<main class="content"><h2>Past-Leaderboard placements</h2>
-<p>Four interactive prototypes of where a past date's Leaderboard could live.
-Each is the real app DOM and the real app CSS, with faked standings and working
-interactions. Open one, then resize the window &mdash; the app's own media
-queries are present and live.</p>
+</head><body>
+<nav class="proto-bar"><a href="./index.html">index</a><a href="./01a-label-inline.html">01a</a><a href="./01b-label-stacked.html">01b</a><a href="./01c-label-played-only.html">01c</a><a href="./01d-label-on-expand.html">01d</a><a href="./01e-text-button.html">01e</a><span class="proto-note">Open one, then narrow the window to 320px — that is where a label costs something.</span></nav>
+<main class="content"><h2>Labelling the archive row's Leaderboard control</h2>
+<p>Five treatments of the disclosure control on an archive row. Each is the real
+app DOM and the real app CSS with faked standings and a working expand. Narrow
+the window to 320px to see which ones still fit.</p>
+<ul><li><a href="./01a-label-inline.html">01a — LEADERBOARD beside the caret</a><br><small>Label and caret on one line, in the row's existing micro-caps idiom. On every row.</small></li><li><a href="./01b-label-stacked.html">01b — caret above, LEADERBOARD beneath</a><br><small>Stacked control. Narrower than 01a, but taller — watch the row height.</small></li><li><a href="./01c-label-played-only.html">01c — labelled, but only on played rows</a><br><small>01a scoped to rows with a result. 13 of 17 rows keep no control at all.</small></li><li><a href="./01d-label-on-expand.html">01d — bare caret, the word appears on expand</a><br><small>Collapsed rows stay as narrow as the unlabelled 01. The word only shows once open.</small></li><li><a href="./01e-text-button.html">01e — the word is the control</a><br><small>No micro-caps. Sentence case in the accent colour, matching the Play affordance.</small></li></ul>
+<h3>How 01 was chosen</h3>
+<p>The placement decision came first: six ways a past Leaderboard could reach
+the player. 01 won and the rest are kept as the record of what it was chosen
+over.</p>
 <ul>
-<li><a href="./01-chevron.html">01 &mdash; chevron on every row, expands in place</a> (your original sketch)</li>
+<li><a href="./01-chevron.html">01 &mdash; chevron on every row, expands in place</a> <strong>(chosen)</strong></li>
 <li><a href="./02-rank.html">02 &mdash; rank printed on the row, nothing expands</a></li>
-<li><a href="./04-day-screen.html">04 &mdash; standings on the archive day screen</a> (recommended; has a played / not-played toggle)</li>
+<li><a href="./04-day-screen.html">04 &mdash; standings on the archive day screen</a></li>
 <li><a href="./05-bottom-sheet.html">05 &mdash; glyph on played rows, opens a bottom sheet</a></li>
 <li><a href="./06-date-stepper.html">06 &mdash; the Leaderboard view steps through dates</a></li>
 </ul>
-<p>Static renders and the measurement table are in the parent folder.</p>
-</main>
-<script>
-
-</script>
-</body>
-</html>
+<p>Stills and both measurement tables are in the parent folder.</p></main>
+</body></html>
