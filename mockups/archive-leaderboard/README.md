@@ -4,17 +4,24 @@ Six places a past date's Leaderboard could live, once the Archive is allowed to
 show one. The decision is **where it goes**, not what it contains — every
 variant shows the same four-row board.
 
-> **Chosen: 01, the per-row chevron**, expanding the standings in place. The
-> label treatment beneath it is the open sub-decision. The five other
-> placements stay filed as the record of what 01 was chosen over.
+> **Chosen: 01, the per-row chevron**, expanding the standings in place, with
+> label treatment 01c (labelled on played rows only). The five other placements
+> stay filed as the record of what 01 was chosen over.
 >
-> Two further things are already
-> settled and constrain every option below: a past Leaderboard shows the
-> **final standings among those who played the date while it was live** (archive
-> catch-up runs never appear, which falls out of the existing late-result rule),
-> and **any friend may see any past date**, which reverses the window posture
-> recorded in `packages/api-contract/src/leaderboard.ts` and the "one day at a
-> time" property in `CONCEPTS.md`.
+> Two further things are settled and constrain every option below. A past
+> Leaderboard shows the **final standings among those who played the date while
+> it was live** — archive catch-up runs never appear, which falls out of the
+> existing late-result rule. And a past date's standings are visible **to a
+> viewer who holds a result for that date**, which is the existing per-date
+> gate kept as-is; only the current-puzzle window check goes. That still
+> reverses the "one day at a time" property in `CONCEPTS.md` and the window
+> posture in `packages/api-contract/src/leaderboard.ts`.
+>
+> An earlier draft of this README recorded the wider rule *any friend may see
+> any past date*. That was superseded once 01c was chosen: scoping the control
+> to played rows leaves nothing able to request a date the viewer never played,
+> so the wider permission bought nothing. See
+> `docs/plans/2026-09-03-001-feat-archive-past-leaderboards-plan.md`.
 
 **Real renders, not drawings.** Each variant was injected into the running app
 (Vite dev server, never `vite preview`) at a Pixel 7 viewport — 412x839, DPR
