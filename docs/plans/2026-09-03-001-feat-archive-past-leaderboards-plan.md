@@ -15,7 +15,7 @@ execution: code
 
 - **Objective.** Let a player see how a past day's puzzle went among their friends, from the Archive row for that day, for any date they themselves played.
 - **Product authority.** The Product Contract below is authoritative for what gets built. This plan owns how. Where research contradicted a product decision it appears as an explicit Key Technical Decision, never as a silent rewrite.
-- **Product Contract preservation.** Unchanged. Every R/A/F/AE ID and its text carries forward verbatim. Research did widen the *implementation* beyond what the contract implied — R12 and R13 need a wire-format change (KTD3), and reusing the leaderboard row safely needs a component extraction (KTD4) — but no requirement was altered to accommodate either. Review added AE8 so R17 carries the enforcement its siblings already had; no existing ID or text changed.
+- **Product Contract preservation.** Unchanged. Every R/A/F/AE ID and its text carries forward verbatim. Research did widen the *implementation* beyond what the contract implied — R12 and R13 need a wire-format change (KTD3), and reusing the leaderboard row safely needs a component extraction (KTD4) — but no requirement was altered to accommodate either. Review added two entries and changed none: AE8, so R17 carries the enforcement its siblings already had, and R18, which keeps the control off Open Beta rows after review found the frozen-standings argument does not hold there. No existing ID or text changed.
 - **Authority hierarchy.** Product Contract > Planning Contract > Implementation Units. Repo conventions in `AGENTS.md` and the cardinal invariants it names override any unit detail that conflicts with them.
 - **Execution profile.** Mostly additive. One conjunct is deleted from a live gate (U3); one behaviour-preserving refactor moves an existing component (U4). The current-day Leaderboard's ranked output does not change; its invite explainer copy does (U8).
 - **Open blockers.** None. Q1 is resolved by KTD6; Q2 through Q4 are resolved by KTD5 and U6.
@@ -79,6 +79,7 @@ What is lost meanwhile is small but real: on the day itself a player sees a part
 - R7. The control's accessible name identifies the date it belongs to, so the list does not present many identically named controls.
 - R8. The control reports whether its standings are currently expanded.
 - R9. Reaching for the control does not navigate the viewer away from the Archive list. The control is adjacent to the row's own link, so the two need enough separation that an imprecise tap does not cost the reader their place. See Q1.
+- R18. An Archive row for an Open Beta date carries no Leaderboard control, whether or not the viewer played it.
 
 **The standings panel**
 
@@ -144,7 +145,7 @@ The rendered layout is not diagrammed here. Five treatments of the control were 
 
 **Deferred for later**
 
-- A rank shown on the Archive row itself, without expanding. It is the thing most likely to make a player want to open a board, and it is close to free to render — but computing it for every listed date means reading every friend's result for every played date on each Archive load, against one board fetch for one date here. Worth revisiting once there is evidence the panel gets used.
+- A rank shown on the Archive row itself, without expanding. It is the thing most likely to make a player want to open a board, and it is close to free to render — but computing it for every listed date means reading every friend's result for every played date on each Archive load, against one board fetch for one date here. Worth revisiting once the panel-open counter added in U9 shows the panel is used.
 - Any surface that shows standings for a date the viewer never played. The gate permits none today and the chosen control asks for none.
 - The all-player average on a past board. The current-day board does not carry it either; adding it here would be a new decision, not a carry-over.
 
@@ -187,7 +188,9 @@ The rendered layout is not diagrammed here. Five treatments of the control were 
 
 ### Key Technical Decisions
 
-- KTD1. **Frozen standings ride the existing late-result rule; no new exclusion logic.** `displayableResult` already returns null for a late row on a non-beta date, and every Archive submission records late, so widening the route to past dates cannot admit a catch-up run to the ranking. (session-settled: user-directed — chosen over a living board that ranks every play together: a ranking across people who played on different days is not a comparison. Instantiates the Product Contract's frozen-standings decision.)
+- KTD1. **Frozen standings ride the existing late-result rule on official dates, and Open Beta dates are kept off the surface entirely.** `displayableResult` returns null for a late row, so a catch-up run contributes no board fields and cannot enter a ranking — on an official date. The same line reads `row.late && !isBetaDate(date)`, so a beta date displays late results by design, and `archiveDates` deliberately keeps beta dates a player actually played. Special-casing the shared display rule was rejected: the archive recap depends on exactly that behaviour, and a second place judging lateness is the drift `boardResult.ts` exists to prevent. Instead the control is scoped away from beta rows (R18). Open Beta results never counted toward anything, so a ranking of them was the least valuable board on offer.
+
+  One residual is accepted rather than closed: the route would still assemble a beta board if asked for one directly, because the gate is per-date and not per-era. No product surface asks, and the plan does not add a second era check to the route to prevent a request nothing makes. (session-settled: user-directed — chosen over a living board that ranks every play together: a ranking across people who played on different days is not a comparison. Instantiates the Product Contract's frozen-standings decision.)
 
 - KTD2. **The window check goes; the per-viewer gate stays.** `showResults` becomes `viewerPlayed` alone. (session-settled: user-directed — chosen over opening every past date to any friend: the chosen control only ever asks for dates the viewer played, so the wider permission had no surface that could reach it.)
 
@@ -235,7 +238,7 @@ The branch that does not exist today is I. Reaching it requires `boardResult` to
 
 ### Sequencing
 
-U1 through U3 are the server side and land first, in order. U4 and U5 are the client row; U4 depends only on U1, and U5 follows U4. U6 needs both sides. U7 follows U6. U8 is independent of all of them but must ship in the same release as U3.
+U1 through U3 are the server side and land first, in order. U4 and U5 are the client row; U4 depends only on U1, and U5 follows U4. U6 needs both sides. U7 and U9 follow U6. U8 is independent of all of them but must ship in the same release as U3.
 
 ---
 
@@ -321,10 +324,10 @@ U1 through U3 are the server side and land first, in order. U4 and U5 are the cl
 ### U6. The Archive row control and standings panel
 
 - **Goal.** Put a labelled control on played Archive rows that expands that date's standings in place.
-- **Requirements.** R5, R6, R7, R8, R9, R10, R11, R14.
+- **Requirements.** R5, R6, R7, R8, R9, R10, R11, R14, R18.
 - **Dependencies.** U3, U5.
 - **Files.** `apps/web/src/archive/ArchiveView.tsx`, `apps/web/src/archive/archive.css`, `apps/web/test/archive.test.tsx`
-- **Approach.** The control renders only for a signed-in viewer — the Archive list itself works signed out via the anonymous identity, but the leaderboard route requires a session, so an anonymous player must see no control rather than one that opens to a 401. A played row's `<li>` then gains a flex wrapper holding the existing link plus a sibling button — the button cannot nest inside the row link, and a tap on it would otherwise navigate. Unplayed rows keep their current single-child structure. The panel is a component owning its own loading, error and ready state, calling the existing date-parameterized fetch from the toggle handler rather than on mount, and staying mounted while collapsed. Its empty state must not reuse the current-day board's onboarding copy, which invites the reader to share an invite link that is not on this screen. Its loading state is one or two compact skeleton lines sized to a standings row, not the archive list's full-width row skeletons; its error state carries short in-panel copy and a bare retry button, and must not use the shared actions wrapper, which the stylesheet gives viewport-bottom treatment below 480px. An open panel adds roughly 166px of vertical scroll at the reference viewport; that is accepted.
+- **Approach.** The control renders only for a signed-in viewer on a played, official date. The Archive list itself works signed out via the anonymous identity, but the leaderboard route requires a session, so an anonymous player must see no control rather than one that opens to a 401; and an Open Beta row carries none either (R18), because the late-result rule does not exclude catch-up runs there. A played row's `<li>` then gains a flex wrapper holding the existing link plus a sibling button — the button cannot nest inside the row link, and a tap on it would otherwise navigate. Unplayed rows keep their current single-child structure. The panel is a component owning its own loading, error and ready state, calling the existing date-parameterized fetch from the toggle handler rather than on mount, and staying mounted while collapsed. Its empty state must not reuse the current-day board's onboarding copy, which invites the reader to share an invite link that is not on this screen. Its loading state is one or two compact skeleton lines sized to a standings row, not the archive list's full-width row skeletons; its error state carries short in-panel copy and a bare retry button, and must not use the shared actions wrapper, which the stylesheet gives viewport-bottom treatment below 480px. An open panel adds roughly 166px of vertical scroll at the reference viewport; that is accepted.
 - **Execution note.** `apps/web/test/archive.test.tsx` throws on any unmocked fetch, so adding a panel that calls `/leaderboard` and `/me` turns the existing archive tests red before a single assertion is written. Add both mock branches first.
 - **Patterns to follow.** `mockups/archive-leaderboard/prototype/01c-label-played-only.html` holds the chosen CSS and markup restructure, including the `aria-label` and `aria-expanded` handling; the archive list's own three-state Switch is the model for the panel's loading and error states. The global element-level button rule dresses every button as a padded pill, so the control must undo background, border, radius and padding explicitly — and its hover and active rules too. That last part is not tidiness: the global hover paints a button in the accent colour, which is the same signal the prototype uses for expanded, so an unreset hover makes a collapsed control indistinguishable from an open one. Reserve accent for the expanded state and express hover as a background tint, matching the row link. The control also needs its own inset focus treatment, because the global focus ring is drawn outside the element and the list clips it. Adopt the prototype's CSS with its hardcoded transition durations swapped for the motion-duration token the same stylesheet already uses, so the caret respects reduced-motion preferences.
 - **Test scenarios.**
@@ -337,6 +340,7 @@ U1 through U3 are the server side and land first, in order. U4 and U5 are the cl
   - A failed fetch renders an error state inside the panel and leaves the rest of the list usable.
   - The control is a sibling of the row link inside the row wrapper, not a descendant of it. (Geometry is asserted in U7: this suite runs under jsdom, which performs no layout, so every measured rect here would read zero.)
   - A signed-out viewer with archive results sees no control on any row.
+  - Covers R18. A played Open Beta row carries no control, while a played official row beside it does.
   - Expanding a second row leaves the first row's panel expanded with its own board.
 - **Verification.** `pnpm test` passes; the panel opens, closes and reopens without a second request.
 
@@ -371,6 +375,21 @@ U1 through U3 are the server side and land first, in order. U4 and U5 are the cl
   - Test expectation beyond those: none for `CONCEPTS.md` — it carries no assertions.
 - **Verification.** `pnpm test` passes; no remaining text in `CONCEPTS.md` or the contract states that archive dates have no Leaderboard, and no player-facing text says a connection grants only the current day.
 
+### U9. Count panel opens
+
+- **Goal.** Produce the usage signal the deferred Archive-row rank is gated on, so that revisit has a trigger rather than a wish.
+- **Requirements.** None directly. It exists because this feature rests on one player's remark and reverses two written decisions; without a counter there is no basis for later keeping, extending or retiring it.
+- **Dependencies.** U6.
+- **Files.** `packages/api-contract/src/counters.ts`, `apps/web/src/analytics.ts`, `apps/web/src/archive/ArchiveView.tsx`, `services/api/src/counters/routes.ts`, `services/api/test/counters.test.ts`
+- **Approach.** Add a member to `BeaconKind` for a panel open and fire it from the panel's toggle handler through the existing fire-and-forget beacon path — the same one the share-tap and visit signals already use, which swallows every failure so analytics can never affect play. Surface the daily total as a new field on `OwnerStatsDay` beside `shareTaps` and `day2Returns`. Fire on open only, not on collapse.
+- **Patterns to follow.** `postBeacon` in `apps/web/src/analytics.ts`; the existing per-day counter aggregation in `services/api/src/counters/routes.ts`. Note the contract's standing rule that the client never sends a derived kind — it reports the event, and the server decides what to make of it.
+- **Test scenarios.**
+  - Expanding a panel fires exactly one beacon of the new kind.
+  - Collapsing fires none, and reopening a retained panel fires none — the count measures opens the viewer asked for, not renders.
+  - A failed beacon request leaves the panel working and throws nothing.
+  - The owner stats response carries the new per-day field, zero on a day with no opens.
+- **Verification.** `pnpm test` passes; a day's opens appear in the owner stats payload.
+
 ---
 
 ## Verification Contract
@@ -398,7 +417,7 @@ Falsification, before the result is trusted:
 |---|---|
 | Past standings reachable | A played Archive row expands to that date's ranked board; an unplayed row offers nothing |
 | Gate intact | A date the viewer has not played returns no board fields, and no client surface asks for one |
-| Frozen | An archive catch-up run never enters a ranking, proven at the rule and at the route |
+| Frozen | An archive catch-up run never enters a ranking on any board the product surfaces, proven at the rule and at the route; Open Beta rows carry no control, so the one date class the rule does not cover is never shown |
 | No false claims | No row states a late player did not play, and no row renders blank where a result exists |
 | Written doctrine matches behaviour | No text in `CONCEPTS.md` or the contract says archive dates have no Leaderboard |
 | Player-facing copy true | No player-facing text says a friend connection grants only the current day's leaderboard |
