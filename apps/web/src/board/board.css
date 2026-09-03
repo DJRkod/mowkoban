@@ -8,11 +8,52 @@
  * shell.css) gates the player slide and the rejection shake.
  * ========================================================================== */
 
+/* Wrapper around the lawn and its pad (Board.tsx). Invisible in portrait:
+ * `display: contents` means the frame and pad lay out as direct children of
+ * whatever section mounted the Board, exactly as before this existed. The
+ * landscape rule at the bottom of this file is the only place it becomes a
+ * real box. */
+.board-play {
+  display: contents;
+}
+
 .board-frame {
   width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
+  /* Absorb the play column's leftover height, and become a size container so
+   * the lawn below can express its width in terms of that height (100cqh).
+   *
+   * A flex item defaults to min-height:auto, which refuses to shrink below its
+   * content -- that would push the arrow pad off-screen instead of trimming the
+   * lawn. The floor rule immediately below replaces that default with an
+   * explicit one, so no `min-height: 0` is written here: it would be dead,
+   * losing to the very next rule. Landscape (bottom of this file) does set
+   * `min-height: 0`, where it is load-bearing -- the frame has to shrink freely
+   * beside the pad -- and R11's minimum-lawn assertion replaces the floor as
+   * the thing that fails. */
+  flex: 1;
+  container-type: size;
+}
+
+/* A floor on the lawn, so "make room for the controls" can never shrink the
+ * board into something unplayable.
+ *
+ * 40dvh, not 45. At 45 the floor was the binding constraint on a 320x568
+ * screen -- the lawn sat exactly on it and the column overflowed by 19px, so
+ * the floor meant to protect the board was instead pushing the pad off the
+ * bottom. Nothing above 568px tall reaches the floor at all (a 375x667 phone
+ * settles at 312px against a 267px floor), so this only changes the smallest
+ * screens, and there it trades ~28px of lawn for a reachable pad. */
+.board-frame {
+  /* Height a transient sibling in the play column has borrowed from the floor.
+   * Zero normally; the attempt surface raises it while the closing-soon notice
+   * is up (attempt.css). The floor is a LIMIT, not a target -- raising this
+   * does not shrink the lawn, it only lets the lawn keep trimming instead of
+   * the column overflowing and taking the pad off screen with it. */
+  --lawn-floor-give: 0px;
+  min-height: calc(min(40dvh, 320px) - var(--lawn-floor-give));
 }
 
 .board {
@@ -21,12 +62,30 @@
   flex-direction: column;
   gap: 0;
   aspect-ratio: calc(var(--cols) / var(--rows));
-  /* Fill the width, but never taller than the space above the .actions row. */
-  width: min(
-    100%,
-    var(--content-max-width, 40rem),
-    calc((100dvh - var(--topbar-height, 3.25rem) - 9rem) * var(--cols) / var(--rows))
-  );
+  /* Fit the frame on BOTH axes: as wide as the column allows, but never wider
+   * than the frame's own height converted through the aspect ratio.
+   *
+   * This used to subtract a hardcoded reserve from 100dvh via --topbar-height.
+   * That token is 3.25rem, but the topbar WRAPS to two rows on a phone and
+   * really renders ~99px, so the arithmetic was wrong by ~47px on exactly the
+   * viewports it mattered on — and it could not know how tall the arrow pad
+   * below it is. `100cqh` measures the frame instead of guessing at the
+   * chrome above it.
+   *
+   * It has to be expressed as a WIDTH. Constraining height instead
+   * (`max-height: 100%`) squashes the lawn out of square: with a definite width
+   * and an aspect-ratio, clamping the height does not narrow the box, it just
+   * makes it shorter than it is wide.
+   *
+   * The base below is the two-argument form, and the cqh term is added only
+   * behind @supports. That guard is load-bearing, not decoration: the value
+   * contains var(), so in an engine without container queries the declaration
+   * parses fine and then fails at COMPUTED-VALUE time, which resets width to
+   * its initial `auto` — and, because it is valid at parse time, it also wins
+   * the cascade over any earlier declaration in the same rule. The usual
+   * two-declaration fallback therefore does not work here; only @supports
+   * keeps the unsupported engine on a working width. */
+  width: min(100%, var(--content-max-width, 40rem));
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -36,6 +95,16 @@
   overflow: hidden;
   box-shadow: var(--shadow-card, 0 10px 30px rgb(0 0 0 / 12%));
   outline-offset: 2px;
+}
+
+/* The height half of the fit, added only where container queries exist. In an
+ * engine without them the lawn keeps the width rule above — narrower than
+ * ideal on a short viewport, but present and square, rather than collapsing to
+ * `auto` inside .board-frame's centred column. */
+@supports (container-type: size) {
+  .board {
+    width: min(100%, var(--content-max-width, 40rem), calc(100cqh * var(--cols) / var(--rows)));
+  }
 }
 
 .board--disabled {
@@ -203,6 +272,105 @@
   }
 }
 
+/* ==========================================================================
+ * ARROW PAD — on-screen direction controls for touch play.
+ * Design: mockups/arrow-pad variant 07 ("pixel-art cross"), chosen so the
+ * controls read as part of the game rather than as page chrome: square
+ * corners, a hard border and an offset drop shadow, against the app's soft
+ * round UI pills.
+ * ========================================================================== */
+
+.arrowpad {
+  /* Keys scale with the screen but never below the app's 44px minimum hit
+   * area, so the pad gives height back on a short phone instead of squeezing
+   * the lawn to nothing. 64px (the mockup's size) is the cap, not the target:
+   * bigger buys no accuracy and costs board. */
+  --arrowpad-key: clamp(44px, 8dvh, 64px);
+  display: grid;
+  grid-template-columns: repeat(3, var(--arrowpad-key, 64px));
+  grid-template-rows: repeat(3, var(--arrowpad-key, 64px));
+  gap: 10px;
+  justify-content: center;
+  /* Clears the shadow on the bottom row, and keeps the pad well away from the
+   * action row beneath it — accidental Undo is the mis-tap that actually costs
+   * the player something (mockups/arrow-pad/README.md). */
+  margin-block: calc(var(--space, 0.75rem) * 0.5) calc(var(--space, 0.75rem) * 1.5);
+  /* Never shrinks. The lawn above it is the flexible element; the controls are
+   * the fixed one, which is the whole point — targets that stay thumb-sized on
+   * a 16x16 board where a tile is ~22px (issue #23). */
+  flex: none;
+}
+
+/* The centre stays empty: it is the dead zone that makes a mis-aimed thumb
+ * land on nothing rather than on the opposite direction. */
+.arrowpad__key--u {
+  grid-area: 1 / 2;
+}
+.arrowpad__key--l {
+  grid-area: 2 / 1;
+}
+.arrowpad__key--r {
+  grid-area: 2 / 3;
+}
+.arrowpad__key--d {
+  grid-area: 3 / 2;
+}
+
+.arrowpad__key {
+  width: var(--arrowpad-key, 64px);
+  height: var(--arrowpad-key, 64px);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  line-height: 1;
+  font-size: 1.5rem;
+  font-weight: 700;
+  border: 3px solid var(--color-text);
+  border-radius: 0; /* square, like the pixel art */
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+  box-shadow: 4px 4px 0 var(--color-text);
+  /* No 300ms tap delay, and the browser never claims the gesture for zoom. */
+  touch-action: manipulation;
+  transition:
+    background-color var(--motion-duration) ease,
+    translate var(--motion-duration) ease,
+    box-shadow var(--motion-duration) ease;
+}
+
+/* Pressed: the key travels into its own shadow, so the button reads as
+ * physically depressed. Gated by the shared motion token like every other
+ * animation in the app. `transform: none` cancels the global button rule's
+ * 1px nudge, which would otherwise fight the translate. */
+.arrowpad__key:active:not(:disabled) {
+  translate: 4px 4px;
+  transform: none;
+  box-shadow: 0 0 0 var(--color-text);
+  background: var(--color-accent-strong);
+}
+
+/* The global button rule lifts on hover and tints toward the accent; both
+ * fight this palette (the key is already accent-filled), so restate them. */
+.arrowpad__key:hover:not(:disabled) {
+  background: var(--color-accent-strong);
+  border-color: var(--color-text);
+  color: var(--color-accent-contrast);
+}
+
+.arrowpad__key:disabled {
+  opacity: 0.4;
+  box-shadow: 2px 2px 0 var(--color-text);
+}
+
+/* Desktop has a keyboard; the pad is touch ergonomics, not a second nav. It
+ * stays available for pointer users but stops eating vertical space where the
+ * board could use it. */
+@media (min-width: 768px) {
+  .arrowpad {
+    --arrowpad-key: 52px;
+  }
+}
+
 /* Visually hidden (screen-reader only) live region. */
 .visually-hidden {
   position: absolute;
@@ -214,4 +382,68 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* ==========================================================================
+ * LANDSCAPE — lawn beside the pad instead of above it.
+ *
+ * Stacked, the play column overflows on every common phone held sideways
+ * (measured 217px on a 667x375 viewport), which puts the pad below the fold.
+ * The lawn carries `touch-action: none`, so the gesture a player would use to
+ * scroll down to it is classified as a swipe instead — dragging to reach the
+ * controls spends scored moves. Landscape has width to spare, so using it
+ * removes the overflow rather than mitigating it: with nothing to scroll,
+ * there is no failed-scroll-becomes-a-move case left.
+ *
+ * `.board-play` is the only element that changes shape. Because Board always
+ * renders the frame and pad as siblings inside it, one rule covers all three
+ * playing surfaces even though their DOM shapes differ.
+ * ========================================================================== */
+/* The pad's bottom margin buys separation from an action row. The daily board
+ * has no action row while playing, and on a short viewport those pixels are
+ * the difference between fitting and scrolling -- and a scrolling play surface
+ * is the defect this whole layout exists to remove. */
+@media (max-height: 820px) and (max-width: 1000px) {
+  .arrowpad {
+    margin-block: calc(var(--space, 0.75rem) * 0.25) calc(var(--space, 0.75rem) * 0.5);
+  }
+}
+
+@media (orientation: landscape) and (max-height: 700px) {
+  .board-play {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space, 0.75rem);
+    /* Claim the column's leftover height and pass it to the frame, which is
+     * still the only element allowed to shrink. */
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* The frame takes the leftover width and the row's full height; the lawn
+   * then derives its width from that height through 100cqh, so it is
+   * height-limited here rather than width-limited.
+   *
+   * The floor is given up only where a pad is present to need the room. On the
+   * finished board there is no pad, so dropping the floor there bought nothing
+   * and cost the lawn: it fell to 114px on a 568x320 screen, which is 7px tiles
+   * on a fifth-Sunday 16x16 board -- unreadable on the one surface whose whole
+   * job is reviewing the route you just drew. */
+  .board-play:has(.arrowpad) > .board-frame {
+    min-height: 0;
+  }
+
+  .board-play > .board-frame {
+    flex: 1;
+    align-self: stretch;
+  }
+
+  /* The pad never shrinks. The lawn is the flexible element; the controls are
+   * the fixed one, which is the whole point. */
+  .board-play > .arrowpad {
+    flex: none;
+    margin-block: 0;
+  }
 }

@@ -98,6 +98,16 @@ Ordering is the server's, not the client's: moves ascending, then elapsed time, 
 
 ## Presentation
 
+### Lawn
+The square of tiles a player mows — the playfield as rendered, distinct from the frame that reserves room for it on screen. The calendar serves only square boards, and the lawn is sized to fit its frame on both axes rather than being scaled per tile, so two lawns of the same rendered size can hold very different numbers of tiles.
+
+That is why board legibility is a question about tile size and never about lawn size. A lawn can clear a generous size floor and still render tiles too small to read, because the floor is satisfied identically by the smallest weekday board and the largest the Sunday ramp serves. Anything asserting the board is playable has to divide by the largest board that can appear, not measure the lawn.
+
+### Arrow pad
+On-screen directional keys for touch play, shown with the lawn on the surfaces where a player is making moves. Strictly additive: swiping the lawn, tapping a neighbouring tile, and the keyboard all keep working, so a player who never reaches for it is unaffected.
+
+Each playing surface opts in explicitly — the pad does not follow from whether the board happens to be interactive — and the Recap never carries one, being a review surface rather than a playing one. On viewports too short to stack the lawn and the pad, the pad is the fixed element the layout is solved around, because the lawn can be trimmed and still be usable while a control below the fold cannot be reached at all.
+
 ### Theme
 A complete, named visual identity for the game: every board sprite slot (tiles, fences, the mower) plus UI tint tokens in both light and dark variants. A theme is all-or-nothing — partial sprite sets are not registrable. Theme art is never AI-generated. "PH" (placeholder) is the original theme; the color-inverted PH used to test switching in dev is a test theme, excluded from production builds.
 

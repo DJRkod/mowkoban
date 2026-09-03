@@ -6,10 +6,15 @@
  * before any test starts. Shared fields live in playwright.shared.ts.
  */
 import { defineConfig } from '@playwright/test';
-import { sharedE2eConfig, sharedWebServer } from './playwright.shared';
+import { sharedE2eConfig, shortViewportProjects, sharedWebServer } from './playwright.shared';
+
+const shared = sharedE2eConfig(4173);
 
 export default defineConfig({
-  ...sharedE2eConfig(4173),
+  ...shared,
+  /* Short/landscape viewports run only here. The dev harness is theme-only,
+   * and the bench harness serves a different artifact entirely. */
+  projects: [...shared.projects, ...shortViewportProjects()],
   /* Specs whose behaviour only exists in another build, each with its own
    * harness. Every entry here is the same rule: a config whose webServer
    * builds one artifact cannot exercise behaviour that lives in another.
