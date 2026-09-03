@@ -11,7 +11,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@solidjs/testing-library';
 import type { Level } from '@mowkoban/game-core/engine';
-import type { ResultListEntry } from '@mowkoban/api-contract';
+import type { LeaderboardEntry, LeaderboardResponse, ResultListEntry } from '@mowkoban/api-contract';
 import { ArchiveView } from '../src/archive/ArchiveView';
 import { currentPuzzleDate, isRouteRevealed } from '../src/attempt/date';
 import { archiveDates } from '../src/archive/dates';
@@ -37,6 +37,13 @@ let failListOnce: boolean;
 /** When set, GET /results stalls until resolved (for the loading state). */
 let holdList: { resolve: () => void } | null;
 let fetchCalls: string[];
+/** What GET /me reports. The archive list works signed out, but the per-row
+ * leaderboard control does not — GET /leaderboard requires a session. */
+let signedIn: boolean;
+/** Per-date GET /leaderboard bodies; any date not listed serves an empty board. */
+let boards: Record<string, LeaderboardResponse>;
+/** Dates whose GET /leaderboard fails, for the panel's error state. */
+let failBoard: Set<string>;
 
 function response(status: number, body: unknown): Response {
   return { ok: status >= 200 && status < 300, status, json: async () => body } as unknown as Response;
@@ -48,6 +55,14 @@ function stubFetch() {
     'fetch',
     vi.fn(async (url: string) => {
       fetchCalls.push(url);
+      if (url.endsWith('/me')) return response(200, { signedIn });
+      if (url.includes('/leaderboard')) {
+        const date = url.split('date=')[1]!;
+        if (failBoard.has(date)) {
+          return response(500, { code: 'server-error', message: 'boom', retryable: true });
+        }
+        return response(200, boards[date] ?? { date, viewerPlayed: true, entries: [] });
+      }
       if (url.includes('/results')) {
         if (failListOnce) {
           failListOnce = false;
@@ -101,6 +116,9 @@ beforeEach(() => {
   listEntries = [];
   failListOnce = false;
   holdList = null;
+  signedIn = true;
+  boards = {};
+  failBoard = new Set();
   stubFetch();
 });
 
@@ -348,5 +366,351 @@ describe('archive route reveal (R8/AE8)', () => {
     listEntries = [{ date: TODAY, moves: 4, optimalMoves: 2, late: false }] as ResultListEntry[];
     expect(archiveDates(currentPuzzleDate(), [TODAY])).not.toContain(TODAY);
     expect(isRouteRevealed(TODAY, Date.now())).toBe(false);
+  });
+});
+
+/* U6: the per-row Leaderboard control and the standings it discloses.
+ *
+ * Geometry is deliberately absent from every case below: this suite runs under
+ * jsdom, which performs no layout, so every getBoundingClientRect() reads zero
+ * and a "44px hit area" assertion here would pass no matter what the stylesheet
+ * said. The measured 44px and the 8px gutter are asserted in the Playwright
+ * spec instead; what is testable here is structure, naming and behaviour. */
+describe('archive row leaderboards (U6)', () => {
+  /** A board entry with the fields the wire type requires but a case rarely
+   * cares about (`late` is required and `result` is nullable-by-default). */
+  function boardEntry(over: Partial<LeaderboardEntry> & { displayName: string }): LeaderboardEntry {
+    return { you: false, result: null, late: false, ...over };
+  }
+
+  function played(date: string, over: Partial<ResultListEntry> = {}): ResultListEntry {
+    return { date, moves: 4, optimalMoves: 2, late: false, ...over };
+  }
+
+  function leaderboardCalls(): string[] {
+    return fetchCalls.filter((url) => url.includes('/leaderboard'));
+  }
+
+  /* R5, R6 / AE2. */
+  it('puts a Leaderboard control on a played row, and none on an unplayed one', async () => {
+    listEntries = [played(YESTERDAY)];
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+
+    const button = await r.findByRole('button', { name: `Leaderboard for ${YESTERDAY}` });
+    expect(button.closest('[data-date]')!.getAttribute('data-date')).toBe(YESTERDAY);
+    expect(button.textContent).toMatch(/leaderboard/i);
+
+    // The unplayed neighbour is unchanged: no control, still offering play.
+    const unplayed = r.container.querySelector('[data-date="2026-09-12"]')!;
+    expect(unplayed.querySelector('button')).toBeNull();
+    expect(unplayed.textContent).toMatch(/play/i);
+  });
+
+  /* R18. The late-result exclusion that makes a past board trustworthy does not
+   * apply on beta dates, so a beta board could rank an archive catch-up run.
+   * The control never appears there — played or not. */
+  it('offers no control on a played Open Beta date, while a played official date has one', async () => {
+    listEntries = [played('2026-08-18', { late: true }), played('2026-08-16', { beta: true })];
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    await r.findByRole('button', { name: 'Leaderboard for 2026-08-18' });
+
+    // Precondition: the played beta row really is on screen (archiveDates keeps
+    // played pre-launch dates), so its missing control is a decision, not an
+    // absent row.
+    const betaRow = r.container.querySelector('[data-date="2026-08-16"]')!;
+    expect(betaRow.textContent).toContain('+2');
+    expect(betaRow.querySelector('button')).toBeNull();
+  });
+
+  /* R7, R8 / AE7. */
+  it('names each control after its own date and follows its own panel with aria-expanded', async () => {
+    listEntries = [played(YESTERDAY), played('2026-09-12')];
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+
+    const first = await r.findByRole('button', { name: `Leaderboard for ${YESTERDAY}` });
+    const second = r.getByRole('button', { name: 'Leaderboard for 2026-09-12' });
+    // Two controls, two distinct accessible names — the point of R7.
+    expect(first).not.toBe(second);
+
+    expect(first.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(first);
+    expect(first.getAttribute('aria-expanded')).toBe('true');
+    expect(second.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(first);
+    expect(first.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  /* R10. The panel opens inside the list, below the row's own content. */
+  it('leaves the row date and result visible above the expanded panel', async () => {
+    listEntries = [played(YESTERDAY)];
+    boards[YESTERDAY] = {
+      date: YESTERDAY,
+      viewerPlayed: true,
+      entries: [
+        boardEntry({
+          displayName: 'Alice',
+          friendId: 'f1',
+          result: { moves: 3, optimalMoves: 2, timeMs: 20000 },
+        }),
+        boardEntry({
+          displayName: 'Mo',
+          you: true,
+          result: { moves: 4, optimalMoves: 2, timeMs: 31000 },
+        }),
+      ],
+    };
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    fireEvent.click(await r.findByRole('button', { name: `Leaderboard for ${YESTERDAY}` }));
+
+    const row = r.container.querySelector(`[data-date="${YESTERDAY}"]`)!;
+    const panel = await vi.waitFor(() => {
+      const el = row.querySelector('[data-testid="archive-standings"]')!;
+      expect(el.textContent).toContain('Alice');
+      return el;
+    });
+
+    expect(panel.hasAttribute('hidden')).toBe(false);
+    // The row still says what it said before: its date, and its +N.
+    const link = row.querySelector('a.archive__link')!;
+    expect(link.querySelector('.archive__date')!.textContent).toBe(YESTERDAY);
+    expect(link.querySelector('.archive__result')!.textContent).toContain('+2');
+    // ...and it says it ABOVE the panel, not replaced by it.
+    expect(link.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Frozen history is not a second place friendships are removed.
+    expect(panel.querySelector('.friends__remove')).toBeNull();
+  });
+
+  /* R11. */
+  it("marks the viewer's own row inside the panel, as the current-day board does", async () => {
+    listEntries = [played(YESTERDAY)];
+    boards[YESTERDAY] = {
+      date: YESTERDAY,
+      viewerPlayed: true,
+      entries: [
+        boardEntry({
+          displayName: 'Alice',
+          friendId: 'f1',
+          result: { moves: 3, optimalMoves: 2, timeMs: 20000 },
+        }),
+        boardEntry({
+          displayName: 'Mo',
+          you: true,
+          result: { moves: 4, optimalMoves: 2, timeMs: 31000 },
+        }),
+      ],
+    };
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    fireEvent.click(await r.findByRole('button', { name: `Leaderboard for ${YESTERDAY}` }));
+
+    const you = await vi.waitFor(() => {
+      const el = r.container.querySelector('[data-testid="archive-standings"] .friends__row--you')!;
+      expect(el).toBeTruthy();
+      return el;
+    });
+    expect(you.textContent).toContain('Mo');
+    // The marker is real markup, not a CSS-only rule a screen reader misses.
+    expect(you.querySelector('[data-testid="you-marker"]')).toBeTruthy();
+  });
+
+  /* R14 / AE6. A friend who played the date LATE is still an entry on the wire,
+   * so this is not simply "the response held only my row" — and the copy has to
+   * stay true in that case, which is why it speaks of an ON-TIME result. */
+  it('says nobody ranked, in past-day terms, rather than the invite-a-friend copy', async () => {
+    listEntries = [played(YESTERDAY)];
+    boards[YESTERDAY] = {
+      date: YESTERDAY,
+      viewerPlayed: true,
+      entries: [
+        boardEntry({
+          displayName: 'Mo',
+          you: true,
+          result: { moves: 4, optimalMoves: 2, timeMs: 31000 },
+        }),
+        boardEntry({ displayName: 'Alice', friendId: 'f1', result: null, late: true }),
+      ],
+    };
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    fireEvent.click(await r.findByRole('button', { name: `Leaderboard for ${YESTERDAY}` }));
+
+    const panel = await vi.waitFor(() => {
+      const el = r.container.querySelector('[data-testid="archive-standings"]')!;
+      expect(el.textContent).toMatch(/nobody/i);
+      return el;
+    });
+    expect(panel.textContent).toMatch(/on-time result for this day/i);
+    // Not the current-day board's onboarding line: it points at an invite link
+    // that is nowhere on this screen.
+    expect(panel.textContent).not.toMatch(/no friends yet/i);
+    expect(panel.textContent).not.toMatch(/invite/i);
+
+    /* The note does NOT replace the rows. Alice caught up from the Archive, so
+       R14's claim holds — nobody recorded an ON-TIME result — while R12 still
+       requires her listed and marked late rather than hidden or called
+       not-played. An earlier version rendered the note INSTEAD of the list and
+       satisfied R14 by suppressing exactly the row R12 asks for. */
+    expect(panel.textContent).toContain('Alice');
+    expect(panel.querySelector('[data-testid="late-marker"]')).not.toBeNull();
+    expect(panel.textContent).not.toMatch(/not played yet/i);
+  });
+
+  it('fetches the board once: collapsing and reopening the same row refetches nothing', async () => {
+    listEntries = [played(YESTERDAY)];
+    boards[YESTERDAY] = {
+      date: YESTERDAY,
+      viewerPlayed: true,
+      entries: [
+        boardEntry({
+          displayName: 'Alice',
+          friendId: 'f1',
+          result: { moves: 3, optimalMoves: 2, timeMs: 20000 },
+        }),
+      ],
+    };
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    const button = await r.findByRole('button', { name: `Leaderboard for ${YESTERDAY}` });
+
+    // Collapsed rows cost nothing: seventeen rows must not be seventeen requests.
+    expect(leaderboardCalls()).toHaveLength(0);
+
+    fireEvent.click(button);
+    await vi.waitFor(() => expect(r.container.textContent).toContain('Alice'));
+    expect(leaderboardCalls()).toHaveLength(1);
+
+    fireEvent.click(button); // collapse
+    fireEvent.click(button); // reopen
+    await vi.waitFor(() => expect(button.getAttribute('aria-expanded')).toBe('true'));
+    expect(
+      r.container.querySelector('[data-testid="archive-standings"]')!.textContent,
+    ).toContain('Alice');
+    expect(leaderboardCalls()).toHaveLength(1);
+  });
+
+  it('renders an error inside the panel on a failed board fetch, leaving the list usable', async () => {
+    listEntries = [played(YESTERDAY), played('2026-09-12')];
+    failBoard.add(YESTERDAY);
+    boards['2026-09-12'] = {
+      date: '2026-09-12',
+      viewerPlayed: true,
+      entries: [
+        boardEntry({
+          displayName: 'Alice',
+          friendId: 'f1',
+          result: { moves: 3, optimalMoves: 2, timeMs: 20000 },
+        }),
+      ],
+    };
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    fireEvent.click(await r.findByRole('button', { name: `Leaderboard for ${YESTERDAY}` }));
+
+    const failedPanel = await vi.waitFor(() => {
+      const el = r.container.querySelector(
+        `[data-date="${YESTERDAY}"] [data-testid="archive-standings"]`,
+      )!;
+      expect(el.textContent).toMatch(/couldn.t load/i);
+      return el;
+    });
+    // In-panel retry, not the list-level one: the list itself is fine.
+    expect(failedPanel.querySelector('button')).toBeTruthy();
+    expect(r.queryByTestId('archive-error')).toBeNull();
+    expect(r.getByTestId('archive-list').querySelectorAll('[data-date]').length).toBeGreaterThan(1);
+
+    // The rest of the list still works.
+    fireEvent.click(r.getByRole('button', { name: 'Leaderboard for 2026-09-12' }));
+    await vi.waitFor(() =>
+      expect(
+        r.container.querySelector(
+          '[data-date="2026-09-12"] [data-testid="archive-standings"]',
+        )!.textContent,
+      ).toContain('Alice'),
+    );
+
+    // Retry inside the failed panel refetches that date and recovers.
+    failBoard.delete(YESTERDAY);
+    fireEvent.click(failedPanel.querySelector('button')!);
+    await vi.waitFor(() => expect(failedPanel.textContent).not.toMatch(/couldn.t load/i));
+  });
+
+  /* GET /leaderboard requires a session, so an anonymous player must see no
+   * control rather than one that opens straight into a 401. */
+  it('offers no control at all to a signed-out viewer holding archive results', async () => {
+    signedIn = false;
+    listEntries = [played(YESTERDAY), played('2026-09-12')];
+    const r = renderArchive();
+    const list = await r.findByTestId('archive-list');
+    await vi.waitFor(() => expect(fetchCalls.filter((u) => u.endsWith('/me'))).toHaveLength(1));
+
+    expect(list.querySelector(`[data-date="${YESTERDAY}"]`)!.textContent).toContain('+2');
+    expect(r.queryAllByRole('button')).toHaveLength(0);
+    expect(leaderboardCalls()).toHaveLength(0);
+  });
+
+  /* No accordion coordination: rows are independent, so any number may be open. */
+  it('leaves an open row open when a second row is expanded, each with its own board', async () => {
+    listEntries = [played(YESTERDAY), played('2026-09-12')];
+    boards[YESTERDAY] = {
+      date: YESTERDAY,
+      viewerPlayed: true,
+      entries: [
+        boardEntry({
+          displayName: 'Alice',
+          friendId: 'f1',
+          result: { moves: 3, optimalMoves: 2, timeMs: 20000 },
+        }),
+      ],
+    };
+    boards['2026-09-12'] = {
+      date: '2026-09-12',
+      viewerPlayed: true,
+      entries: [
+        boardEntry({
+          displayName: 'Bob',
+          friendId: 'f2',
+          result: { moves: 5, optimalMoves: 2, timeMs: 40000 },
+        }),
+      ],
+    };
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    const first = await r.findByRole('button', { name: `Leaderboard for ${YESTERDAY}` });
+    fireEvent.click(first);
+    await vi.waitFor(() => expect(r.container.textContent).toContain('Alice'));
+
+    fireEvent.click(r.getByRole('button', { name: 'Leaderboard for 2026-09-12' }));
+    await vi.waitFor(() => expect(r.container.textContent).toContain('Bob'));
+
+    const panelFor = (date: string) =>
+      r.container.querySelector(`[data-date="${date}"] [data-testid="archive-standings"]`)!;
+    expect(first.getAttribute('aria-expanded')).toBe('true');
+    expect(panelFor(YESTERDAY).hasAttribute('hidden')).toBe(false);
+    expect(panelFor(YESTERDAY).textContent).toContain('Alice');
+    expect(panelFor(YESTERDAY).textContent).not.toContain('Bob');
+    expect(panelFor('2026-09-12').textContent).toContain('Bob');
+    expect(panelFor('2026-09-12').textContent).not.toContain('Alice');
+  });
+
+  /* R9. A button nested in the row link would be invalid HTML and a tap on it
+   * would navigate to the archive day — the list would vanish under the reader
+   * exactly when they asked to see more of it. */
+  it('renders the control as a sibling of the row link, never inside it', async () => {
+    listEntries = [played(YESTERDAY)];
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    await r.findByRole('button', { name: `Leaderboard for ${YESTERDAY}` });
+
+    const row = r.container.querySelector(`[data-date="${YESTERDAY}"]`)!;
+    const link = row.querySelector('a.archive__link')!;
+    const button = row.querySelector('button')!;
+    expect(link.contains(button)).toBe(false);
+    expect(button.closest('a')).toBeNull();
+    expect(button.parentElement).toBe(link.parentElement);
+    expect(button.getAttribute('type')).toBe('button');
   });
 });
