@@ -150,14 +150,32 @@ async function expectGenerousTargets(page: Page) {
   for (const t of targets) expect(t).toBeGreaterThanOrEqual(MIN_TARGET_PX);
 }
 
+/* Which minute of the day this file measures.
+ *
+ * The daily surface grows an extra element in the last five minutes of a
+ * puzzle's window -- ClosingSoonNotice, CLOSING_SOON_MS -- so an unpinned clock
+ * decides which of two layouts these assertions describe. Unpinned, every guard
+ * here passed all day and failed between 04:55Z and 05:00Z: the layout was only
+ * ever measured without the notice, and the five minutes it is up were the five
+ * minutes nobody looked at. archive.spec.ts and beta.spec.ts pin for the same
+ * reason. Both states are asserted explicitly now, rather than left to whenever
+ * CI happens to run. */
+const QUIET = { at: '2026-09-03T15:00:00Z', today: '2026-09-03' };
+const CLOSING = { at: '2026-09-03T04:57:00Z', today: '2026-09-02' };
+
+async function startDailyAttempt(page: Page, when: { at: string; today: string }) {
+  await page.clock.setFixedTime(new Date(when.at));
+  await installMocks(page, fixture, { today: when.today });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Start' }).click();
+  await expect(page.getByRole('grid')).toBeVisible();
+}
+
 test.describe('arrow pad', () => {
   test('is usable on the daily puzzle: reachable, generous, and it moves the mower', async ({
     page,
   }) => {
-    await installMocks(page, fixture);
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Start' }).click();
-    await expect(page.getByRole('grid')).toBeVisible();
+    await startDailyAttempt(page, QUIET);
 
     const pad = page.getByRole('group', { name: 'Direction controls' });
     await expect(pad).toBeVisible();
@@ -191,10 +209,7 @@ test.describe('arrow pad', () => {
     // Making room for the controls must not collapse or distort the board —
     // an earlier revision of this layout shrank it to 0x0 while every other
     // check still passed.
-    await installMocks(page, fixture);
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Start' }).click();
-    await expect(page.getByRole('grid')).toBeVisible();
+    await startDailyAttempt(page, QUIET);
 
     const board = await page.evaluate(() => {
       const r = document.querySelector('.board')!.getBoundingClientRect();
@@ -233,10 +248,7 @@ test.describe('arrow pad', () => {
   });
 
   test('the finished board is a display surface and has no pad', async ({ page }) => {
-    await installMocks(page, fixture);
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Start' }).click();
-    await expect(page.getByRole('grid')).toBeVisible();
+    await startDailyAttempt(page, QUIET);
 
     for (const d of fixture.directions) {
       await page.getByRole('button', { name: DIRECTION_LABEL[d] }).click();
@@ -263,10 +275,7 @@ const DIRECTION_LABEL: Record<'U' | 'D' | 'L' | 'R', string> = {
  * the landscape query would break a portrait project too. */
 test.describe('landscape', () => {
   test('the lawn and the pad sit side by side with nothing to scroll', async ({ page }) => {
-    await installMocks(page, fixture);
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Start' }).click();
-    await expect(page.getByRole('grid')).toBeVisible();
+    await startDailyAttempt(page, QUIET);
 
     await expectNoSidewaysScroll(page);
     await expectEveryKeyReachable(page);
@@ -309,10 +318,7 @@ test.describe('landscape', () => {
   });
 
   test('the topbar is one row and still clears the 44px hit area', async ({ page }) => {
-    await installMocks(page, fixture);
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Start' }).click();
-    await expect(page.getByRole('grid')).toBeVisible();
+    await startDailyAttempt(page, QUIET);
 
     const m = await page.evaluate(() => {
       const bar = document.querySelector('.topbar')!.getBoundingClientRect();
@@ -386,10 +392,7 @@ test('the lawn survives the finish transition, on every viewport', async ({ page
    * So this does NOT assert a stable width -- that would pin a falsehood. It
    * pins what the player actually needs: the lawn is still on screen, still
    * square, and still big enough to read, and the recap has no pad. */
-  await installMocks(page, fixture);
-  await page.goto('/');
-  await page.getByRole('button', { name: 'Start' }).click();
-  await expect(page.getByRole('grid')).toBeVisible();
+  await startDailyAttempt(page, QUIET);
 
   const playing = await page.evaluate(() => {
     const r = document.querySelector('.board')!.getBoundingClientRect();
@@ -447,10 +450,7 @@ test.describe('replay', () => {
    * tutorial's `complete()` -- so nothing was checking that derivation against
    * a rendered pad. */
   async function enterReplay(page: Page) {
-    await installMocks(page, fixture);
-    await page.goto('/');
-    await page.getByRole('button', { name: 'Start' }).click();
-    await expect(page.getByRole('grid')).toBeVisible();
+    await startDailyAttempt(page, QUIET);
     for (const d of fixture.directions) {
       await page.getByRole('button', { name: DIRECTION_LABEL[d] }).click();
     }
@@ -519,5 +519,44 @@ test.describe('replay', () => {
     for (const key of KEYS) {
       await expect(page.getByRole('button', { name: key })).toBeEnabled();
     }
+  });
+});
+
+/* The last five minutes of a puzzle's window.
+ *
+ * The closing-soon notice is the only element that joins the play column after
+ * the layout has already been solved, and it arrives daily on the surface with
+ * the least room to give. Unguarded it cost a 320x568 phone 57px of scroll and
+ * put the pad 39px below the fold, and took a 568x320 one from 12.3px tiles to
+ * 10.2px on a 16x16 board -- under the floor the lawn's min-height exists to
+ * hold.
+ *
+ * These assert the property rather than the proxy. `expectNoColumnOverflow`
+ * stands in for "nothing the player needs is below the fold", and on the
+ * smallest portrait phone with the notice up the two genuinely part company:
+ * 9px of scroll remains beneath a fully visible pad. Buying those 9px back
+ * costs about 40px of lawn, which puts the largest board under the playability
+ * floor -- a worse trade than a short scroll. So reachability and playability
+ * are asserted directly here, on every viewport, instead. */
+test.describe('closing window', () => {
+  test('the pad stays reachable and the lawn stays playable while the notice is up', async ({
+    page,
+  }) => {
+    await startDailyAttempt(page, CLOSING);
+
+    /* First, because everything below it passes vacuously on a page that never
+     * rendered the notice -- which is exactly how this state went unmeasured. */
+    await expect(page.getByTestId('closing-soon')).toBeVisible();
+
+    await expectNoSidewaysScroll(page);
+    await expectEveryKeyReachable(page);
+    await expectGenerousTargets(page);
+    await expectPlayableLawn(page);
+
+    const padOnScreen = await page.evaluate(() => {
+      const r = document.querySelector('.arrowpad')!.getBoundingClientRect();
+      return r.bottom <= window.innerHeight && r.top >= 0 && r.right <= window.innerWidth;
+    });
+    expect(padOnScreen, 'the pad must stay on screen while the notice is up').toBe(true);
   });
 });

@@ -47,7 +47,13 @@
  * settles at 312px against a 267px floor), so this only changes the smallest
  * screens, and there it trades ~28px of lawn for a reachable pad. */
 .board-frame {
-  min-height: min(40dvh, 320px);
+  /* Height a transient sibling in the play column has borrowed from the floor.
+   * Zero normally; the attempt surface raises it while the closing-soon notice
+   * is up (attempt.css). The floor is a LIMIT, not a target -- raising this
+   * does not shrink the lawn, it only lets the lawn keep trimming instead of
+   * the column overflowing and taking the pad off screen with it. */
+  --lawn-floor-give: 0px;
+  min-height: calc(min(40dvh, 320px) - var(--lawn-floor-give));
 }
 
 .board {
