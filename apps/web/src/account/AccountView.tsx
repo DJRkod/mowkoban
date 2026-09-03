@@ -167,10 +167,26 @@ export const AccountView: Component<{
                     another player's streak, and while it lived, dropping the
                     clause would have shipped a false privacy claim. Copy and
                     payload changed together, which is the only way they stay
-                    honest. `account.test.tsx` asserts the absence. */}
+                    honest. `account.test.tsx` asserts the absence.
+
+                    U8 is the same rule in the widening direction. `GET
+                    /leaderboard` dropped its current-puzzle conjunct, so a
+                    friend now sees your result for ANY date they hold one for,
+                    not just the day everyone is playing. "daily results" was
+                    then an understatement, which is the failure mode nobody
+                    reports — a privacy note that promises less than the payload
+                    delivers still reads as reassuring. So the note names past
+                    days, and `account.test.tsx` asserts their PRESENCE for the
+                    same reason it asserts the streak's absence.
+
+                    The two clauses this note may never lose: nothing beyond the
+                    display name and the results is shared, and no email is ever
+                    stored. Widen the scope here as the payload widens; do not
+                    trade either of those away to shorten the sentence. */}
                 <p class="account__note">
-                  What friends see: only your display name and your daily results (moves and time).
-                  Nothing else. No email is ever stored.
+                  What friends see: only your display name and your results (moves and time), for
+                  any day they have played themselves — past days included. Nothing else. No email
+                  is ever stored.
                 </p>
                 <button type="button" onClick={() => void signOut()}>
                   Sign out

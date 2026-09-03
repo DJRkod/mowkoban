@@ -86,7 +86,8 @@ const InviteBlock: Component<{ token: string; onToken: (token: string) => void }
     <div class="friends__invite">
       <p data-testid="invite-explainer" class="friends__explainer">
         Share your personal invite link to add a friend. When they open it and confirm, you both
-        appear on each other's daily leaderboard. Nothing more.
+        appear on each other's Leaderboard — for the current puzzle and for any past day you have
+        both played. Nothing more.
       </p>
       <code data-testid="invite-link" class="friends__link">
         {inviteUrlFor(props.token)}
@@ -297,7 +298,8 @@ const InviteLanding: Component<{ token: string }> = (props) => {
           <span data-testid="inviter-name" class="friends__name">
             {(state() as { displayName: string }).displayName}
           </span>{' '}
-          invited you to be friends on Mowkoban. You will appear on each other's daily leaderboard.
+          invited you to be friends on Mowkoban. You will appear on each other's Leaderboard for the
+          current puzzle and for any past day you have both played.
         </p>
         <div class="actions">
           <button type="button" onClick={() => void confirm()}>

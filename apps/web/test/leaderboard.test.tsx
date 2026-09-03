@@ -98,6 +98,16 @@ describe('LeaderboardView zero-friends state', () => {
     expect(getByRole('button', { name: /copy/i })).toBeTruthy();
     const explainer = await findByTestId('invite-explainer');
     expect(explainer.textContent).toMatch(/friend/i); // short explainer present
+    // The explainer is the one place a player is told what confirming an
+    // invite hands over, so it tracks the grant. U8 removed the current-puzzle
+    // conjunct from `GET /leaderboard`, widening that grant to every date the
+    // two of them have both played, and the old copy ("each other's daily
+    // leaderboard. Nothing more.") understated it. Both halves are asserted:
+    // the scope must be named, and the word that scoped it to one day must be
+    // gone — a rewrite that added "past" while leaving "daily" in place would
+    // still be telling players something false.
+    expect(explainer.textContent).toMatch(/past/i);
+    expect(explainer.textContent).not.toMatch(/daily/i);
     expect(queryAllByTestId('friend-item')).toHaveLength(0);
   });
 });
@@ -184,6 +194,20 @@ describe('invite landing (#/friends/invite/<token>)', () => {
     const call = calls('/friends/confirm')[0]!;
     expect(call.init?.method).toBe('POST');
     expect(JSON.parse(String(call.init?.body))).toEqual({ token: TOKEN });
+  });
+
+  it('states the widened grant on the screen where consent is actually given (AE8)', async () => {
+    // The explainer tells the INVITER what they are handing out; this sentence
+    // is what the invitee reads immediately before pressing "Add friend", so it
+    // is the one that has to be true at the moment of consent. It carried the
+    // same "daily leaderboard" understatement and moves with U8.
+    const { findByText, container } = render(() => <LeaderboardView />);
+    await findByText('Alice');
+    const prompt = [...container.querySelectorAll('p')].find((p) =>
+      /invited you to be friends/i.test(p.textContent ?? ''),
+    )!;
+    expect(prompt.textContent).toMatch(/past/i);
+    expect(prompt.textContent).not.toMatch(/daily/i);
   });
 
   it('renders the display name as text even if it contains HTML', async () => {

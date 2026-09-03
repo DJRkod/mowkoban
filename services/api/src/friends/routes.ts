@@ -6,15 +6,21 @@
  *   GET  /friends/invite-info        pre-confirmation info: inviter display name ONLY
  *   POST /friends/confirm            creates the MUTUAL edge (idempotent)
  *   POST /friends/remove             unfriend, both directions, idempotent
- *   GET  /leaderboard                the daily list, ranked, with the viewer in it
+ *   GET  /leaderboard                one date's list, ranked, with the viewer in it
  *
- * The daily list applies TWO gates before it will show any board field: the
- * date must be the current puzzle, AND the requesting identity must hold a
- * recorded result for it (score/holdsLiveResult, shared with GET /solution).
- * Without the second gate the list published the day's optimal count to a
- * player who had not played — the hidden-optimal rule broken by a surface that
- * never checked the viewer. Name and id are not board-derived and survive both
- * gates so the list stays usable.
+ * The list applies ONE gate before it will show any board field: the
+ * requesting identity must hold a recorded result for the date
+ * (score/holdsLiveResult, shared with GET /solution). Without it the list
+ * published the day's optimal count to a player who had not played — the
+ * hidden-optimal rule broken by a surface that never checked the viewer.
+ *
+ * There was a second gate requiring the date to be the current puzzle, and
+ * removing it is what gave the Archive a Leaderboard. It was never the gate
+ * doing the protecting: the per-date check still asks whether you played THIS
+ * date, so a newly added friend reaches nothing of your history without
+ * solving each of those puzzles first. Name and id are not board-derived and
+ * survive the gate so the list stays usable; `late` does not, because it
+ * reports something about a specific date's play.
  *
  * No friend's streak is derived here (R8/KTD4). `deriveStreak` deliberately has
  * no caller in this module: a field no UI renders is a field nobody notices
