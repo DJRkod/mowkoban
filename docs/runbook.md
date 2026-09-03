@@ -655,9 +655,60 @@ the chunk holding the gate; `/api/v1/owner/stats` returns 401 without a session;
 live site 200 with sw v4 and the `/test` bypass present; the served bundle's
 client id matches the Lambda's; today's puzzle 200.
 
-**Still open:** AE5 (a live publish leaves the bench untouched) and R7 (the
-bench on a real phone) are hand-verified by design and have not been exercised
-yet.
+**Still open:** R7 (the bench on a real phone) is hand-verified by design and
+has not been exercised. AE5 (a live publish leaves the bench untouched) was
+exercised on 2026-09-03 — see the arrow-pad entry below.
+
+### Arrow pad to production — 2026-09-03 (PR #44)
+
+**DEPLOYED 2026-09-03 ~05:35Z. Web bundle only — no stack was touched.** The
+on-screen arrow pad, vetted on the bench first, which is the promotion order
+section 10 asks for and the first time it was followed end to end.
+
+**Sequence run:** section 7 gates on the branch -> PR #44, CI green -> merge to
+`main` -> confirm `main`'s tree is byte-identical to the reviewed branch ->
+recover `GOOGLE_CLIENT_ID` from the API Lambda -> `rm -rf dist` -> build with the
+production id -> `bundle-guard` -> pre-sync diff -> `s3 sync --delete` ->
+invalidate -> verify against the **served** bundle. No `cdk deploy`: the diff
+touched no `infra/`, so the S3 sync is the whole deploy.
+
+**A five-minute-a-day layout defect, caught by the clock.** The gates were run
+at 04:57Z and eight arrow-pad guards failed that pass at every other hour. For
+the five minutes before each 05:00Z rollover, `ClosingSoonNotice`
+(`CLOSING_SOON_MS`) joins the play column — the only element that arrives after
+the layout has been solved. Measured: at 320x568 the pad sat **39px below the
+fold** with 57px to scroll; at 568x320, where the landscape query gives up the
+lawn's floor, tiles fell from 12.3px to **10.2px** on a 16x16 board, under the
+playability bar the floor exists to hold. Fixed in `dbf58da` before shipping.
+
+The blind spot was that `arrow-pad.spec.ts` never pinned its clock, so it
+measured whichever of two layouts the wall clock happened to serve, and the five
+minutes the notice is up were the five minutes nobody looked at.
+`archive.spec.ts` and `beta.spec.ts` already pinned for exactly this reason. It
+now pins both states and asserts the closing state on every viewport; the new
+guard was run against the unfixed CSS first and fails on the three broken
+viewports. Suite 84 -> 90.
+
+**`--delete` pre-sync diff:** 25 files each side, differing only in the three
+superseded hashed assets. Worth doing every time; the site bucket is the one
+place a wrong `--delete` is not recoverable from the repo.
+
+**The invalidation failed on the first attempt** with a connection error, after
+the sync had already run. Hashed assets are safe under new filenames, but a
+cached `index.html` would have kept pointing at a bundle the sync had just
+deleted. Retried until it took. Treat the invalidation as part of the deploy
+rather than a trailing nicety: a sync without it is a half-finished publish.
+
+**Verified after, against the served bundle rather than `dist/`:**
+`index.html` -> `main-qzaE9QND.js`, byte-identical to the local build
+(76,454 B); `arrowpad` present (0 before); `--lawn-floor-give` present in the
+served CSS; the served bundle's client id matches the Lambda's; site 200,
+`/api/v1/owner/stats` 401 signed out, `/test` still 200.
+
+**AE5 is now exercised.** This was a live publish while the bench was up: the
+site bucket and the test bucket are different buckets, the test bucket still
+held its 29 objects afterwards, and `/test` kept serving. The acceptance example
+that had only ever been reasoned about has now been observed.
 
 ## 3. Art-swap procedure
 
@@ -796,6 +847,16 @@ FOUND=$(grep -o '[0-9a-zA-Z_.-]*apps\.googleusercontent\.com' apps/web/dist/asse
 
 Compare, never print: both values are recoverable from the Lambda, but a client
 id in a terminal or a log is one more place it can be copied out of.
+
+**On Git Bash, scope `MSYS2_ARG_CONV_EXCL` to the `aws` call — never `export`
+it.** The AWS CLI needs it so MSYS leaves `/`-prefixed arguments alone, but
+exported it applies to every later command in the shell, and it mangles the path
+pnpm hands to node: `corepack/dist/pnpm.js` was resolved under `C:\c\Users\...`
+and the build died with `MODULE_NOT_FOUND`. Write it per command instead —
+`EXPECTED=$(MSYS2_ARG_CONV_EXCL="*" aws lambda ...)` — so the build that follows
+runs in an unmodified environment. Hit on 2026-09-03 between recovering the
+client id and building; the client-id compare above then aborted the deploy on
+an empty `dist/`, which is the abort behaving correctly.
 
 The e2e suite mocks all network beyond the vite-preview origin; the
 deployed-stage checklist above is what proves the real edge.
