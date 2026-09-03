@@ -4,6 +4,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@solidjs/testing-library';
 import type { LeaderboardResponse, MeResponse } from '@mowkoban/api-contract';
 import { LeaderboardView } from '../src/leaderboard/LeaderboardView';
+import { LeaderboardRow } from '../src/leaderboard/LeaderboardRow';
 
 type FetchCall = { url: string; init?: RequestInit };
 
@@ -481,5 +482,67 @@ describe('LeaderboardView ranking', () => {
     await r.findAllByTestId('friend-item'); // settle before asserting on copy
     expect(r.getByTestId('view-leaderboard')).toBeTruthy();
     expect(r.container.querySelector('h2')!.textContent).toBe('Leaderboard');
+  });
+});
+
+/* The row extracted into its own module (U4), with the Remove control made
+ * opt-out. Nothing above this block changed: the extraction is meant to be
+ * invisible to the current-day board, and these tests pin BOTH halves of that
+ * — the board keeps unfriending, and a reuse site can decline it without
+ * becoming a second place the social graph is edited. */
+describe('LeaderboardRow reuse', () => {
+  const FRIEND = {
+    friendId: 'sub-a',
+    displayName: 'Alice',
+    you: false,
+    late: false,
+    result: { moves: 12, optimalMoves: 10, timeMs: 65_000 },
+  };
+  const VIEWER = {
+    displayName: 'You',
+    you: true,
+    late: false,
+    result: { moves: 14, optimalMoves: 10, timeMs: 70_000 },
+  };
+
+  it('keeps Remove on every friend row of the current-day board, and never on the viewer own row', async () => {
+    boardResponse = {
+      date: '2026-08-14',
+      viewerPlayed: true,
+      entries: [FRIEND, VIEWER, { ...FRIEND, friendId: 'sub-b', displayName: 'Bob' }],
+    };
+    const r = render(() => <LeaderboardView />);
+    const items = await r.findAllByTestId('friend-item');
+    const you = items.find((i) => i.className.includes('friends__row--you'))!;
+    for (const item of items.filter((i) => i !== you)) {
+      expect(item.querySelector('button.friends__remove')).toBeTruthy();
+      expect(item.querySelector('button.friends__remove')!.textContent).toBe('Remove');
+    }
+    expect(you.querySelector('.friends__remove')).toBeNull();
+  });
+
+  it('renders no Remove control at all when it is suppressed, leaving the rest of the row intact', () => {
+    // Not "no button for the viewer" — no button for a FRIEND either, which is
+    // the only row that would otherwise carry one. A reuse site that opts out
+    // must not be able to remove a friendship by any path on the row.
+    const r = render(() => <LeaderboardRow entry={FRIEND} gated={false} removable={false} />);
+    const item = r.getByTestId('friend-item');
+    expect(item.querySelector('button')).toBeNull();
+    expect(item.querySelector('.friends__remove')).toBeNull();
+    expect(r.getByTestId('friend-name').textContent).toBe('Alice');
+    expect(item.textContent).toContain('12 moves');
+    expect(item.textContent).toContain('best 10');
+    expect(r.queryByTestId('you-marker')).toBeNull();
+  });
+
+  it('still marks the viewer own row, accent and all, with the control suppressed', () => {
+    const r = render(() => <LeaderboardRow entry={VIEWER} gated={false} removable={false} />);
+    const item = r.getByTestId('friend-item');
+    // Both halves of the marker: the class carries the accent treatment, and
+    // the "(you)" span is the part a screen reader can reach. The class alone
+    // once proved nothing here (leaderboard.css had no `--you` rule at all).
+    expect(item.className).toContain('friends__row--you');
+    expect(r.getByTestId('you-marker').textContent).toBe('(you)');
+    expect(item.querySelector('button')).toBeNull();
   });
 });

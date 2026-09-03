@@ -30,7 +30,6 @@
 import { Component, For, Match, Show, Switch, createSignal, onMount } from 'solid-js';
 import type { LeaderboardEntry } from '@mowkoban/api-contract';
 import { currentPuzzleDate } from '../attempt/date';
-import { formatTime } from '../attempt/share';
 import { useCurrentRoute, viewHref } from '../router';
 import {
   FriendsApiError,
@@ -40,8 +39,8 @@ import {
   fetchInviteLink,
   fetchSignedIn,
   regenerateInviteLink,
-  removeFriend,
 } from './api';
+import { LeaderboardRow } from './LeaderboardRow';
 import './leaderboard.css';
 
 /* Newly minted links use the CANONICAL path. The alias exists for links
@@ -102,101 +101,6 @@ const InviteBlock: Component<{ token: string; onToken: (token: string) => void }
       </div>
       <p class="friends__explainer">Regenerating invalidates the previous link.</p>
     </div>
-  );
-};
-
-/** One friend row: name, the result or the unplayed marker, remove.
- *
- * `gated` means "board fields are not confirmed safe to show" — either the
- * server withheld them because the viewer has not played, or the response
- * never said (an old API, a failed load). It is deliberately NOT the negation
- * of the notice's condition: absence must hide the board while leaving the
- * notice silent. The row then shows name and remove — and NOT the unplayed
- * marker, which asserts "this friend hasn't played" and would be a false claim
- * about a friend who has. */
-const LeaderboardRow: Component<{
-  entry: LeaderboardEntry;
-  gated: boolean;
-  onRemoved: (friendId: string) => void;
-}> = (props) => {
-  const [confirming, setConfirming] = createSignal(false);
-
-  async function remove() {
-    const friendId = props.entry.friendId;
-    if (friendId === undefined) return; // the viewer's own row; nothing to remove
-    try {
-      await removeFriend(friendId);
-      props.onRemoved(friendId);
-    } catch {
-      setConfirming(false);
-    }
-  }
-
-  return (
-    <li
-      data-testid="friend-item"
-      classList={{ friends__row: true, 'friends__row--you': props.entry.you }}
-    >
-      <span data-testid="friend-name" class="friends__name">
-        {props.entry.displayName}
-      </span>
-      {/* Beside the name, not inside it: `friend-name` means the display name
-          the server sent, and folding a marker into it makes every assertion
-          about that testid read a value no server ever produced.
-          Not decoration either — a CSS-only marker is invisible to a screen
-          reader, and finding yourself on the board is the feature. */}
-      <Show when={props.entry.you}>
-        <span data-testid="you-marker" class="friends__you">
-          (you)
-        </span>
-      </Show>
-      <Show when={!props.gated}>
-        <Show
-          when={props.entry.result}
-          fallback={
-            /* Never on the viewer's own row. `gated` is false only when the
-               server said viewerPlayed, so a missing result here is a server
-               inconsistency — and "Not played yet" about the person reading it
-               is the one wrong claim worth suppressing rather than surfacing.
-               For a friend the same marker is a true, useful statement. */
-            <Show when={!props.entry.you}>
-              <span class="friends__unplayed">Not played yet</span>
-            </Show>
-          }
-        >
-          {(result) => (
-            <span class="friends__result">
-              {result().moves} moves (best {result().optimalMoves}) · {formatTime(result().timeMs)}
-            </span>
-          )}
-        </Show>
-      </Show>
-      {/* No rank numeral (KTD5): ordering conveys the ranking, while a numeral
-          invites "1st of 3" screenshots that read as an achievement when the
-          pool is a handful of friends. */}
-      {/* The remove control exists for friends only — the viewer's entry
-          carries no `friendId`, so the absence falls out of the type rather
-          than depending on an `you` check a caller might forget (KTD11). */}
-      <Show when={props.entry.friendId !== undefined}>
-        <Show
-          when={confirming()}
-          fallback={
-            <button type="button" class="friends__remove" onClick={() => setConfirming(true)}>
-              Remove
-            </button>
-          }
-        >
-          <span class="friends__remove">
-            <button type="button" onClick={() => void remove()}>
-              Confirm remove
-            </button>
-            <button type="button" onClick={() => setConfirming(false)}>
-              Cancel
-            </button>
-          </span>
-        </Show>
-      </Show>
-    </li>
   );
 };
 
