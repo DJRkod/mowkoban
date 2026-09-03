@@ -179,6 +179,30 @@ input {
   grid-template-rows: auto 1fr auto;
 }
 
+/* A PLAYING surface pins the shell to exactly the viewport instead of merely
+ * filling it.
+ *
+ * `min-height` lets the grid grow past the screen to fit its content, which
+ * means the `1fr` row has no definite height — so the lawn's height-derived
+ * width (board.css) has nothing to resolve against, and the lawn keeps its full
+ * width-derived size while the arrow pad is pushed off the bottom. A definite
+ * `height` reverses that: the row is fixed, the lawn trims itself, and the
+ * controls stay reachable.
+ *
+ * Scoped with :has() to the three PLAYABLE surfaces. The finished/recap board
+ * is deliberately absent: it renders no pad, so it has nothing to keep on
+ * screen, and pinning it would stop a tall recap from scrolling. It used to be
+ * caught here only because it borrowed `attempt__active`.
+ *
+ * Note this list and the `.content > *:has(...)` list below are NOT the same
+ * set, on purpose — see that rule for why the recap still belongs to it. Every
+ * other view keeps growing and scrolling normally. Where :has() is unsupported
+ * this rule simply does not apply and the page scrolls — the old behaviour,
+ * not a broken one. */
+.shell:has(.attempt__active, .attempt__replay, .tutorial) {
+  height: 100dvh;
+}
+
 /* --- top bar ------------------------------------------------------------- */
 
 .topbar {
@@ -321,6 +345,57 @@ input {
   display: flex;
   flex-direction: column;
   gap: var(--space);
+  /* Grid items default to min-height:auto, which refuses to shrink below their
+   * content — a view that wants to trim something to fit (the board) could not.
+   * The shell's `1fr` row already sizes this region; this lets it be honoured. */
+  min-height: 0;
+}
+
+/* Safety valve for the pinned surfaces only: when the shell is fixed to the
+ * viewport and the lawn's floor plus the controls genuinely cannot both fit,
+ * this scrolls rather than clipping the pad away.
+ *
+ * Scoped, because an unscoped `overflow: auto` makes .content the nearest
+ * scrollport on EVERY view -- and on the unpinned ones it never actually
+ * scrolls (the shell grows and the document scrolls instead). A sticky child
+ * is positioned against its scrollport, so a scrollport whose scrollTop is
+ * always 0 never displaces it: the restored sticky action row below was inert
+ * until this was scoped. Measured on /about at 375x500 -- the row scrolled
+ * away with the page. */
+.shell:has(.attempt__active, .attempt__replay, .tutorial) .content {
+  overflow: auto;
+}
+
+/* Carry the column's height through whatever wrapper a view puts around a
+ * playing surface.
+ *
+ * Views mount inside their own element (TodayView renders a bare
+ * `<section data-testid="view-today">`, the archive its own wrapper). An
+ * unstyled block wrapper sizes to its content, which severs the chain that
+ * lets the lawn trim itself: .board-frame's `flex: 1` then resolves against a
+ * content-sized parent and collapses the board to zero height. Matching on
+ * `:has()` keeps this working for any view that mounts a board, instead of
+ * naming each wrapper and breaking the next time one is added.
+ *
+ * This list DOES include the finished/recap board, unlike the viewport pin
+ * above. Any surface that renders a board needs the height chain, or its lawn
+ * resolves against a content-sized parent and changes size; only surfaces that
+ * must keep a pad on screen need the pin. Dropping the recap from both lists
+ * would have made the lawn resize the moment a run finished — the opposite of
+ * what removing it from the pin was for. Deliberately two different sets.
+ *
+ * `.tutorial` is absent here and that is not an oversight: TutorialView mounts
+ * `<section class="tutorial">` as the DIRECT child of .content, so a
+ * `*:has(.tutorial)` term could only match a wrapper containing one, which
+ * never exists. It matched nothing. The tutorial gets the same treatment from
+ * `.tutorial { flex: 1 }` in tutorial.css, so dropping the dead term changes
+ * no behaviour — it just stops the selector claiming a surface it never
+ * reached. The pin above keeps `.tutorial` because `.shell:has()` is a
+ * descendant match, where it does match. */
+.content > *:has(.attempt__active, .attempt__replay, .attempt__finished) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
 }
 
 /* Primary actions sit at the bottom of the content column on small
@@ -333,16 +408,42 @@ input {
 }
 
 @media (max-width: 480px) {
-  .content {
-    /* push .actions (last child) to the bottom of the viewport column */
-    min-height: calc(100dvh - var(--topbar-height));
-  }
+  /* `.content` deliberately sets NO min-height here.
+   *
+   * It used to carry `min-height: calc(100dvh - var(--topbar-height))`, which
+   * was wrong twice over: the shell grid's `1fr` row already sizes this region,
+   * so the declaration was purely additive; and --topbar-height (3.25rem) is
+   * not the height the topbar actually occupies on a phone, where it wraps to
+   * two rows and renders ~99px. The result was a content column ~47px taller
+   * than the screen, so the daily puzzle scrolled before anything was even
+   * placed below the board. */
 
   .actions {
     margin-top: auto;
+    padding-bottom: calc(var(--safe-bottom) + var(--space));
+  }
+
+  /* Sticky action row, on the views that still scroll.
+   *
+   * This was `position: sticky; bottom: 0` on every `.actions` under 480px. The
+   * arrow-pad work deleted it outright, because on a playing surface it floated
+   * the row over whatever sat beneath the board — the pad, most of all. But
+   * the deletion was global, and the playing surfaces are the only ones that
+   * stopped scrolling: About, Archive and the Ready screen with How to Play
+   * open still do, and they quietly lost the thumb-reachable row this rule
+   * existed to give them.
+   *
+   * Restored for exactly those views, using the same `:has()` predicate as the
+   * viewport pin so the two lists cannot drift apart. On a pinned playing
+   * surface the column no longer scrolls, so sticky would be inert there
+   * anyway — excluding it keeps that explicit rather than incidental. */
+  /* .attempt__finished is excluded too: the recap is the one board-rendering
+   * surface that is not viewport-pinned, so it can scroll -- and a sticky row
+   * floating over a finished lawn and its route overlay is the overlap class
+   * this branch removed everywhere else. */
+  .content:not(:has(.attempt__active, .attempt__replay, .tutorial, .attempt__finished)) .actions {
     position: sticky;
     bottom: 0;
-    padding-bottom: calc(var(--safe-bottom) + var(--space));
   }
 }
 
@@ -472,4 +573,75 @@ input {
 .shell__footer a {
   color: inherit;
   opacity: 0.7;
+}
+
+/* ==========================================================================
+ * SHORT-VIEWPORT CHROME — smaller topbar, no footer, while a board is shown.
+ *
+ * The criterion is a SHORT AND NARROW viewport, not orientation. Landscape is
+ * simply always short, but a 375x667 portrait phone has the same problem: the
+ * topbar wraps to two rows and takes 99px, the footer another 43px, leaving
+ * 526px for a column that needs 586px. The lawn cannot absorb that — it is
+ * already at its floor — so the pad ends up below the fold and a drag meant to
+ * reach it is eaten by the lawn's `touch-action: none` and scored as a move.
+ *
+ * The width bound matters: the topbar only wraps because it is too narrow for
+ * its contents, so a wide-but-short desktop window (1280x800) never had the
+ * problem and should not have its nav shrunk or its footer hidden to solve it.
+ * Both bounds were swept rather than guessed — see the commit message.
+ *
+ * Only padding, font size and icon size shrink. The 44px minimum hit area on
+ * the theme and beta buttons is preserved deliberately: dropping below the
+ * app's own documented floor on the shortest devices would be the opposite of
+ * what the arrow pad is for. Measured at 667x375 — one 50px row using 482px.
+ * ========================================================================== */
+@media (max-height: 820px) and (max-width: 1000px) {
+  .topbar {
+    /* Deliberately NOT `flex-wrap: nowrap`. Forcing one row gives the topbar a
+     * ~539px intrinsic minimum -- title, mode pill and five nav links -- which
+     * a 375px phone cannot honour, so the page overflowed horizontally by
+     * 119px (266px on the tutorial). Worse, `isMobile` Chromium responds to
+     * horizontal overflow by widening the initial containing block, so
+     * `innerWidth` reported 494 for a 375px viewport and every
+     * getBoundingClientRect measurement in the e2e suite was silently
+     * denominated in inflated units.
+     *
+     * Wrapping is fine. The smaller font, padding and icon sizes below are
+     * what buy back the height; nowrap bought nothing and cost the X axis. */
+    min-height: 0;
+    padding-block: 0.15rem;
+    gap: 0.5rem;
+  }
+
+  .topbar__title {
+    font-size: 1rem;
+  }
+
+  /* The date still renders above the board, so the topbar copy is redundant
+   * here and is the cheapest thing to drop. */
+  .topbar__date {
+    display: none;
+  }
+
+  .topbar__nav a {
+    font-size: 0.72rem;
+    padding: 0.2rem 0.35rem;
+  }
+
+  .topbar__themes button {
+    padding: 0.15rem;
+  }
+
+  .topbar__themes img {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  /* Footer hidden only while a board is on screen. Scoping matters: the
+   * footer is the `contentinfo` landmark and the only in-app link to the
+   * privacy policy, and a11y-smoke asserts it is visible. Hiding it globally
+   * in landscape would fail that spec and remove the link from every view. */
+  .shell:has(.attempt__active, .attempt__replay, .tutorial) .shell__footer {
+    display: none;
+  }
 }

@@ -820,6 +820,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
               onRejected={onRejected}
               announcement={announcement()}
               disabled={phase() === 'submitting'}
+              arrows
             />
             <Show when={phase() === 'submitting'}>
               <p role="status" class="attempt__saving">
@@ -830,14 +831,34 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
         </Match>
         {/* Finished day: the lawn STAYS on screen with the score floating
             over it; Replay swaps the view to an undo-friendly practice run.
-            Both keep the active view's date + HUD header, so the board never
-            reflows between playing, finishing, and replaying. */}
+            Both keep the active view's date + HUD header.
+
+            The board does RESIZE across that transition, and this comment used
+            to claim it never did. Measured on the shipped layout: unchanged at
+            412x915 (388px, where the lawn is width-limited on both sides of
+            the transition), 307 -> 441px at 375x667, and 231 -> 149px at
+            667x375. The direction depends on the viewport because the lawn is
+            sized from the space left over — the recap drops the arrow pad,
+            which returns height, and adds the next-puzzle countdown, which
+            takes some back.
+
+            Left as-is deliberately. Holding the size steady would mean
+            reserving the pad's footprint on a surface that has no pad, and the
+            recap's chrome differs by more than the pad alone, so an exact
+            reservation is not reachable anyway — it would be a gap shaped like
+            a control that is not there. What the player needs across the
+            transition is that their lawn is still in front of them, which is
+            what the test pins. */}
         <Match when={phase() === 'result' || phase() === 'recap'}>
           <Show
             when={replaying() && level()}
             fallback={
               <Show when={finishedBoard()} fallback={<ResultSummary testid={phase() === 'recap' ? 'attempt-recap' : 'attempt-result'} />}>
-                <section class="attempt__active">
+                {/* Its own class, not the live board's. This surface renders no
+                    pad and cannot be played; borrowing `attempt__active` made
+                    the viewport pin treat it as a playing surface. It still
+                    shares the flex-column shape — see attempt.css. */}
+                <section class="attempt__finished">
                   <p class="attempt__date">{props.date}</p>
                   <div class="attempt__hud">
                     <span>{formatClock(displayResult()?.timeMs ?? 0)}</span>
@@ -1081,6 +1102,7 @@ const Replay: Component<{
           onRejected={(reason) => setAnnouncement(REJECT_WORD[reason])}
           announcement={announcement()}
           disabled={cardShown()}
+          arrows
         />
         <Show when={cardShown()}>
           <div

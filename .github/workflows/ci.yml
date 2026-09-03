@@ -18,3 +18,12 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+      # @playwright/test is a dependency of apps/web, not the root, so the
+      # browser install has to resolve there. Only Chromium is installed --
+      # every configured project uses it.
+      - run: pnpm --filter @mowkoban/web exec playwright install --with-deps chromium
+      # The gate AGENTS.md names. Runs both harnesses (prod-preview and
+      # dev-server); the prod one builds the app first, so this step is
+      # minutes, not seconds. Without it the layout guards in
+      # e2e/arrow-pad.spec.ts never execute and can never fail.
+      - run: pnpm e2e

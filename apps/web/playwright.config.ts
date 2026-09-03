@@ -6,10 +6,14 @@
  * before any test starts. Shared fields live in playwright.shared.ts.
  */
 import { defineConfig } from '@playwright/test';
-import { sharedE2eConfig, sharedWebServer } from './playwright.shared';
+import { sharedE2eConfig, shortViewportProjects, sharedWebServer } from './playwright.shared';
+
+const shared = sharedE2eConfig(4173);
 
 export default defineConfig({
-  ...sharedE2eConfig(4173),
+  ...shared,
+  // Short/landscape viewports run only here. The dev harness is theme-only.
+  projects: [...shared.projects, ...shortViewportProjects()],
   // theme.spec.ts needs the dev server (dev-only inverted theme + forced
   // switcher) and runs under playwright.dev.config.ts instead.
   testIgnore: '**/theme.spec.ts',

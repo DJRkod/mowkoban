@@ -115,6 +115,7 @@ export const TutorialView: Component = () => {
           onRejected={(reason) => setAnnouncement(REJECT_WORD[reason])}
           announcement={announcement()}
           disabled={complete()}
+          arrows
         />
       </div>
 
@@ -130,7 +131,9 @@ export const TutorialView: Component = () => {
         </p>
       </Show>
 
-      <p class="tutorial__hint">Arrow keys, WASD, tap a neighboring tile, or swipe.</p>
+      <p class="tutorial__hint">
+        Use the arrow buttons, or arrow keys, WASD, tap a neighboring tile, or swipe.
+      </p>
 
       <div class="actions">
         <button type="button" onClick={undo} disabled={count() === 0}>
