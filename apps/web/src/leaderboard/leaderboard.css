@@ -46,6 +46,19 @@
   color: var(--color-text-muted);
 }
 
+/* Deliberately identical to `.archive__late` in archive/archive.css. The
+   Archive row directly above this panel already tags the date `late`, so the
+   two are one claim seen twice; giving the panel its own size or colour would
+   read as a second, different statement. Not shared via a common class because
+   the two surfaces own their own stylesheets — if one treatment moves, move
+   the other and keep them matched. */
+.friends__late {
+  font-size: 0.75em;
+  color: var(--color-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
 .friends__remove {
   margin-left: auto;
   padding: 0.3rem 0.85rem;

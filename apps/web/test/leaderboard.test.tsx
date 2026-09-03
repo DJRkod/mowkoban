@@ -2,7 +2,7 @@
  * fetch is stubbed; the hash drives the route (list vs. invite landing). */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@solidjs/testing-library';
-import type { LeaderboardResponse, MeResponse } from '@mowkoban/api-contract';
+import type { LeaderboardEntry, LeaderboardResponse, MeResponse } from '@mowkoban/api-contract';
 import { LeaderboardView } from '../src/leaderboard/LeaderboardView';
 import { LeaderboardRow } from '../src/leaderboard/LeaderboardRow';
 
@@ -544,5 +544,96 @@ describe('LeaderboardRow reuse', () => {
     expect(item.className).toContain('friends__row--you');
     expect(r.getByTestId('you-marker').textContent).toBe('(you)');
     expect(item.querySelector('button')).toBeNull();
+  });
+});
+
+/* The late marker (U5 / R12, R13; AE4, AE5).
+ *
+ * `LeaderboardEntry.result` is null for three reasons: never played, gated,
+ * and played late. The row used to turn every null into "Not played yet" for a
+ * friend and into NOTHING for the viewer, so on an archive date — where late
+ * is the common case — a friend who genuinely played was labelled as not
+ * having played, and the viewer's own row was blank beside friends with
+ * scores. These pin all four states of the three-way apart. */
+describe('LeaderboardRow late marker', () => {
+  /* Two factories rather than one with a `friendId: undefined` override: the
+     viewer's row carries no `friendId` at all (KTD11), and under
+     exactOptionalPropertyTypes an explicit undefined is not the same thing. */
+  const entry = (over: Partial<LeaderboardEntry> = {}): LeaderboardEntry => ({
+    friendId: 'sub-a',
+    displayName: 'Alice',
+    you: false,
+    late: false,
+    result: null,
+    ...over,
+  });
+  const viewerEntry = (over: Partial<LeaderboardEntry> = {}): LeaderboardEntry => ({
+    displayName: 'You',
+    you: true,
+    late: false,
+    result: null,
+    ...over,
+  });
+
+  it('marks a friend who played late, and never calls them unplayed (R12 / AE4)', () => {
+    const r = render(() => (
+      <LeaderboardRow entry={entry({ late: true })} gated={false} removable={false} />
+    ));
+    expect(r.getByTestId('late-marker').textContent).toBe('late');
+    // The whole point: the false claim must be gone, not merely joined.
+    expect(r.container.textContent).not.toMatch(/not played yet/i);
+  });
+
+  it("marks the viewer's own late row rather than leaving it blank (R13 / AE5)", () => {
+    const r = render(() => (
+      <LeaderboardRow entry={viewerEntry({ late: true })} gated={false} removable={false} />
+    ));
+    const item = r.getByTestId('friend-item');
+    expect(item.className).toContain('friends__row--you');
+    expect(r.getByTestId('late-marker').textContent).toBe('late');
+    // Still no "Not played yet" on the viewer's own row — the suppression that
+    // left the blank stays; the marker is what fills it.
+    expect(item.textContent).not.toMatch(/not played yet/i);
+  });
+
+  it('keeps the existing unplayed behaviour when late is explicitly false', () => {
+    const friend = render(() => <LeaderboardRow entry={entry()} gated={false} removable={false} />);
+    expect(friend.container.textContent).toMatch(/not played yet/i);
+    expect(friend.container.querySelector('[data-testid="late-marker"]')).toBeNull();
+
+    // Container-scoped, not the bound queries: both renders live in the same
+    // document.body, so a body-wide query would read the friend row above.
+    const viewer = render(() => (
+      <LeaderboardRow entry={viewerEntry()} gated={false} removable={false} />
+    ));
+    expect(viewer.container.textContent).not.toMatch(/not played yet/i);
+    expect(viewer.container.querySelector('[data-testid="late-marker"]')).toBeNull();
+  });
+
+  it('treats an absent late as unknown: no marker, and no claim they did not play', () => {
+    // An API that predates the field serves this route. Absence is UNKNOWN, so
+    // both statements are unavailable — silence is the only honest render.
+    const noField = { friendId: 'sub-a', displayName: 'Alice', you: false, result: null };
+    const r = render(() => (
+      <LeaderboardRow
+        entry={noField as unknown as LeaderboardEntry}
+        gated={false}
+        removable={false}
+      />
+    ));
+    expect(r.queryByTestId('late-marker')).toBeNull();
+    expect(r.container.textContent).not.toMatch(/not played yet/i);
+    expect(r.getByTestId('friend-name').textContent).toBe('Alice'); // the row still renders
+  });
+
+  it('renders neither marker nor unplayed string while gated', () => {
+    // `late` travels with the board fields the server withholds, so a gated
+    // row must not spend it — the fail-closed guard covers both branches.
+    const r = render(() => (
+      <LeaderboardRow entry={entry({ late: true })} gated={true} removable={false} />
+    ));
+    expect(r.queryByTestId('late-marker')).toBeNull();
+    expect(r.container.textContent).not.toMatch(/not played yet/i);
+    expect(r.getByTestId('friend-name').textContent).toBe('Alice');
   });
 });

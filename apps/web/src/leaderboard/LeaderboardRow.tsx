@@ -46,6 +46,14 @@ export const LeaderboardRow: Component<LeaderboardRowProps> = (props) => {
      was extracted: only an explicit `false` takes the control away. */
   const removable = () => props.removable !== false;
 
+  /* The wire type says `boolean`, but the contract's docblock tells clients to
+     model this as `boolean | undefined`: an API predating the field still
+     serves this route, and absence there means UNKNOWN, not "not late".
+     Widening it here is what lets the render below distinguish three states
+     instead of the two the type admits — every read goes through this, so no
+     truthiness check can quietly collapse UNKNOWN into "not late". */
+  const late = (): boolean | undefined => props.entry.late as boolean | undefined;
+
   async function remove() {
     const friendId = props.entry.friendId;
     if (friendId === undefined) return; // the viewer's own row; nothing to remove
@@ -76,24 +84,49 @@ export const LeaderboardRow: Component<LeaderboardRowProps> = (props) => {
         </span>
       </Show>
       <Show when={!props.gated}>
+        {/* Three-way, because `result: null` now has three causes: never
+            played, gated, and played late. Both branches below sit INSIDE the
+            not-gated guard, so a gated row still says nothing at all — the
+            server withholds `late` along with the board fields, and a marker
+            derived from a withheld field would be a claim we cannot make. */}
         <Show
-          when={props.entry.result}
+          when={late() === true}
           fallback={
-            /* Never on the viewer's own row. `gated` is false only when the
-               server said viewerPlayed, so a missing result here is a server
-               inconsistency — and "Not played yet" about the person reading it
-               is the one wrong claim worth suppressing rather than surfacing.
-               For a friend the same marker is a true, useful statement. */
-            <Show when={!props.entry.you}>
-              <span class="friends__unplayed">Not played yet</span>
+            <Show
+              when={props.entry.result}
+              fallback={
+                /* Never on the viewer's own row. `gated` is false only when
+                   the server said viewerPlayed, so a missing result here is a
+                   server inconsistency — and "Not played yet" about the person
+                   reading it is the one wrong claim worth suppressing rather
+                   than surfacing. For a friend the same marker is a true,
+                   useful statement — but only when `late` actually says false.
+                   UNKNOWN (an old API that omits the field) stays silent: we
+                   would rather explain nothing than assert someone did not
+                   play a date they may well have played late. */
+                <Show when={!props.entry.you && late() === false}>
+                  <span class="friends__unplayed">Not played yet</span>
+                </Show>
+              }
+            >
+              {(result) => (
+                <span class="friends__result">
+                  {result().moves} moves (best {result().optimalMoves}) ·{' '}
+                  {formatTime(result().timeMs)}
+                </span>
+              )}
             </Show>
           }
         >
-          {(result) => (
-            <span class="friends__result">
-              {result().moves} moves (best {result().optimalMoves}) · {formatTime(result().timeMs)}
-            </span>
-          )}
+          {/* Checked BEFORE the result, not after: a late run contributes no
+              board fields, so a row that carried both would be a contract
+              violation, and printing its numbers would put an unranked score
+              in a ranking. The marker is real markup rather than a ::after,
+              for the same reason `(you)` is — a screen reader has to reach it,
+              or a friend who played late is announced as a bare name. */}
+          <span data-testid="late-marker" class="friends__late">
+            late
+          </span>
         </Show>
       </Show>
       {/* No rank numeral (KTD5): ordering conveys the ranking, while a numeral
