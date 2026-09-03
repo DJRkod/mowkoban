@@ -1,0 +1,93 @@
+{
+  "00-current": {
+    "rowCount": 17,
+    "rowCollapsed": 44,
+    "rowExpanded": null,
+    "listHeight": 765.5,
+    "panelHeight": null,
+    "targetW": null,
+    "targetH": null,
+    "toNearestControl": null,
+    "pageOverflow": 120,
+    "viewport": "412x839",
+    "controlChrome": null
+  },
+  "01-chevron-inline": {
+    "rowCount": 17,
+    "rowCollapsed": 45,
+    "rowExpanded": 210.4,
+    "listHeight": 932.4,
+    "panelHeight": 166.4,
+    "targetW": 44,
+    "targetH": 44,
+    "toNearestControl": 0,
+    "pageOverflow": 286,
+    "viewport": "412x839",
+    "controlChrome": "radius 0px / pad 0px / bg rgba(0, 0, 0, 0)"
+  },
+  "02-rank-inline": {
+    "rowCount": 17,
+    "rowCollapsed": 44,
+    "rowExpanded": null,
+    "listHeight": 765.5,
+    "panelHeight": null,
+    "targetW": null,
+    "targetH": null,
+    "toNearestControl": null,
+    "pageOverflow": 120,
+    "viewport": "412x839",
+    "controlChrome": null
+  },
+  "03-rank-and-chevron": {
+    "rowCount": 17,
+    "rowCollapsed": 45,
+    "rowExpanded": 210.4,
+    "listHeight": 932.4,
+    "panelHeight": 166.4,
+    "targetW": 44,
+    "targetH": 44,
+    "toNearestControl": 0,
+    "pageOverflow": 286,
+    "viewport": "412x839",
+    "controlChrome": "radius 0px / pad 0px / bg rgba(0, 0, 0, 0)"
+  },
+  "04-day-screen": {
+    "rowCount": 0,
+    "rowCollapsed": null,
+    "rowExpanded": null,
+    "listHeight": null,
+    "panelHeight": 236.1,
+    "targetW": null,
+    "targetH": null,
+    "toNearestControl": null,
+    "pageOverflow": 72,
+    "viewport": "412x839",
+    "controlChrome": null
+  },
+  "05-bottom-sheet": {
+    "rowCount": 17,
+    "rowCollapsed": 44,
+    "rowExpanded": null,
+    "listHeight": 765.6,
+    "panelHeight": 257.4,
+    "targetW": 44,
+    "targetH": 44,
+    "toNearestControl": 0,
+    "pageOverflow": 120,
+    "viewport": "412x839",
+    "controlChrome": "radius 0px / pad 0px / bg rgba(0, 0, 0, 0)"
+  },
+  "06-leaderboard-datenav": {
+    "rowCount": 0,
+    "rowCollapsed": null,
+    "rowExpanded": null,
+    "listHeight": null,
+    "panelHeight": null,
+    "targetW": 48.9,
+    "targetH": 44,
+    "toNearestControl": 44.8,
+    "pageOverflow": 0,
+    "viewport": "412x839",
+    "controlChrome": "radius 999px / pad 8.8px 20.8px / bg rgb(255, 255, 255)"
+  }
+}
