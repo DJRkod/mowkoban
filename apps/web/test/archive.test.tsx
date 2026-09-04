@@ -533,6 +533,67 @@ describe('archive row leaderboards (U6)', () => {
   /* R14 / AE6. A friend who played the date LATE is still an entry on the wire,
    * so this is not simply "the response held only my row" — and the copy has to
    * stay true in that case, which is why it speaks of an ON-TIME result. */
+  it('lists friends who simply did not play, rather than falling silent', async () => {
+    /* The current-day board shows a friend who has not played as "Not played
+       yet". A past board must not quietly drop them: an earlier version keyed
+       its render on "does anyone contribute a result or a late marker", so a
+       day whose friends all skipped it produced an empty panel that said
+       nothing about who was there. */
+    listEntries = [played(YESTERDAY)];
+    boards[YESTERDAY] = {
+      date: YESTERDAY,
+      viewerPlayed: true,
+      entries: [
+        boardEntry({
+          displayName: 'Mo',
+          you: true,
+          result: { moves: 4, optimalMoves: 2, timeMs: 31000 },
+        }),
+        boardEntry({ displayName: 'Alice', friendId: 'f1' }),
+        boardEntry({ displayName: 'Bo', friendId: 'f2' }),
+      ],
+    };
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    fireEvent.click(await r.findByRole('button', { name: `Leaderboard for ${YESTERDAY}` }));
+
+    const panel = await vi.waitFor(() => {
+      const el = r.container.querySelector('[data-testid="archive-standings"]')!;
+      expect(el.textContent).toMatch(/Alice/);
+      return el;
+    });
+    expect(panel.textContent).toContain('Bo');
+    expect(panel.textContent).toMatch(/not played yet/i);
+    // The note is still true and still shown: nobody else ranked.
+    expect(panel.textContent).toMatch(/on-time result for this day/i);
+  });
+
+  it('stays silent about who played when the response predates the late field', async () => {
+    /* An API without `late` cannot support the note's claim. Unknown is not
+       "did not play", so the panel lists the roster and says nothing about
+       on-time results rather than asserting something the server never sent. */
+    listEntries = [played(YESTERDAY)];
+    boards[YESTERDAY] = {
+      date: YESTERDAY,
+      viewerPlayed: true,
+      entries: [
+        { displayName: 'Mo', you: true, result: { moves: 4, optimalMoves: 2, timeMs: 31000 } },
+        { displayName: 'Alice', friendId: 'f1', you: false, result: null },
+      ] as unknown as LeaderboardEntry[],
+    };
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    fireEvent.click(await r.findByRole('button', { name: `Leaderboard for ${YESTERDAY}` }));
+
+    const panel = await vi.waitFor(() => {
+      const el = r.container.querySelector('[data-testid="archive-standings"]')!;
+      expect(el.textContent).toMatch(/Alice/);
+      return el;
+    });
+    expect(panel.textContent).not.toMatch(/on-time result for this day/i);
+    expect(panel.textContent).not.toMatch(/not played yet/i);
+  });
+
   it('says nobody ranked, in past-day terms, rather than the invite-a-friend copy', async () => {
     listEntries = [played(YESTERDAY)];
     boards[YESTERDAY] = {

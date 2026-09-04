@@ -105,23 +105,21 @@ export const LeaderboardRow: Component<LeaderboardRowProps> = (props) => {
             not-gated guard, so a gated row still says nothing at all — the
             server withholds `late` along with the board fields, and a marker
             derived from a withheld field would be a claim we cannot make. */}
-        {/* Switch rather than nested Show fallbacks: the three conditions are
-            one decision, and as a fallback chain the branch checked FIRST read
-            last, three levels down, with each comment stranded from the case it
-            explains. Switch picks the first matching Match, so the precedence
-            below is the same one the comments describe. */}
+        {/* The marker is INDEPENDENT of the result, not an alternative to it.
+            On a non-beta date a late row carries no board fields, so the two
+            never coexist and either shape renders the same thing — but on an
+            Open Beta date `displayableResult` deliberately returns BOTH, and an
+            earlier version checked `late` first and threw the server's numbers
+            away. The client does not get to withhold what the server chose to
+            send. Real markup rather than a ::after, for the same reason `(you)`
+            is: a screen reader has to reach it, or a late player is announced
+            as a bare name. */}
+        <Show when={late() === true}>
+          <span data-testid="late-marker" class="friends__late">
+            late
+          </span>
+        </Show>
         <Switch>
-          <Match when={late() === true}>
-            {/* Checked BEFORE the result, not after: a late run contributes no
-                board fields, so a row that carried both would be a contract
-                violation, and printing its numbers would put an unranked score
-                in a ranking. The marker is real markup rather than a ::after,
-                for the same reason `(you)` is — a screen reader has to reach
-                it, or a friend who played late is announced as a bare name. */}
-            <span data-testid="late-marker" class="friends__late">
-              late
-            </span>
-          </Match>
           <Match when={props.entry.result}>
             {(result) => (
               <span class="friends__result">

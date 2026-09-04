@@ -131,11 +131,39 @@ function panel(page: Page, date: string) {
  * about BOXES — the panel has real height, its rows have real height, and
  * every one of them lies inside the box that would do the clipping.
  *
- * `scrollHeight === clientHeight` on the list is the general form of the same
- * claim: if anything inside an `overflow: hidden` box exceeded it, that is
- * exactly the difference the two would report.
+ * An earlier version of this helper asserted the panel's box lay inside the
+ * list's box, and that `list.scrollHeight === list.clientHeight`. Both were
+ * unfalsifiable: `.archive__list` sets no height, so it GROWS to fit whatever
+ * it contains — the panel is inside it and its scroll height equals its client
+ * height for every possible layout, including a broken one. Those assertions
+ * could not distinguish a working panel from `expect(true).toBe(true)`.
+ *
+ * What replaces them are two claims the layout can actually violate:
+ *
+ *   1. The list must GROW by the panel's height when the panel opens. A list
+ *      that had acquired a max-height would clip instead of growing, which is
+ *      the failure the old vertical assertions were reaching for and could not
+ *      see.
+ *   2. Nothing may overflow the list HORIZONTALLY. This is the axis
+ *      `overflow: hidden` can genuinely swallow on a list with no height cap,
+ *      and it is invisible to both sideways-scroll checks this spec already
+ *      runs — the document and `.content` both stay clean while content is
+ *      cut off inside the list.
  */
-async function expectPanelRenderedWhole(page: Page, date: string, expectedRows: number) {
+/** The archive list's rendered height, read before a panel opens so the
+ * assertion below has something to compare against. */
+function listHeight(page: Page): Promise<number> {
+  return page.evaluate(() =>
+    Math.round(document.querySelector<HTMLElement>('.archive__list')!.getBoundingClientRect().height),
+  );
+}
+
+async function expectPanelRenderedWhole(
+  page: Page,
+  date: string,
+  expectedRows: number,
+  heightBefore: number,
+) {
   const m = await page.evaluate((panelId) => {
     const listEl = document.querySelector<HTMLElement>('.archive__list')!;
     const list = listEl.getBoundingClientRect();
@@ -146,30 +174,38 @@ async function expectPanelRenderedWhole(page: Page, date: string, expectedRows: 
     );
     return {
       panelHeight: Math.round(p.height),
-      clippedAbove: Math.round(list.top - p.top),
-      clippedBelow: Math.round(p.bottom - list.bottom),
-      clippedRight: Math.round(p.right - list.right),
-      hiddenInsideList: listEl.scrollHeight - listEl.clientHeight,
+      listHeightNow: Math.round(list.height),
+      /* The axis overflow:hidden can actually swallow here. The list has no
+         height cap, so it grows vertically forever; width is fixed by the
+         column, so anything wider than it is silently cut. */
+      hiddenSideways: listEl.scrollWidth - listEl.clientWidth,
       rowCount: rows.length,
       /* Not defaulted to a passing value: a selector that matched nothing
          would otherwise report the healthiest possible number. */
       shortestRow: rows.length ? Math.min(...rows.map((r) => Math.round(r.height))) : 0,
-      rowsOutsideList: rows.filter((r) => r.bottom > list.bottom + 1 || r.top < list.top - 1)
+      rowsOutsideList: rows.filter((r) => r.right > list.right + 1 || r.left < list.left - 1)
         .length,
+      widestRowOverhang: rows.length
+        ? Math.max(...rows.map((r) => Math.round(r.right - list.right)))
+        : 0,
     };
   }, `archive-standings-${date}`);
 
   expect(m.rowCount, 'the panel must render the board it was given').toBe(expectedRows);
   expect(m.shortestRow, 'every standings row must have real height').toBeGreaterThan(0);
   expect(m.panelHeight, 'the expanded panel must have real height').toBeGreaterThan(0);
-  expect(m.clippedAbove, 'the panel must not be cut off at the top of the list').toBeLessThanOrEqual(1);
-  expect(m.clippedBelow, 'the panel must not be cut off at the bottom of the list').toBeLessThanOrEqual(1);
-  expect(m.clippedRight, 'the panel must not be cut off at the right edge of the list').toBeLessThanOrEqual(1);
+  /* The falsifiable form of "the list did not clip the panel": a list that had
+     acquired a height cap would stay the same size instead of growing. */
   expect(
-    m.hiddenInsideList,
-    "the list's overflow:hidden must not be swallowing panel height",
+    m.listHeightNow - heightBefore,
+    'the list must grow to fit the opened panel rather than clipping it',
+  ).toBeGreaterThanOrEqual(m.panelHeight - 1);
+  expect(
+    m.hiddenSideways,
+    "the list's overflow:hidden must not be swallowing content sideways",
   ).toBeLessThanOrEqual(1);
-  expect(m.rowsOutsideList, 'every standings row must lie inside the list box').toBe(0);
+  expect(m.rowsOutsideList, 'every standings row must lie within the list horizontally').toBe(0);
+  expect(m.widestRowOverhang, 'no standings row may extend past the list').toBeLessThanOrEqual(1);
 }
 
 test('a played row discloses that day\'s standings; an unplayed row offers nothing to disclose', async ({
@@ -256,20 +292,24 @@ test('R10: an expanded panel keeps the column intact and is not clipped by the l
   // than to something the archive was already doing.
   await expectNoSidewaysScroll(page, { column: '.content' });
 
+  /* Each panel is measured against the list height taken immediately before
+     ITS OWN click: the assertion is that the list grew by that panel, and a
+     stale baseline would let the second panel's growth vouch for the first. */
+  const beforeFirst = await listHeight(page);
   await control(page, RANKED).click();
   await expect(panel(page, RANKED)).toBeVisible();
   await expect(panel(page, RANKED).getByTestId('friend-item')).toHaveCount(2);
 
   await expectNoSidewaysScroll(page, { column: '.content' });
-  await expectPanelRenderedWhole(page, RANKED, 2);
+  await expectPanelRenderedWhole(page, RANKED, 2, beforeFirst);
 
   // Two open at once is the taller case, and the one a player actually
   // produces while comparing days.
+  const beforeSecond = await listHeight(page);
   await control(page, OTHER_RANKED).click();
   await expect(panel(page, OTHER_RANKED).getByTestId('friend-item')).toHaveCount(2);
   await expectNoSidewaysScroll(page, { column: '.content' });
-  await expectPanelRenderedWhole(page, RANKED, 2);
-  await expectPanelRenderedWhole(page, OTHER_RANKED, 2);
+  await expectPanelRenderedWhole(page, OTHER_RANKED, 2, beforeSecond);
 });
 
 test('the disclosure control clears the 44px hit floor', async ({ page }) => {

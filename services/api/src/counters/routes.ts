@@ -126,12 +126,21 @@ const RAW_TALLY_KINDS: readonly BeaconKind[] = ['share-tap', 'archive-standings-
 
 export function registerCounterRoutes(router: Router<CounterDeps>): void {
   router.register('POST', '/beacon', async (ctx: Ctx) => {
-    const limiter = ctx.beaconLimiter ?? defaultBeaconLimiter;
-    if (!limiter.tryTake(clientIp(ctx), ctx.now())) {
-      throw new ApiFailure(429, 'rate-limited', 'too many beacons; retry later', true);
-    }
     const body = (ctx.body ?? {}) as Partial<BeaconRequest>;
     const today = utcDate(ctx.now());
+    const limiter = ctx.beaconLimiter ?? defaultBeaconLimiter;
+    /* Keyed per KIND, not per IP alone. The bucket was sized for one `visit` a
+     * boot plus the occasional share tap; archive panel opens are per-row and
+     * can be a dozen in a sitting, so one shared bucket would let them starve
+     * `visit` — and behind NAT, starve it for everyone on that address. Every
+     * beacon failure is swallowed client-side, so the symptom would have been a
+     * quietly under-counted signal rather than an error anyone reported.
+     *
+     * Reading `body` first costs one cast; the throttle still runs before any
+     * table write. An unrecognised kind gets its own bucket, then 400s. */
+    if (!limiter.tryTake(`${String(body.kind)}:${clientIp(ctx)}`, ctx.now())) {
+      throw new ApiFailure(429, 'rate-limited', 'too many beacons; retry later', true);
+    }
     if (body.kind !== undefined && RAW_TALLY_KINDS.includes(body.kind)) {
       /* Membership, not a branch each: these kinds are identical in every way
        * that matters — no identity read, no identifiers stored, a raw daily

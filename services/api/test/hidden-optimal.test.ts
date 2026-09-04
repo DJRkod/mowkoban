@@ -108,9 +108,13 @@ const SWEPT = [
  * which is the same not-empty-vs-not-incomplete distinction this file's header
  * makes about the corpus.
  *
- * `GET /solution` is absent because D is the current puzzle under the harness
- * clock, so `isRouteRevealed` is false for everyone and it 404s in both
- * directions. It stays SWEPT (it must not leak) but cannot be a control.
+ * `GET /solution` is absent for a reason that CHANGED when D moved to an
+ * archive date. It used to be unreachable — D was the current puzzle, so
+ * `isRouteRevealed` was false and it 404'd in both directions. Now it is
+ * revealed and returns 200 for a viewer who played. It still cannot be a
+ * reveal control, but on new grounds: its body is `{ date, directions }` and
+ * carries no move count at all, so there is no optimal in it to reveal. It
+ * stays SWEPT — it must not start leaking one.
  */
 const REVEALS_WHEN_PLAYED = [
   'GET /result',

@@ -66,7 +66,7 @@ export function sharedE2eConfig(port: number) {
  * guards would vanish with nothing to say so. Every entry added here inherits
  * that rule, which is why the second one is `archive-leaderboard*` and not the
  * filename it happens to have today. */
-const SHORT_VIEWPORT_SPECS = ['**/arrow-pad*.spec.ts', '**/archive-leaderboard*.spec.ts'];
+export const SHORT_VIEWPORT_SPECS = ['**/arrow-pad*.spec.ts', '**/archive-leaderboard*.spec.ts'];
 
 /** Viewports short enough that the play column can overflow.
  *

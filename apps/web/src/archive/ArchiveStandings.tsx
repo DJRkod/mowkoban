@@ -43,7 +43,21 @@ import './archive.css';
  * what lets the note coexist with a listed late row rather than replace it.
  */
 function nobodyRanked(entries: readonly LeaderboardEntry[]): boolean {
-  return !entries.some((entry) => !entry.you && entry.result !== null);
+  /* Two conditions, and they are not the same one twice: no friend RANKED
+     (no board fields), and every friend's standing is KNOWN.
+
+     A friend who played late did not rank, and we know it — the note is true
+     of them and they are still listed and marked beside it. A friend whose
+     `late` is absent (an API predating the field) did not rank either, but we
+     cannot say why, and "nobody recorded an on-time result" would be a claim
+     the response never supported. So unknown suppresses the note while known-
+     late does not. An earlier version tested `late === false` here and
+     silenced the note on precisely the day it was written for. */
+  return entries.every(
+    (entry) =>
+      entry.you ||
+      (entry.result === null && (entry.late as boolean | undefined) !== undefined),
+  );
 }
 
 /**
@@ -56,11 +70,14 @@ function nobodyRanked(entries: readonly LeaderboardEntry[]): boolean {
  * an older API that predates the field, where claiming they did not play would
  * be asserting more than the response supports.
  *
- * False only when every friend explicitly did not play, which is when the board
- * really is the viewer alone and a list of one would read as a ranking (KTD6).
+ * False only when the response carried nobody but the viewer, which is the
+ * state where a list of one would read as a ranking (KTD6) — the same rule the
+ * current-day board applies. A friend who simply did not play is still SHOWN,
+ * as "Not played yet", exactly as on today's board; an earlier version dropped
+ * those rows and left the panel silent about who was there.
  */
 function someoneToList(entries: readonly LeaderboardEntry[]): boolean {
-  return entries.some((entry) => !entry.you && (entry.result !== null || entry.late !== false));
+  return entries.some((entry) => !entry.you);
 }
 
 /** One Archive row's leaderboard control plus the panel it discloses.
@@ -185,7 +202,11 @@ export const ArchiveStandings: Component<{ date: string; children: JSX.Element }
                 each renders on its own condition and they can appear together —
                 the note explains why there is no ranking, the rows say who was
                 there. */}
-            <Show when={nobodyRanked(entries())}>
+            {/* Gated too: a withheld board says nothing about anyone, so the
+                note must not speak for it. Unreachable while the control only
+                appears on rows the viewer played — but that is a coupling two
+                files away, not a guard. */}
+            <Show when={nobodyRanked(entries()) && !boardGated(viewerPlayed())}>
               {/* Past-tense and about this day, and pointedly NOT the
                   current-day board's onboarding line ("No friends yet. Your
                   invite link below is how it starts.") — that copy points at an

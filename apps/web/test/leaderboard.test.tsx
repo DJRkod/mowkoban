@@ -620,6 +620,29 @@ describe('LeaderboardRow late marker', () => {
     expect(item.textContent).not.toMatch(/not played yet/i);
   });
 
+  it('renders BOTH the marker and the score when the server sends both (beta date)', () => {
+    /* The one shape where `late` and `result` coexist. `displayableResult`
+       withholds board fields from a late row on an official date, but an Open
+       Beta date displays them — beta results are excluded from COUNTING, never
+       from display — so the server deliberately sends a scored, late row.
+       An earlier version checked `late` first and threw those numbers away:
+       the client does not get to withhold what the server chose to send.
+
+       Unreachable in production today (beta ended, and no surface offers a
+       beta board), which is exactly why it needs a test — nothing else would
+       notice the client and the contract disagreeing. */
+    const r = render(() => (
+      <LeaderboardRow
+        entry={entry({ late: true, result: { moves: 15, optimalMoves: 10, timeMs: 60_000 } })}
+        gated={false}
+        removable={false}
+      />
+    ));
+    expect(r.getByTestId('late-marker').textContent).toBe('late');
+    expect(r.container.textContent).toContain('15 moves');
+    expect(r.container.textContent).not.toMatch(/not played yet/i);
+  });
+
   it('keeps the existing unplayed behaviour when late is explicitly false', () => {
     const friend = render(() => <LeaderboardRow entry={entry()} gated={false} removable={false} />);
     expect(friend.container.textContent).toMatch(/not played yet/i);

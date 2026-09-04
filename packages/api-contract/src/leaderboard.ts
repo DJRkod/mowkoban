@@ -15,11 +15,18 @@
 //     The back-catalogue worry that once justified a current-puzzle-only
 //     window is met by the GATE below instead: a newly added friend still sees
 //     nothing for a date they did not play themselves, so reaching someone's
-//     history means solving each of those puzzles first rather than simply
-//     asking. What a past date shows is the standings as they were contested —
-//     late results contribute no board fields (score/boardResult), and every
-//     archive submission records late, so a catch-up run cannot join a ranking
-//     it was not part of.
+//     history means holding a result for each of those dates. Be precise about
+//     what that costs: it is real for a person playing by hand, and slight for
+//     a script — puzzle files are public, POST /score/submit accepts any legal
+//     replay for any past date, and no per-account throttle guards it. The
+//     bound is "already a confirmed friend", not "cannot be automated".
+//     What a past date shows is the standings as they were contested — late
+//     results contribute no board fields (score/boardResult), and every archive
+//     submission records late, so a catch-up run cannot join a ranking it was
+//     not part of. That freeze carries ONE exception from the rule itself: on
+//     an Open Beta date a late row displays, and therefore ranks. No surface
+//     offers a board for a beta date, which is how the exception is contained
+//     rather than a case where the rule bends.
 //   - GATE: board fields are withheld from a requester holding no recorded
 //     result for the date (score/holdsLiveResult, shared with GET /solution).
 //     `displayName`, `you`, and `friendId` survive it — none is board-derived,
@@ -70,11 +77,17 @@ export interface LeaderboardEntry {
    */
   friendId?: string;
   /**
-   * null = no board data for this date, for THREE reasons now: the player has
-   * not played, the response is gated (`viewerPlayed === false`), or they
-   * played late (`late === true`). Check `viewerPlayed` before claiming anyone
-   * has not played, and `late` before claiming it too — on an archive date the
-   * third reason is the common one.
+   * null = no board data for this date, for THREE reasons: the player has not
+   * played, the response is gated (`viewerPlayed === false`), or they played
+   * late on a date that excludes late results. Check `viewerPlayed` before
+   * claiming anyone has not played, and `late` before claiming it too — on an
+   * archive date the third reason is the common one.
+   *
+   * `late === true` does NOT imply this is null. On an Open Beta date a late
+   * row displays in full (score/boardResult: beta results are visible
+   * everywhere and excluded only from counting), so both arrive together and a
+   * client must render both rather than treating the marker as an alternative
+   * to the score.
    */
   result: LeaderboardResult | null;
   /**
