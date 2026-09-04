@@ -59,12 +59,14 @@ export function sharedE2eConfig(port: number) {
   } satisfies PlaywrightTestConfig;
 }
 
-/* Matched by every short-viewport project. A glob rather than one exact
- * filename: Playwright only errors when a whole RUN finds no tests, not when
- * one project finds none, so pinning `arrow-pad.spec.ts` meant renaming or
- * splitting that file would drop all four projects to zero tests and still
- * exit 0. The layout guards would vanish with nothing to say so. */
-const SHORT_VIEWPORT_SPECS = '**/arrow-pad*.spec.ts';
+/* Matched by every short-viewport project. Globs rather than exact filenames:
+ * Playwright only errors when a whole RUN finds no tests, not when one project
+ * finds none, so pinning `arrow-pad.spec.ts` meant renaming or splitting that
+ * file would drop all four projects to zero tests and still exit 0. The layout
+ * guards would vanish with nothing to say so. Every entry added here inherits
+ * that rule, which is why the second one is `archive-leaderboard*` and not the
+ * filename it happens to have today. */
+const SHORT_VIEWPORT_SPECS = ['**/arrow-pad*.spec.ts', '**/archive-leaderboard*.spec.ts'];
 
 /** Viewports short enough that the play column can overflow.
  *
@@ -78,10 +80,13 @@ const SHORT_VIEWPORT_SPECS = '**/arrow-pad*.spec.ts';
  * arrow-pad layout guards were structurally unable to detect the class they
  * were written for. These reach it.
  *
- * Scoped to the arrow-pad spec because they exist to make ONE guard
- * falsifiable, not to re-qualify the whole suite. Run unscoped they also
- * surface a pre-existing archived-result problem (issue #43) whose red would
- * bury the signal these were added for. */
+ * Scoped to the specs whose guards are ABOUT this shortness — the arrow pad,
+ * and the Archive standings panel, an element that expands inside a column
+ * that is already tight here — not to re-qualify the whole suite. Run unscoped
+ * they also surface a pre-existing archived-result problem (issue #43) whose
+ * red would bury the signal these were added for; that is why
+ * `archive.spec.ts` is deliberately NOT in the list above even though the
+ * standings spec beside it is. */
 export function shortViewportProjects() {
   return [
     {
