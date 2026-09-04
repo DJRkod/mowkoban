@@ -23,6 +23,7 @@ import {
   type ConfirmFriendResponse,
   type InviteInfoResponse,
   type InviteLinkResponse,
+  type LeaderboardEntry,
   type LeaderboardResponse,
   type MeResponse,
   type RemoveFriendResponse,
@@ -30,8 +31,14 @@ import {
   type ResultResponse,
   type StatsResponse,
 } from '@mowkoban/api-contract';
+/* The archive list's own date source, imported rather than reimplemented. The
+ * `archive` scenario seeds past dates, and a second rule for "which day is it"
+ * is exactly the drift the /result case below is written about. */
+import { currentPuzzleDate } from '../attempt/date';
 import { OWNER_PROBE_PATH } from './gate';
 import fixtures from './fixtures.generated.json';
+
+const DAY_MS = 86_400_000;
 
 interface FixtureBoard {
   seed: number;
@@ -58,9 +65,26 @@ export interface Scenario {
   played: boolean;
   /** Whether the viewer reads as signed in. */
   signedIn: boolean;
+  /**
+   * Whether the identity has a HISTORY: results on several past days, so the
+   * Archive lists played rows rather than an unbroken column of Play links.
+   *
+   * Separate from `played`, which is about today. Only a past date can carry
+   * the Archive's Leaderboard control — the current puzzle never appears in
+   * the list at all (archive/dates.ts) — so `played` alone leaves that whole
+   * surface unreachable on the bench.
+   */
+  archive: boolean;
 }
 
-export const DEFAULT_SCENARIO: Scenario = { size: 6, played: false, signedIn: true };
+export const DEFAULT_SCENARIO: Scenario = {
+  size: 6,
+  played: false,
+  signedIn: true,
+  /* Off by default: the bench opens on a fresh board and an empty archive,
+   * which is the state most changes are vetted against. */
+  archive: false,
+};
 
 /**
  * Reads a scenario out of a URL's query string, falling back to the default
@@ -77,6 +101,7 @@ export function scenarioFromSearch(search: string): Scenario {
     size: BENCH_SIZES.includes(size) ? size : DEFAULT_SCENARIO.size,
     played: params.get('played') === '1',
     signedIn: params.get('signedIn') !== '0',
+    archive: params.get('archive') === '1',
   };
 }
 
@@ -86,6 +111,7 @@ export function scenarioToSearch(scenario: Scenario): string {
     size: String(scenario.size),
     played: scenario.played ? '1' : '0',
     signedIn: scenario.signedIn ? '1' : '0',
+    archive: scenario.archive ? '1' : '0',
   });
   return `?${params.toString()}`;
 }
@@ -137,6 +163,116 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
     submitted.set(date, result);
     return result;
   };
+
+  /** Standings for the days the `archive` scenario seeded, keyed by date. */
+  const archiveBoards = new Map<string, LeaderboardEntry[]>();
+
+  /**
+   * Give the identity a past to browse: results on a few days that are already
+   * in the Archive's range, each with a board behind it.
+   *
+   * These are the only dates this module invents, and the /result case below
+   * says why that normally goes wrong. The rule it records is that a date
+   * computed HERE must never have to agree with a date computed by the APP;
+   * two rules over two clocks disagree, and the failure is silent. This seeding
+   * does not have to agree. The dates come from `currentPuzzleDate` — the same
+   * function the Archive list calls — and they are offsets strictly BACK from
+   * it, so a rollover between install and first paint only pushes them further
+   * into the past, where `archiveDates` lists every played date earlier than
+   * the current puzzle regardless of the default window. There is no boundary
+   * at which a seeded day can fall out of the list.
+   *
+   * Open Beta dates are SKIPPED rather than nudged: the Leaderboard control
+   * deliberately never appears on them (R18, ArchiveView's `disclosable`), so a
+   * beta date seeded here would show a played row with no control and read as
+   * the feature being broken rather than as the rule being kept.
+   */
+  function seedArchive(): void {
+    const [y, m, d] = currentPuzzleDate(new Date(now())).split('-').map(Number);
+    const currentMs = Date.UTC(y!, m! - 1, d!);
+    const daysBack = (days: number): string =>
+      new Date(currentMs - days * DAY_MS).toISOString().slice(0, 10);
+
+    const friend = (
+      displayName: string,
+      friendId: string,
+      standing: { wasted: number; timeMs: number } | null,
+      late = false,
+    ): LeaderboardEntry => ({
+      displayName,
+      you: false,
+      friendId,
+      late,
+      result: standing
+        ? {
+            moves: board.optimalMoves + standing.wasted,
+            optimalMoves: board.optimalMoves,
+            timeMs: standing.timeMs,
+          }
+        : null,
+    });
+
+    /* One day per state the panel can be in, so every branch of
+     * ArchiveStandings is reachable by expanding a row rather than by editing
+     * this file. `viewerRank` is where the Owner's own row lands once it is
+     * built from the recorded result — the real board is server-ordered, and a
+     * viewer pinned to the top of every board is not a ranking. */
+    const seeds = [
+      {
+        // A plain ranking, the Owner in the middle of it.
+        days: 2,
+        wasted: 2,
+        timeMs: 96_000,
+        viewerRank: 1,
+        friends: [
+          friend('A Neighbour', 'bench-friend-1', { wasted: 1, timeMs: 88_000 }),
+          friend('Sam Down The Road', 'bench-friend-2', { wasted: 5, timeMs: 140_000 }),
+        ],
+      },
+      {
+        // A ranking WITH a late row in it: R12's marker beside real standings.
+        // A late result carries no board fields, so `result` is null while
+        // `late` is true — the pair the row needs to say "played, but after the
+        // day" instead of "never played".
+        days: 3,
+        wasted: 7,
+        timeMs: 210_000,
+        viewerRank: 1,
+        friends: [
+          friend('A Neighbour', 'bench-friend-1', { wasted: 3, timeMs: 104_000 }),
+          friend('Sam Down The Road', 'bench-friend-2', null, true),
+        ],
+      },
+      {
+        /* Nobody but the Owner ranked, and the one friend listed is the reason:
+         * they caught up from the archive. This is the case ArchiveStandings
+         * documents as a real bug when the note and the row are treated as
+         * alternatives — both must render — so it is worth being able to look
+         * at rather than only to read about. */
+        days: 5,
+        wasted: 1,
+        timeMs: 74_000,
+        viewerRank: 0,
+        friends: [friend('Sam Down The Road', 'bench-friend-2', null, true)],
+      },
+    ];
+
+    for (const seed of seeds) {
+      const date = daysBack(seed.days);
+      if (isBetaDate(date)) continue;
+      const mine = recordResult(date, board.optimalMoves + seed.wasted, seed.timeMs);
+      const entries = [...seed.friends];
+      entries.splice(seed.viewerRank, 0, {
+        displayName: 'Bench Owner',
+        you: true,
+        late: false,
+        result: { moves: mine.moves, optimalMoves: board.optimalMoves, timeMs: mine.timeMs },
+      });
+      archiveBoards.set(date, entries);
+    }
+  }
+
+  if (scenario.archive) seedArchive();
 
   const handle = async (url: URL, method: string, init?: RequestInit): Promise<Response | null> => {
     const path = url.pathname;
@@ -190,7 +326,16 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
           return json(statsFrom([...submitted.values()]));
         case '/friends/invite-info':
           return json({ displayName: 'A Neighbour' } satisfies InviteInfoResponse);
-        case '/leaderboard':
+        case '/leaderboard': {
+          /* A seeded day answers with its own board, and it has to be asked
+           * FIRST: the generic branch below keys only on "is there a result",
+           * which a seeded day also satisfies, so it would serve today's two
+           * rows for every day in the archive and every panel would look
+           * identical. */
+          const seeded = archiveBoards.get(date);
+          if (seeded) {
+            return json({ date, viewerPlayed: true, entries: seeded } satisfies LeaderboardResponse);
+          }
           return json({
             date,
             viewerPlayed: submitted.has(date),
@@ -199,6 +344,7 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
                   {
                     displayName: 'Bench Owner',
                     you: true,
+                    late: false,
                     result: {
                       moves: submitted.get(date)!.moves,
                       optimalMoves: board.optimalMoves,
@@ -209,11 +355,13 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
                     displayName: 'A Neighbour',
                     you: false,
                     friendId: 'bench-friend-1',
+                    late: false,
                     result: { moves: board.optimalMoves + 4, optimalMoves: board.optimalMoves, timeMs: 92_000 },
                   },
                 ]
               : [],
           } satisfies LeaderboardResponse);
+        }
       }
     }
 

@@ -187,6 +187,33 @@ describe('POST /beacon kind share-tap', () => {
   });
 });
 
+/* U9: the archive panel-open counter — the usage signal the archived
+ * leaderboard's own follow-up work is gated on. Like share-tap it is a raw
+ * daily tally: no identity is read and nothing per-user is stored, so a viewer
+ * who opens six rows is six opens and no browsing trail. */
+describe('POST /beacon kind archive-standings-open', () => {
+  it("increments today's counter on every open, storing no identifiers", async () => {
+    const h = makeHarness();
+    const first = await call(h.app, 'POST', '/beacon', {
+      body: { kind: 'archive-standings-open' },
+      headers: { 'x-anon-id': ANON },
+    });
+    expect(first.status).toBe(200);
+    expect(first.body).toEqual({ ok: true });
+    expect(counter(h, `archive-standings-open#${TODAY}`)?.['count']).toBe(1);
+
+    const second = await call(h.app, 'POST', '/beacon', {
+      body: { kind: 'archive-standings-open' },
+    });
+    expect(second.status).toBe(200);
+    expect(counter(h, `archive-standings-open#${TODAY}`)?.['count']).toBe(2);
+
+    // One date-keyed tally and nothing else: the anon id above left no trace.
+    expect(h.ddb.items('counters')).toHaveLength(1);
+    expect(JSON.stringify(h.ddb.items('counters'))).not.toContain(ANON);
+  });
+});
+
 describe('POST /beacon kind visit (server-side day-2 detection)', () => {
   it('first result yesterday: increments day2 exactly once; the marker blocks a second visit', async () => {
     const h = makeHarness();
@@ -310,6 +337,7 @@ describe('GET /owner/stats', () => {
       signedInCount: 4,
       flaggedCount: 2,
     });
+    h.ddb.seed('counters', { counterId: `archive-standings-open#${TODAY}`, count: 7 });
     const res = await call(h.app, 'GET', '/owner/stats', {
       cookie,
       headers: { accept: 'text/html,application/xhtml+xml' },
@@ -322,6 +350,9 @@ describe('GET /owner/stats', () => {
     // Today's row: 10 plays, 4 signed-in, avg +0.4 over optimal.
     expect(html).toContain('<td>10</td>');
     expect(html).toContain('+0.4');
+    // The archive panel-open column is readable here too, not JSON-only.
+    expect(html).toContain('Archive opens');
+    expect(html).toContain('<td>7</td>');
     // CSP-compliant: stylesheet link, no inline style blocks or attributes.
     expect(html).toContain('href="/owner-stats.css"');
     expect(html).not.toContain('<style');
@@ -334,6 +365,8 @@ describe('GET /owner/stats', () => {
     h.ddb.seed('counters', { counterId: `share-tap#${TODAY}`, count: 5 });
     h.ddb.seed('counters', { counterId: `share-tap#${YESTERDAY}`, count: 2 });
     h.ddb.seed('counters', { counterId: `day2#${TODAY}`, count: 3 });
+    // Only today has archive opens: yesterday proves the field is 0, not absent.
+    h.ddb.seed('counters', { counterId: `archive-standings-open#${TODAY}`, count: 7 });
     h.ddb.seed('counters', {
       counterId: `agg#${TODAY}`,
       resultCount: 10,
@@ -365,6 +398,7 @@ describe('GET /owner/stats', () => {
       date: TODAY,
       shareTaps: 5,
       day2Returns: 3,
+      archiveStandingsOpens: 7,
       plays: 10,
       signedInPlays: 4,
       avgOverOptimal: 0.4,
@@ -373,12 +407,20 @@ describe('GET /owner/stats', () => {
       date: YESTERDAY,
       shareTaps: 2,
       day2Returns: 0,
+      archiveStandingsOpens: 0,
       plays: 8,
       signedInPlays: 0,
       avgOverOptimal: 0.13,
     });
     // Zero-play day: avgOverOptimal is omitted, not 0 or NaN.
-    expect(days[0]).toEqual({ date: '2026-08-16', shareTaps: 0, day2Returns: 0, plays: 0, signedInPlays: 0 });
+    expect(days[0]).toEqual({
+      date: '2026-08-16',
+      shareTaps: 0,
+      day2Returns: 0,
+      archiveStandingsOpens: 0,
+      plays: 0,
+      signedInPlays: 0,
+    });
     expect(res.body.flaggedResults).toBe(3);
   });
 

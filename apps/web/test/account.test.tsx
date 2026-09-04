@@ -412,5 +412,14 @@ describe('AccountView privacy note (R8)', () => {
     expect(note.textContent).not.toMatch(/streak/i);
     // The adjacent standing promise must survive every edit to this note.
     expect(note.textContent).toContain('No email is ever stored');
+    // The same pairing in the widening direction, and the reason this one is
+    // POSITIVE. Every assertion above is either an exact substring or an
+    // absence, so a rewording that quietly narrowed the note back to one day
+    // would pass all of them — an understated privacy claim reads as
+    // conservative and nothing would catch it. U8 dropped the current-puzzle
+    // conjunct from `GET /leaderboard`: a friend now sees your result for ANY
+    // date they hold one for, so the note has to say past days out loud and a
+    // test has to require that it does.
+    expect(note.textContent).toMatch(/past day/i);
   });
 });

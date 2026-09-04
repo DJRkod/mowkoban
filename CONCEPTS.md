@@ -89,12 +89,12 @@ A mutual, symmetric connection between two accounts, created only by an authenti
 There is no friend directory, no friend-of-friend discovery, and no way to learn whether an invite token was ever valid — unknown, expired, and regenerated tokens are indistinguishable.
 
 ### Leaderboard
-The ranked list of the **current puzzle**'s results among the viewer and their Friends, best first. It is the answer to "how did I do against the people I play with", and it replaced the earlier friends list, which showed each friend's streak instead of a ranking.
+The ranked list of **one puzzle date**'s results among the viewer and their Friends, best first. It is the answer to "how did I do against the people I play with", and it replaced the earlier friends list, which showed each friend's streak instead of a ranking.
 
 Three properties define it:
 
 - **Friend-scoped, not global.** A Leaderboard only ever contains the viewer and their Friends. There is no site-wide ranking.
-- **One day at a time.** Only the current puzzle. Archive dates have no Leaderboard — a ranking over a puzzle people played on different days is not a comparison.
+- **One date at a time, and a past date is one of them.** A Leaderboard ranks a single puzzle date and never totals across dates. A viewer sees a date's standings when they hold a result for that date, and no sooner. Past standings are **frozen** to the people who played the date while it was live — a catch-up run recorded afterwards contributes no ranking and is listed and marked late, because a ranking over a puzzle people played on different days is not a comparison. Open Beta dates are the exception and are not offered: Beta results display everywhere by design, including late ones, so a beta date is the one date whose standings could not be frozen.
 - **The viewer is on it.** The player's own row is always present and marked, because the point is the comparison, not the roster. The viewer's row carries no unfriend control, and a board holding only the viewer is not a ranking of one — it is the state where there is nobody to rank against, and it presents as onboarding.
 
 Board fields are subject to the Optimal rule: a Leaderboard shows no one's moves, time, or optimal until the viewer holds a recorded result for that date. Before then the list still renders — names, the invite link, the ability to unfriend — because those carry nothing about the day's board. Streaks are not on the Leaderboard at all; a streak is a property of a player's history, not of one day's play.

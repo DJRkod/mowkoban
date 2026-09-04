@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { shareCardText } from '../src/attempt/share';
-import { reportBoot } from '../src/analytics';
+import { reportArchiveStandingsOpen, reportBoot } from '../src/analytics';
 import { ANON_KEY } from '../src/attempt/storage';
 
 type FetchCall = { url: string; init?: RequestInit };
@@ -123,5 +123,28 @@ describe('reportBoot', () => {
     stubFetch(() => Promise.reject(new Error('offline')));
     expect(() => reportBoot()).not.toThrow();
     await Promise.resolve(); // let the rejected promises settle
+  });
+});
+
+/* U9: the archive panel-open signal rides the same beacon path — one kind, the
+ * anon id the API calls already carry, and nothing else. The server decides
+ * what a day's opens mean; the client only says that one happened. */
+describe('reportArchiveStandingsOpen', () => {
+  it('posts the panel-open kind and nothing beyond it', () => {
+    stubFetch();
+    localStorage.setItem(ANON_KEY, 'c'.repeat(32));
+    reportArchiveStandingsOpen();
+    const beacons = beaconCalls();
+    expect(beacons).toHaveLength(1);
+    expect(beacons[0]!.body).toEqual({ kind: 'archive-standings-open' });
+    // The same identity header the score routes already send, no more: the
+    // beacon carries no date, no row, no per-user browsing trail.
+    expect(beacons[0]!.headers['x-anon-id']).toBe('c'.repeat(32));
+  });
+
+  it('swallows network errors, so a panel never fails to open on analytics', async () => {
+    stubFetch(() => Promise.reject(new Error('offline')));
+    expect(() => reportArchiveStandingsOpen()).not.toThrow();
+    await Promise.resolve();
   });
 });

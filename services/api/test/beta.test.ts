@@ -293,6 +293,7 @@ describe('friends during beta (scenario 5)', () => {
       friendId: 'sub-b',
       displayName: 'Bob',
       you: false,
+      late: false,
       result: { moves: 12, optimalMoves: 10, timeMs: 60_000 },
     });
   });
@@ -313,10 +314,14 @@ describe('friends during beta (scenario 5)', () => {
     seedResult(h.ddb, 'sub-a', TODAY); // opens the per-identity gate (see above)
     const res = await call(h.app, 'GET', '/leaderboard', { cookie: alice, query: { date: TODAY } });
     expect(res.status).toBe(200);
+    // `late` and `result` disagree here, and that is the point: the beta rule
+    // governs COUNTING, not lateness, so Bob's row both displays and reports
+    // itself late. A shape that collapsed the two would have to pick one lie.
     expect(res.body.entries).toContainEqual({
       friendId: 'sub-b',
       displayName: 'Bob',
       you: false,
+      late: true,
       result: { moves: 15, optimalMoves: 10, timeMs: 60_000 },
     });
   });

@@ -13,13 +13,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { loadFixture } from './support/fixture';
 import { installMocks } from './support/mocks';
+import { MIN_TARGET_PX, expectNoSidewaysScroll } from './support/layout';
 
 const fixture = loadFixture();
 
 const KEYS = ['Move up', 'Move down', 'Move left', 'Move right'] as const;
 
 /** The app's minimum hit area, held everywhere else in the UI (shell.css). */
-const MIN_TARGET_PX = 44;
 
 /** The largest board a daily puzzle can serve (fifth Sundays -- see issue #23). */
 const MAX_BOARD_COLS = 16;
@@ -126,19 +126,6 @@ async function expectNoColumnOverflow(page: Page) {
  * as `innerWidth` 494. Without this check the other assertions kept passing
  * while measuring the wrong thing.
  */
-async function expectNoSidewaysScroll(page: Page) {
-  const m = await page.evaluate(() => ({
-    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    innerWidth: window.innerWidth,
-    visualWidth: Math.round(window.visualViewport?.width ?? window.innerWidth),
-  }));
-  expect(m.overflow, 'the page must not scroll sideways').toBeLessThanOrEqual(1);
-  expect(
-    Math.abs(m.innerWidth - m.visualWidth),
-    'the layout viewport must match the visual viewport -- a mismatch means the ICB was widened by overflow, and every box measurement here is in inflated units',
-  ).toBeLessThanOrEqual(1);
-}
-
 async function expectGenerousTargets(page: Page) {
   const targets = await page.evaluate(() =>
     [...document.querySelectorAll('.arrowpad button')].map((btn) => {

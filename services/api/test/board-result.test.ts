@@ -36,33 +36,58 @@ import { NOW, TODAY, call, makeHarness, seedResult, signIn, type Harness } from 
 const BETA_DATE = '2026-08-15';
 const BETA_NOW = Date.parse(`${BETA_DATE}T12:00:00Z`);
 
+/* The rule now answers two questions, not one: what a row displays, and
+ * whether a live row was recorded late. They are separate because the beta
+ * carve-out makes them disagree — a late row on a beta date DISPLAYS and is
+ * still late. Collapsing them back into a single nullable would reinstate the
+ * ambiguity `late` exists to remove: a null result cannot say whether its
+ * subject played. Every case below asserts BOTH fields, so a change that gets
+ * one right and the other wrong cannot pass. */
 describe('displayableResult', () => {
   const row = { moves: 12, optimalMoves: 9, timeMs: 30_000 };
 
-  it('displays an official row', () => {
-    expect(displayableResult({ ...row, late: false }, TODAY, NOW)).toEqual(row);
+  it('displays an official row, not late', () => {
+    expect(displayableResult({ ...row, late: false }, TODAY, NOW)).toEqual({
+      result: row,
+      late: false,
+    });
   });
 
-  it('withholds a late row outside the beta', () => {
-    expect(displayableResult({ ...row, late: true }, TODAY, NOW)).toBeNull();
+  it('withholds a late row outside the beta, and says it was late', () => {
+    expect(displayableResult({ ...row, late: true }, TODAY, NOW)).toEqual({
+      result: null,
+      late: true,
+    });
   });
 
-  it('displays a late row ON a beta date — beta results are visible, only uncounted', () => {
-    expect(displayableResult({ ...row, late: true }, BETA_DATE, BETA_NOW)).toEqual(row);
+  it('displays a late row ON a beta date — beta results are visible, only uncounted — and still reports it late', () => {
+    // `late` is a fact about the stored row, not about whether it displayed.
+    // The beta rule governs counting, not lateness, so these two disagree here
+    // and that disagreement is the point.
+    expect(displayableResult({ ...row, late: true }, BETA_DATE, BETA_NOW)).toEqual({
+      result: row,
+      late: true,
+    });
   });
 
   it('withholds a late row on launch day itself (the boundary is exclusive)', () => {
     const launchNow = Date.parse(`${OPEN_BETA_END_DATE}T12:00:00Z`);
-    expect(displayableResult({ ...row, late: true }, OPEN_BETA_END_DATE, launchNow)).toBeNull();
+    expect(displayableResult({ ...row, late: true }, OPEN_BETA_END_DATE, launchNow)).toEqual({
+      result: null,
+      late: true,
+    });
   });
 
-  it('withholds a TTL-expired row', () => {
-    const expired = { ...row, late: false, expiresAt: Math.floor(NOW / 1000) - 60 };
-    expect(displayableResult(expired, TODAY, NOW)).toBeNull();
+  it('withholds a TTL-expired row and does NOT call it late — it is absent, a different claim', () => {
+    const expired = { ...row, late: true, expiresAt: Math.floor(NOW / 1000) - 60 };
+    // Seeded `late: true` deliberately: an expired row must report `late:
+    // false` because it contributes nothing at all, and reading lateness off a
+    // row the TTL already removed would resurrect it as a participation signal.
+    expect(displayableResult(expired, TODAY, NOW)).toEqual({ result: null, late: false });
   });
 
-  it('withholds an absent row', () => {
-    expect(displayableResult(undefined, TODAY, NOW)).toBeNull();
+  it('withholds an absent row and does not call it late', () => {
+    expect(displayableResult(undefined, TODAY, NOW)).toEqual({ result: null, late: false });
   });
 
   it('never puts a storage field on the wire', () => {
@@ -72,7 +97,7 @@ describe('displayableResult', () => {
     // which makes the row expired and the result null before the assertion can
     // say anything about its keys.
     const live = { ...row, late: false, expiresAt: Math.floor(NOW / 1000) + 3600 };
-    const out = displayableResult(live, TODAY, NOW)!;
+    const out = displayableResult(live, TODAY, NOW).result!;
     expect(Object.keys(out).sort()).toEqual(['moves', 'optimalMoves', 'timeMs']);
   });
 });

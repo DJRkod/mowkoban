@@ -24,16 +24,31 @@
 import { describe, expect, it } from 'vitest';
 import { generateLevel } from '@mowkoban/game-core/generate';
 import { isCurrentPuzzle } from '../src/score/window';
+import { isBetaDate } from '@mowkoban/api-contract';
 import { appRouteKeys } from '../src/app';
 import { NOW, TODAY, call, makeHarness, seedResult, signIn, type Harness } from './fakes/harness';
 
 /**
- * D is the date under test. It MUST be the current puzzle under the harness
- * clock: GET /leaderboard returns `result: null` for every entry whenever
- * `isCurrentPuzzle` is false, so a D outside the window would make the fan-out
- * sweep pass green with the gate entirely absent. Asserted below, not assumed.
+ * D is the date under test, and it is deliberately an ARCHIVE date.
+ *
+ * It used to be the current puzzle, guarded by an assertion that said so. That
+ * guard existed because /leaderboard once returned `result: null` for every
+ * entry outside the current-puzzle window, so a D outside it would have made
+ * the fan-out sweep pass green with the gate entirely absent. Removing the
+ * window check deleted that reasoning rather than inverting it: the route now
+ * serves any date the viewer holds a result for, so the window can no longer
+ * mask a missing gate — but the sweep would also stop covering the surface the
+ * change opened if D stayed current.
+ *
+ * So D moves to an archive date, and two NEW conditions have to hold for the
+ * sweep to prove anything, both asserted below rather than assumed: D must not
+ * be a beta date (a late row displays there, so the fan-out could pass on
+ * display rather than on the gate), and the seeded rows must be on time (a
+ * late row contributes no board fields at all, which would make a clean body
+ * prove nothing).
  */
-const D = TODAY;
+const ARCHIVE_DATE = '2026-09-13'; // the day before TODAY: archived, post-launch
+const D = ARCHIVE_DATE;
 
 /**
  * Deliberately distinctive three-digit values. The sweep asserts on the raw
@@ -93,9 +108,13 @@ const SWEPT = [
  * which is the same not-empty-vs-not-incomplete distinction this file's header
  * makes about the corpus.
  *
- * `GET /solution` is absent because D is the current puzzle under the harness
- * clock, so `isRouteRevealed` is false for everyone and it 404s in both
- * directions. It stays SWEPT (it must not leak) but cannot be a control.
+ * `GET /solution` is absent for a reason that CHANGED when D moved to an
+ * archive date. It used to be unreachable — D was the current puzzle, so
+ * `isRouteRevealed` was false and it 404'd in both directions. Now it is
+ * revealed and returns 200 for a viewer who played. It still cannot be a
+ * reveal control, but on new grounds: its body is `{ date, directions }` and
+ * carries no move count at all, so there is no optimal in it to reveal. It
+ * stays SWEPT — it must not start leaking one.
  */
 const REVEALS_WHEN_PLAYED = [
   'GET /result',
@@ -271,10 +290,19 @@ describe('hidden-optimal invariant: corpus completeness', () => {
 });
 
 describe('hidden-optimal invariant: no surface reveals an optimal pre-result', () => {
-  it('D is the current puzzle under the harness clock', () => {
-    // Guards the guard: outside the window /leaderboard hides everything
-    // anyway, so the fan-out assertion would pass with no gate at all.
-    expect(isCurrentPuzzle(D, NOW)).toBe(true);
+  it('D is an archive date whose rows can still carry board fields', () => {
+    /* Guards the guard, in the three ways that matter now that the window
+     * check is gone:
+     *   - D is genuinely archived, so the sweep covers the newly opened
+     *     surface rather than the one it always covered;
+     *   - D is not a beta date, where a late row displays regardless of the
+     *     gate and the fan-out could pass without it;
+     *   - D is on or after launch, so a result for it is representable.
+     * Any of these silently flipping turns the fan-out loop below into an
+     * assertion about nothing. */
+    expect(isCurrentPuzzle(D, NOW)).toBe(false);
+    expect(isBetaDate(D)).toBe(false);
+    expect(D < TODAY).toBe(true);
   });
 
   it('the fixture optimal cannot collide with incidental digits', () => {

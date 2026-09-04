@@ -7,8 +7,16 @@
  *   'visit'     — every app boot; the SERVER decides whether it is a day-2
  *                 return (first-ever result was yesterday, once per identity
  *                 per day). The client never sends a day-2 kind itself.
+ *   'archive-standings-open' — a viewer disclosed a past day's standings from
+ *                 an Archive row (U9). The archived leaderboard was built on
+ *                 one player's "would be nice" and nothing observed, so this
+ *                 is the only evidence a later decision — keep it, put a rank
+ *                 on the row itself, retire it — will have to read.
+ *
+ * Every kind names what the client DID, never what it concluded; the server
+ * alone turns events into meaning.
  */
-export type BeaconKind = 'share-tap' | 'visit';
+export type BeaconKind = 'share-tap' | 'visit' | 'archive-standings-open';
 
 export interface BeaconRequest {
   kind: BeaconKind;
@@ -25,6 +33,10 @@ export interface OwnerStatsDay {
   date: string; // YYYY-MM-DD (UTC)
   shareTaps: number;
   day2Returns: number;
+  /** Archive rows whose standings panel was opened (U9). Opens, not viewers:
+   * one reader expanding six rows is six, which is the number that says
+   * whether the panel is used at all. */
+  archiveStandingsOpens: number;
   /** Recorded results for the date (the per-date aggregate's resultCount). */
   plays: number;
   /** Of `plays`, how many were recorded to signed-in accounts. */

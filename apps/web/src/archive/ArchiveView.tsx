@@ -7,6 +7,11 @@
  * one of three honest states: skeleton rows while loading, an error + retry
  * on failure, or the rows — never a blank view.
  *
+ * A played row on an OFFICIAL date also carries a Leaderboard control for a
+ * signed-in viewer, disclosing that day's standings in place (ArchiveStandings).
+ * The three conditions are documented at the `disclosable` predicate below;
+ * every other row keeps exactly the markup it had.
+ *
  * Day mode (`#/archive/YYYY-MM-DD`): mounts the SAME AttemptFlow as today
  * (behind its own Ready screen; an existing result short-circuits straight to
  * the recap). Submissions carry the archived date, so the server labels them
@@ -18,8 +23,10 @@ import { isBetaDate } from '@mowkoban/api-contract';
 import type { ResultListEntry } from '@mowkoban/api-contract';
 import { AttemptFlow } from '../attempt/AttemptFlow';
 import { currentPuzzleDate } from '../attempt/date';
+import { fetchSignedIn } from '../leaderboard/api';
 import { useCurrentRoute } from '../router';
 import { fetchResults } from './api';
+import { ArchiveStandings } from './ArchiveStandings';
 import { archiveDates, ISO_DATE } from './dates';
 import './archive.css';
 
@@ -28,12 +35,29 @@ const SKELETON_ROWS = 6;
 const ArchiveList: Component = () => {
   const [state, setState] = createSignal<'loading' | 'error' | 'ready'>('loading');
   const [results, setResults] = createSignal<ReadonlyMap<string, ResultListEntry>>(new Map());
+  /* Resolved with the list itself, so a row is built once knowing whether it
+     carries a control. The list works signed OUT via the anonymous identity,
+     but GET /leaderboard requires a session — an anonymous player offered this
+     control would be opening a panel straight into a 401. */
+  const [signedIn, setSignedIn] = createSignal(false);
 
   async function load() {
     setState('loading');
     try {
-      const entries = await fetchResults();
+      /* Both, before the list renders. Loading them independently made the
+         signed-in answer arrive after first paint, so every played row was
+         built once as a plain link and then torn down and rebuilt inside the
+         disclosure wrapper when /me landed — up to seventeen anchors discarded
+         one frame in, with the controls visibly popping in behind them. The
+         cost is waiting for the slower of two parallel same-origin calls; /me
+         is a session-presence check and is rarely that one.
+
+         A failed /me still costs only the controls: fetchSignedIn swallows its
+         own failures and resolves false, so it cannot reject and cannot take
+         the list down with it. */
+      const [entries, signed] = await Promise.all([fetchResults(), fetchSignedIn()]);
       setResults(new Map(entries.map((e) => [e.date, e])));
+      setSignedIn(signed);
       setState('ready');
     } catch {
       setState('error');
@@ -73,30 +97,53 @@ const ArchiveList: Component = () => {
           <For each={dates()}>
             {(date) => {
               const entry = results().get(date);
+              /* The row's link, built once and rendered in exactly one of two
+                 places. Extracted so the disclosable and plain rows cannot
+                 drift into two different links. */
+              const link = () => (
+                <a href={`#/archive/${date}`} class="archive__link">
+                  <span class="archive__date">{date}</span>
+                  <Show
+                    when={entry}
+                    keyed
+                    fallback={<span class="archive__play">Play</span>}
+                  >
+                    {(r) => (
+                      <span class="archive__result">
+                        +{r.moves - r.optimalMoves}
+                        <Show when={r.beta}>
+                          {' '}
+                          <span class="archive__beta">beta</span>
+                        </Show>
+                        <Show when={r.late}>
+                          {' '}
+                          <span class="archive__late">late</span>
+                        </Show>
+                      </span>
+                    )}
+                  </Show>
+                </a>
+              );
+              /* Three conditions, each removing a way the panel could mislead:
+                 signed in (otherwise the fetch 401s, see the signal above);
+                 played (the leaderboard is gated on the viewer holding a result,
+                 and an unplayed row's business is the Play affordance); and
+                 OFFICIAL, which is R18 and is load-bearing.
+
+                 The late-result exclusion is what makes a past board
+                 trustworthy — a catch-up run recorded weeks later must not rank
+                 against people who played on the day. That exclusion reads
+                 `row.late && !isBetaDate(date)` server-side
+                 (score/boardResult.ts), so on a beta date it does not apply and
+                 an archive catch-up run WOULD rank. Rather than special-case a
+                 shared display rule that is correct for its own reasons, the
+                 control simply never appears on those dates. */
+              const disclosable = () => signedIn() && entry !== undefined && !isBetaDate(date);
               return (
                 <li class="archive__row" data-date={date}>
-                  <a href={`#/archive/${date}`} class="archive__link">
-                    <span class="archive__date">{date}</span>
-                    <Show
-                      when={entry}
-                      keyed
-                      fallback={<span class="archive__play">Play</span>}
-                    >
-                      {(r) => (
-                        <span class="archive__result">
-                          +{r.moves - r.optimalMoves}
-                          <Show when={r.beta}>
-                            {' '}
-                            <span class="archive__beta">beta</span>
-                          </Show>
-                          <Show when={r.late}>
-                            {' '}
-                            <span class="archive__late">late</span>
-                          </Show>
-                        </span>
-                      )}
-                    </Show>
-                  </a>
+                  <Show when={disclosable()} fallback={link()}>
+                    <ArchiveStandings date={date}>{link()}</ArchiveStandings>
+                  </Show>
                 </li>
               );
             }}

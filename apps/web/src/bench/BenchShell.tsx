@@ -123,6 +123,19 @@ export const BenchShell: Component<BenchShellProps> = (props) => {
             />
             Signed in
           </label>
+
+          {/* Its own toggle rather than a side effect of "Already played":
+              that one is about today, and today is the one date the archive
+              list never shows. Vetting a past-day surface needs past days. */}
+          <label class="bench__field">
+            <input
+              type="checkbox"
+              data-testid="scenario-archive"
+              checked={scenario().archive}
+              onChange={(event) => update({ archive: event.currentTarget.checked })}
+            />
+            Archive history
+          </label>
         </div>
 
         {/* R8. A vetting pass has to name something specific; "the current

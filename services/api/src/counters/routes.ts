@@ -1,13 +1,16 @@
 /* First-party analytics counters (U17, KTD11) — demand signals without
  * surveillance.
  *
- *   POST /beacon       fire-and-forget signals: 'share-tap' | 'visit'
+ *   POST /beacon       fire-and-forget signals: 'share-tap' |
+ *                      'archive-standings-open' | 'visit'
  *   GET  /owner/stats  owner-only 30-day series + flagged-result total
  *
  * Counters are date-keyed aggregate items in the counters table (same table
  * as U10's 'agg#<date>' rows, different counterId prefixes):
  *
  *   { counterId: 'share-tap#<YYYY-MM-DD>', count }   raw share-link landings
+ *   { counterId: 'archive-standings-open#<YYYY-MM-DD>', count }
+ *       archived-leaderboard panel opens
  *   { counterId: 'day2#<YYYY-MM-DD>',      count }   day-2 returns
  *   { counterId: 'day2mark#<date>#<hash>', expiresAt }  once-per-identity-per-
  *       day dedup marker; <hash> is hashId()'s 12-hex sha256 prefix, so no raw
@@ -24,6 +27,7 @@
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import {
   OWNER_STATS_WINDOW_DAYS,
+  type BeaconKind,
   type BeaconRequest,
   type BeaconResponse,
   type OwnerStatsDay,
@@ -114,17 +118,40 @@ async function recordVisit(ctx: Ctx, today: string): Promise<void> {
   await bumpCounter(ctx, `day2#${today}`);
 }
 
+/* Beacon kinds the server records as a plain daily total, with no identity
+ * read and no dedup marker. `visit` is deliberately NOT here: it is the one
+ * kind the server draws a conclusion from (day-2 detection), which needs the
+ * identity and a marker row. */
+const RAW_TALLY_KINDS: readonly BeaconKind[] = ['share-tap', 'archive-standings-open'];
+
 export function registerCounterRoutes(router: Router<CounterDeps>): void {
   router.register('POST', '/beacon', async (ctx: Ctx) => {
-    const limiter = ctx.beaconLimiter ?? defaultBeaconLimiter;
-    if (!limiter.tryTake(clientIp(ctx), ctx.now())) {
-      throw new ApiFailure(429, 'rate-limited', 'too many beacons; retry later', true);
-    }
     const body = (ctx.body ?? {}) as Partial<BeaconRequest>;
     const today = utcDate(ctx.now());
-    if (body.kind === 'share-tap') {
-      // No identity read, no identifiers stored: a raw daily tally.
-      await bumpCounter(ctx, `share-tap#${today}`);
+    const limiter = ctx.beaconLimiter ?? defaultBeaconLimiter;
+    /* Keyed per KIND, not per IP alone. The bucket was sized for one `visit` a
+     * boot plus the occasional share tap; archive panel opens are per-row and
+     * can be a dozen in a sitting, so one shared bucket would let them starve
+     * `visit` — and behind NAT, starve it for everyone on that address. Every
+     * beacon failure is swallowed client-side, so the symptom would have been a
+     * quietly under-counted signal rather than an error anyone reported.
+     *
+     * Reading `body` first costs one cast; the throttle still runs before any
+     * table write. An unrecognised kind gets its own bucket, then 400s. */
+    if (!limiter.tryTake(`${String(body.kind)}:${clientIp(ctx)}`, ctx.now())) {
+      throw new ApiFailure(429, 'rate-limited', 'too many beacons; retry later', true);
+    }
+    if (body.kind !== undefined && RAW_TALLY_KINDS.includes(body.kind)) {
+      /* Membership, not a branch each: these kinds are identical in every way
+       * that matters — no identity read, no identifiers stored, a raw daily
+       * tally keyed on the kind itself. The question each answers is "did this
+       * happen at all, and how often today", which a total answers without
+       * knowing who did it or to which day. A fourth such kind should be a
+       * one-word edit here, not a fourth copy of the same three lines.
+       *
+       * The interpolation is safe because membership is checked first, so
+       * `body.kind` can only be one of the literals above. */
+      await bumpCounter(ctx, `${body.kind}#${today}`);
     } else if (body.kind === 'visit') {
       await recordVisit(ctx, today);
     } else {
@@ -171,9 +198,10 @@ export function registerCounterRoutes(router: Router<CounterDeps>): void {
     let flaggedResults = 0;
     const days: OwnerStatsDay[] = [];
     for (const date of dates) {
-      const [shareTap, day2, agg] = await Promise.all([
+      const [shareTap, day2, archiveOpen, agg] = await Promise.all([
         getItem(`share-tap#${date}`),
         getItem(`day2#${date}`),
+        getItem(`archive-standings-open#${date}`),
         getItem(aggCounterId(date)),
       ]);
       const plays = num(agg, 'resultCount');
@@ -181,6 +209,9 @@ export function registerCounterRoutes(router: Router<CounterDeps>): void {
         date,
         shareTaps: num(shareTap, 'count'),
         day2Returns: num(day2, 'count'),
+        // 0 rather than omitted on a day nobody opened one: a missing item is
+        // "no opens", and the reader has to be able to tell that from a gap.
+        archiveStandingsOpens: num(archiveOpen, 'count'),
         plays,
         signedInPlays: num(agg, 'signedInCount'),
         ...(plays > 0
@@ -224,6 +255,7 @@ export function renderOwnerStatsHtml(stats: OwnerStatsResponse): string {
   <td>${d.avgOverOptimal === undefined ? '—' : `+${d.avgOverOptimal}`}</td>
   <td>${d.day2Returns}</td>
   <td>${d.shareTaps}</td>
+  <td>${d.archiveStandingsOpens}</td>
 </tr>`,
     )
     .join('\n');
@@ -243,9 +275,10 @@ Totals: <strong>${total((d) => d.plays)}</strong> plays
 (${total((d) => d.signedInPlays)} signed-in),
 <strong>${total((d) => d.day2Returns)}</strong> day-2 returns,
 <strong>${total((d) => d.shareTaps)}</strong> share taps,
+<strong>${total((d) => d.archiveStandingsOpens)}</strong> archive standings opens,
 <strong>${stats.flaggedResults}</strong> flagged results.</p>
 <table>
-<thead><tr><th>Date</th><th>Plays</th><th>Signed-in</th><th>Avg over optimal</th><th>Day-2 returns</th><th>Share taps</th></tr></thead>
+<thead><tr><th>Date</th><th>Plays</th><th>Signed-in</th><th>Avg over optimal</th><th>Day-2 returns</th><th>Share taps</th><th>Archive opens</th></tr></thead>
 <tbody>
 ${rows}
 </tbody>

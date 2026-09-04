@@ -69,3 +69,183 @@
     opacity: 0.4;
   }
 }
+
+/* --- U6: the row's leaderboard control and its standings panel ------------- */
+
+/* The flex wrapper a played, official row gains. The control CANNOT nest inside
+   the row link — a button inside an anchor is invalid HTML, and a tap on it
+   would navigate — so link and control become siblings here, and the panel
+   below is a sibling of this wrapper rather than of the link. Unplayed and beta
+   rows keep their single-child structure and are untouched. */
+.archive__row-head {
+  display: flex;
+  align-items: stretch;
+}
+
+.archive__row-head > .archive__link {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.archive__disclose {
+  flex: 0 0 auto;
+  /* The app's floor for a hit target, open-coded here as it is in shell.css and
+     board.css. */
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  /* The element-level `button` rule in shell.css dresses every button as a
+     padded pill; a control living at a row's edge has to undo the radius and
+     the padding too. */
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0 0.6rem;
+  /* 8px of inert gutter between the link's tap area and this one. Every label
+     treatment measured ZERO distance between them, and the 1px divider that
+     follows is a visual boundary, not a separation of targets — a thumb aimed
+     at the edge of the date hits the control. At 320px the link still holds
+     ~173px against a date needing ~82px, so the gutter is affordable at the
+     narrowest real viewport. */
+  margin-left: 8px;
+  border-left: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-weight: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    color var(--motion-duration, 150ms) ease,
+    background-color var(--motion-duration, 150ms) ease;
+}
+
+/* Hover is reset off the shared button chrome, which sets `color: accent`.
+   Accent is the EXPANDED signal below, so borrowing it for hover would make a
+   collapsed control under the pointer indistinguishable from an open one. Hover
+   is a background tint instead, matching `.content a.archive__link:hover` above
+   so the two halves of the row respond alike. The accent border-color goes with
+   it, or the divider would light up; `:active`'s pill nudge goes too. */
+.archive__disclose:hover:not(:disabled) {
+  color: var(--color-text-muted);
+  border-color: var(--color-border);
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+}
+
+.archive__disclose:active:not(:disabled) {
+  transform: none;
+}
+
+/* Focus drawn INSIDE the box. The global `:focus-visible` uses
+   `outline-offset: 2px`, outside the element — and `.archive__list` sets
+   `overflow: hidden`, so that ring is clipped flush at the right edge and on
+   the first and last rows. A negative offset keeps the whole 2px accent ring
+   visible; the tint matches `.content a.archive__link:focus-visible`. */
+.archive__disclose:focus-visible {
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+}
+
+/* Accent means, and only ever means, "this panel is open". The hover selector
+   above is the more specific of the two, so the expanded state has to restate
+   itself there or an open control would turn grey under the pointer. */
+.archive__disclose[aria-expanded='true'],
+.archive__disclose[aria-expanded='true']:hover:not(:disabled) {
+  color: var(--color-accent);
+}
+
+.archive__disclose-label {
+  font-size: 0.75em;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* A text glyph rather than a background-image: no new sprite (a sprite URL
+   would have to be registered in the theme union, and a test enforces it). The
+   duration token is the shell's, which is zeroed under
+   `prefers-reduced-motion`, so the flip is instant for anyone who asked. */
+.archive__caret {
+  font-size: 0.7em;
+  transition: transform var(--motion-duration, 150ms) ease;
+}
+
+.archive__disclose[aria-expanded='true'] .archive__caret {
+  transform: rotate(180deg);
+}
+
+/* The panel stays MOUNTED while collapsed and hides behind `hidden` — that is
+   what makes reopening a row free with no cache to keep. So it must never be
+   given a `display` that outranks the UA's [hidden] rule; this restates the
+   rule explicitly rather than relying on nobody adding one later. */
+.archive__panel {
+  background: color-mix(in srgb, var(--color-text) 4%, transparent);
+}
+
+.archive__panel[hidden] {
+  display: none;
+}
+
+.archive__standings {
+  margin: 0;
+  padding: 0 0 0.35rem;
+  list-style: none;
+}
+
+/* Compact, and indented past the row's own padding so the standings read as
+   belonging to the date above them rather than as more list. */
+.archive__standings .friends__row {
+  padding: 0.4rem 0.9rem 0.4rem 1.4rem;
+  font-size: 0.9rem;
+}
+
+/* The leaderboard's own separators would draw rules across a nested panel; the
+   indent and the tint already group these rows. */
+.archive__standings .friends__row + .friends__row {
+  border-top: 0;
+}
+
+/* R14's empty state, on the standings rows' indent so the panel reads as one
+   column whichever state it is in. */
+.archive__panel-note {
+  margin: 0;
+  padding: 0.45rem 0.9rem 0.55rem 1.4rem;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.archive__panel-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.9rem 0.55rem 1.4rem;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.archive__panel-retry {
+  padding: 0.2rem 0.7rem;
+  font-size: 0.85em;
+}
+
+/* Sized to a standings row, NOT to `.archive__row--skeleton`: those are
+   full-width archive rows, the wrong scale inside the ~166px panel one opens.
+   Reuses the list's existing pulse so the two loading states are one idiom. */
+.archive__panel-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.5rem 0.9rem 0.6rem 1.4rem;
+}
+
+.archive__panel-skeleton-line {
+  display: block;
+  height: 0.9em;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-text) 14%, transparent);
+  animation: archive-pulse 1.2s ease-in-out infinite;
+}
+
+.archive__panel-skeleton-line:nth-child(2) {
+  width: 70%;
+}

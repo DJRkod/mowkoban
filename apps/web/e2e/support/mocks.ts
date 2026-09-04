@@ -5,12 +5,15 @@
  *   POST /attempt/*   { ok: true }
  *   POST /score/submit  scores against the fixture optimum, records, returns streak
  *   GET  /results     the configured played-dates list (archive)
+ *   GET  /me          the configured session state (default: signed OUT)
+ *   GET  /leaderboard the board configured for the requested date
  *   POST /beacon      204
  */
 import type { Page } from '@playwright/test';
 import type {
   LeaderboardEntry,
   LeaderboardResponse,
+  MeResponse,
   ResultListEntry,
   ResultResponse,
   ScoreSubmitRequest,
@@ -24,10 +27,24 @@ import { currentPuzzleDate, type Fixture } from './fixture';
 export interface MockOptions {
   /** Rows GET /results returns (archive list). Default: empty. */
   resultsList?: ResultListEntry[];
-  /** Rows the daily list returns. Default: empty. */
+  /** Rows GET /leaderboard returns for ANY date with no per-date override
+   * below. Default: empty. */
   leaderboardEntries?: LeaderboardEntry[];
+  /** Per-date boards, keyed by ISO date, for surfaces that can request more
+   * than one. The archive discloses a board per ROW, so a single response for
+   * every date cannot tell "each row fetched its own date" from "one response
+   * served them all" — two rows would agree whether or not the request carried
+   * the right date. Falls back to `leaderboardEntries` for unlisted dates, so
+   * every existing caller keeps the single-board behaviour it had. */
+  leaderboardByDate?: Record<string, LeaderboardEntry[]>;
   /** Whether the viewer holds a result for the date; gates board fields. */
   viewerPlayed?: boolean;
+  /** What GET /me reports. Default FALSE — signed out, which is what every
+   * spec written before this branch got from the unmocked-endpoint 404
+   * (fetchSignedIn swallows the failure and renders as signed out). Adding the
+   * route therefore changes nothing for them; only a spec that asks for a
+   * session gets one. */
+  signedIn?: boolean;
   /** Streak returned by a recorded submit. Default: 1. */
   streak?: number;
   /** Wire-side "today" (ISO date) for the late computation. Specs that pin the
@@ -118,16 +135,28 @@ export async function installMocks(
         })),
       });
     }
+    if (endpoint === '/me' && method === 'GET') {
+      // Annotated for the same reason the leaderboard body below is: a bare
+      // literal handed to route.fulfill is checked against nothing.
+      const body: MeResponse = opts.signedIn
+        ? { signedIn: true, user: { displayName: 'You' } }
+        : { signedIn: false };
+      return route.fulfill({ json: body });
+    }
     if (endpoint === '/leaderboard' && method === 'GET') {
       // Annotated, not a bare literal: `viewerPlayed` is required on the
       // contract, and an un-annotated object literal passed straight to
       // `route.fulfill` gives tsc nothing to check — so the required field
       // bought no protection here and the mock silently served a shape the
       // real server cannot produce.
+      const date = url.searchParams.get('date') ?? currentPuzzleDate();
       const body: LeaderboardResponse = {
-        date: url.searchParams.get('date') ?? currentPuzzleDate(),
+        date,
         viewerPlayed: opts.viewerPlayed ?? true,
-        entries: opts.leaderboardEntries ?? [],
+        // Per-date first, then the single-board default. `date` is echoed from
+        // the REQUEST, so a spec asserting that two rows show different boards
+        // is asserting that each row asked for its own date.
+        entries: opts.leaderboardByDate?.[date] ?? opts.leaderboardEntries ?? [],
       };
       return route.fulfill({ json: body });
     }

@@ -659,6 +659,52 @@ client id matches the Lambda's; today's puzzle 200.
 has not been exercised. AE5 (a live publish leaves the bench untouched) was
 exercised on 2026-09-03 — see the arrow-pad entry below.
 
+### Archive past Leaderboards — bench published 2026-09-04 (PR #46)
+
+**BENCH ONLY. The live site was NOT touched — no `s3 sync` to the site bucket,
+no invalidation, no `cdk deploy`.** Published from the branch, not from `main`:
+PR #46 is open and unmerged, which is the promotion order section 10 asks for —
+the bench exists to be looked at before the change is merged, not after.
+
+**Published:** `feat/archive-past-leaderboards@f2108f9` -> test bucket
+`mowkobanedge-testbucket560b80bc-9bp7sqb7xsbc`. Verified against the SERVED
+artifact: `/test/` 200, the build id baked into the bench bundle, the new
+scenario present, and the sign-in client id byte-identical to the live one.
+
+**The client id came from the served production bundle**, because no local copy
+exists — not in `.env`, not in CDK context. That is the recovery
+`docs/solutions/best-practices/static-site-deploy-gate-recover-build-env-from-served-bundle.md`
+was written for, and it is now the only source. Worth fixing separately: a
+deploy that depends on scraping the thing it is about to replace has one bad day
+in it.
+
+**The bench needed a code change before it could vet anything.** Its fake
+backend seeded played results against the date the app asks about — the current
+puzzle — which the Archive list deliberately excludes, so the Archive had no
+played rows and therefore no Leaderboard controls. Publishing without the new
+"Archive history" scenario would have shown a reviewer exactly what production
+already looks like, and the bench would have reported success by showing nothing.
+
+**Still required before live, in this order:**
+
+1. Merge PR #46, and confirm `main`'s tree is byte-identical to the reviewed branch.
+2. `cdk deploy MowkobanApi` — read the diff first. Note the section 1 warning that
+   `cdk deploy MowkobanEdge` deploys the API too.
+3. Only then the web bundle: `rm -rf dist` -> build with the production id ->
+   `bundle-guard` -> pre-sync diff -> `s3 sync --delete` -> invalidate -> verify
+   against the served bundle.
+
+**API before web is required, not preferred** (plan KTD8). An old API with a new
+bundle returns `viewerPlayed: true` with every result null, which the client
+renders ungated as "Not played yet" for friends who *did* play — the exact false
+claim this change exists to remove. `services/api/test/leaderboard.test.ts:283`
+pins that response shape. The reverse pairing is benign: a new API with an old
+bundle is asked for nothing.
+
+**Do not sync the current `apps/web/dist/`.** It is the `pnpm e2e` build and
+carries no client id at all — the section 7 trap, confirmed by inspection rather
+than assumed.
+
 ### Arrow pad to production — 2026-09-03 (PR #44)
 
 **DEPLOYED 2026-09-03 ~05:35Z. Web bundle only — no stack was touched.** The
