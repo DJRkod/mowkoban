@@ -701,6 +701,51 @@ claim this change exists to remove. `services/api/test/leaderboard.test.ts:283`
 pins that response shape. The reverse pairing is benign: a new API with an old
 bundle is asked for nothing.
 
+### Archive past Leaderboards — LIVE 2026-09-04 (PR #46 merged as `addc2e1`)
+
+All four steps above ran, in that order, and the feature is live. Recording what
+the promotion actually cost, because two of the steps were cheap only because a
+previous outage made them expensive first.
+
+**The CDK context is not in the repo, and a targeted deploy without it destroys
+production config.** On 2026-09-02 `cdk deploy MowkobanApi` with no `-c` values
+replaced `GOOGLE_CLIENT_ID` with the string `unset.` and broke sign-in for about
+twenty minutes. So this deploy recovered all four values from live
+infrastructure before running anything: `googleClientId`, `siteOrigin` and
+`allPlayersAverageStartDate` from the deployed Lambda's environment (queried BY
+KEY NAME — never dump the whole environment, `ORIGIN_VERIFY_SECRET` lives in
+it), and `alarmEmails` from the SNS topic's subscription list. `cdk diff` with
+those four in hand showed **zero environment changes and zero destroys**, which
+is the only diff shape that should be allowed to proceed. Without them the diff
+would have shown three variables being overwritten with `unset.` and the deploy
+would have repeated the outage exactly.
+
+The five "replace" mentions in that diff were all one `Lambda::Permission` being
+re-tokenized from a hardcoded region/account to a `Ref` — a CDK version artifact,
+not a resource change. Read what is replacing, not how many times the word appears.
+
+**`dist/` cannot be trusted at deploy time.** It held the `pnpm e2e` build, which
+is made with no `VITE_GOOGLE_CLIENT_ID` and would have shipped a bundle that
+cannot sign anyone in. `rm -rf dist` before the production build is not hygiene,
+it is the difference between a working deploy and a silent auth outage. Section 7
+says build LAST for this reason; the corollary is build CLEAN.
+
+**Verification was against the served artifact, never the local one.** The
+production bundle was confirmed byte-identical to the local build, carrying the
+production client id (compared, never printed) and all four feature strings. The
+old bundle 403s, `/puzzles/` still 200s, and `/leaderboard` still 401s without a
+session — the gate this feature reworks is intact for a signed-out caller.
+
+**`/test/index.html` 404s and that is correct.** The bench has no `index.html`;
+it is `bench.html`, reached as `/test` or `/test/` via the CloudFront function.
+A probe of `/test/index.html` returns 403 (S3 OAC reports a missing key as 403,
+not 404) and means nothing. Likewise the bench app bundle is `app-*.js` from a
+separate entry, so it is NEVER byte-identical to production's `main-*.js` —
+compare the feature content, not the hash.
+
+**`curl -o /dev/null` exits 23 under MSYS2** while still reporting the right
+status code. It is a write-to-null artifact, not a failed request.
+
 **Do not sync the current `apps/web/dist/`.** It is the `pnpm e2e` build and
 carries no client id at all — the section 7 trap, confirmed by inspection rather
 than assumed.
