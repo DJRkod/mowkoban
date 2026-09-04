@@ -165,9 +165,14 @@ The read-only pass is the operator's gate before a live run and is expected to b
 ## Launch
 
 ### Official result
-A result that counts: recorded on time (`late: false`) for a puzzle date on or after launch (2026-08-17). On time means the submission arrived while the date was the current puzzle, with no grace on either side. The rule is identical for anonymous and signed-in identities. Only official results anchor or extend streaks and feed stats aggregates and history. Late results and Beta results are recorded and visible but never official.
+A result that counts: recorded on time for a puzzle date on or after launch (2026-08-17). On time means the submission arrived while the date was the current puzzle, with no grace on either side. The rule is identical for anonymous and signed-in identities. Only official results anchor or extend streaks and feed stats aggregates and history. Late results and Beta results are recorded and visible but never official.
 
 The absence of a grace is deliberate rather than an omission. A date's Optimal route becomes public at the same instant it stops being current, so any slack on this side would be an official path to a published answer.
+
+### Late result
+A result recorded for a puzzle date after that date stopped being the current puzzle — in practice, a catch-up run played from the Archive. It stores and displays like any other result and is permanently excluded from streaks, stats, and history: the same never-counts treatment as a Beta result.
+
+Lateness is a fact about *when* a result was recorded, not about whether it is shown, and the two must not be collapsed. A late result contributes no ranking to a past date's standings and is listed and marked instead, which is precisely what makes those standings frozen (see Leaderboard). The distinction that matters on every surface: a late result is not an absent one, and anything that cannot tell them apart will tell a player that someone did not play when they did.
 
 ### Open Beta
 The pre-launch public period (2026-08-15 and 16): the site is fully live at mowkoban.com with every feature on, but results on those puzzle dates are Beta results. The boundary is the puzzle date — dates before 2026-08-17 are beta — and it flips to full launch automatically; nothing is deployed or toggled on launch day.
