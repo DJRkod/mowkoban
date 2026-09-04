@@ -109,6 +109,15 @@ describe('scenario controls', () => {
     expect(frameSearch(getByTestId('bench-frame')).get('played')).toBe('1');
   });
 
+  it('asks the frame for an identity with a past', () => {
+    // Off by default: opening the bench must keep showing what it showed
+    // before this toggle existed.
+    const { getByTestId } = shell();
+    expect(frameSearch(getByTestId('bench-frame')).get('archive')).toBe('0');
+    fireEvent.click(getByTestId('scenario-archive'));
+    expect(frameSearch(getByTestId('bench-frame')).get('archive')).toBe('1');
+  });
+
   it('asks the frame for a signed-out viewer', () => {
     const { getByTestId } = shell();
     fireEvent.click(getByTestId('scenario-signed-in'));

@@ -6,7 +6,8 @@
  * a hundred other people see.
  */
 import { describe, expect, it, afterEach, vi } from 'vitest';
-import { API_PREFIX } from '@mowkoban/api-contract';
+import { API_PREFIX, isBetaDate, type LeaderboardResponse } from '@mowkoban/api-contract';
+import { archiveDates } from '../src/archive/dates';
 import {
   BENCH_SIZES,
   DEFAULT_SCENARIO,
@@ -39,12 +40,20 @@ const install = (...args: Parameters<typeof withBackend>) => {
 };
 
 describe('scenario round-trip', () => {
-  it('reads a size, a played flag and a signed-in flag out of the query', () => {
-    expect(scenarioFromSearch('?size=16&played=1&signedIn=0')).toEqual({
+  it('reads a size, a played flag, a signed-in flag and an archive flag out of the query', () => {
+    expect(scenarioFromSearch('?size=16&played=1&signedIn=0&archive=1')).toEqual({
       size: 16,
       played: true,
       signedIn: false,
+      archive: true,
     });
+  });
+
+  it('leaves the archive empty unless the query asks for it', () => {
+    // The bench's default view is the one most changes are vetted against, so
+    // a new toggle must not quietly change what opening the bench shows.
+    expect(DEFAULT_SCENARIO.archive).toBe(false);
+    expect(scenarioFromSearch('?size=6').archive).toBe(false);
   });
 
   it('falls back to the default for an unknown or missing size', () => {
@@ -53,7 +62,7 @@ describe('scenario round-trip', () => {
   });
 
   it('survives a round trip through the query string', () => {
-    const scenario = { size: LARGEST_BENCH_SIZE, played: true, signedIn: false };
+    const scenario = { size: LARGEST_BENCH_SIZE, played: true, signedIn: false, archive: true };
     expect(scenarioFromSearch(scenarioToSearch(scenario))).toEqual(scenario);
   });
 
@@ -65,7 +74,7 @@ describe('scenario round-trip', () => {
 
 describe('serving the board', () => {
   it('serves the scenario size, not whatever the calendar would give', async () => {
-    install({ size: LARGEST_BENCH_SIZE, played: false, signedIn: true });
+    install({ size: LARGEST_BENCH_SIZE, played: false, signedIn: true, archive: false });
     const level = await (await fetch('/puzzles/2026-09-01.json')).json();
     expect(level.size).toEqual({ rows: 16, cols: 16 });
   });
@@ -101,7 +110,7 @@ describe('result lifecycle', () => {
   });
 
   it('starts on the recap when the scenario asks for a finished day', async () => {
-    install({ size: 6, played: true, signedIn: true });
+    install({ size: 6, played: true, signedIn: true, archive: false });
     const result = await (await fetch(`${API_PREFIX}/result?date=2026-09-01`)).json();
     expect(result.moves).toBe(result.optimalMoves + 4);
     expect(result.wasted).toBe(4);
@@ -114,26 +123,26 @@ describe('result lifecycle', () => {
      * west of Central they disagree every evening. The symptom was a blank
      * Ready screen, not an error. Answering the question actually asked cannot
      * drift, whatever date that is. */
-    install({ size: 6, played: true, signedIn: true });
+    install({ size: 6, played: true, signedIn: true, archive: false });
     const result = await (await fetch(`${API_PREFIX}/result?date=2027-03-14`)).json();
     expect(result.date).toBe('2027-03-14');
     expect(result.wasted).toBe(4);
   });
 
   it('gives the recap to exactly one date, not to every date asked', async () => {
-    install({ size: 6, played: true, signedIn: true });
+    install({ size: 6, played: true, signedIn: true, archive: false });
     expect((await fetch(`${API_PREFIX}/result?date=2026-09-01`)).status).toBe(200);
     // A second, different date is genuinely unplayed.
     expect((await fetch(`${API_PREFIX}/result?date=2026-08-20`)).status).toBe(404);
   });
 
   it('does not invent a recap when the scenario did not ask for one', async () => {
-    install({ size: 6, played: false, signedIn: true });
+    install({ size: 6, played: false, signedIn: true, archive: false });
     expect((await fetch(`${API_PREFIX}/result?date=2026-09-01`)).status).toBe(404);
   });
 
   it('lists played dates for the archive', async () => {
-    install({ size: 6, played: true, signedIn: true });
+    install({ size: 6, played: true, signedIn: true, archive: false });
     await fetch(`${API_PREFIX}/result?date=2026-09-01`);
     const list = await (await fetch(`${API_PREFIX}/results`)).json();
     expect(list).toHaveLength(1);
@@ -141,17 +150,88 @@ describe('result lifecycle', () => {
   });
 });
 
+describe('the archive scenario', () => {
+  const CURRENT = '2026-09-01';
+  const archived = { size: 6, played: false, signedIn: true, archive: true };
+
+  const results = async (): Promise<{ date: string; beta?: boolean }[]> =>
+    (await fetch(`${API_PREFIX}/results`)).json();
+  const boardFor = async (date: string): Promise<LeaderboardResponse> =>
+    (await fetch(`${API_PREFIX}/leaderboard?date=${date}`)).json();
+
+  it('seeds nothing when the scenario did not ask for a history', async () => {
+    install();
+    expect(await results()).toEqual([]);
+  });
+
+  it('seeds days the archive list actually lists, and never the current puzzle', async () => {
+    /* Asserted against the app's OWN range function rather than against dates
+     * written out here. A seeded day the list does not show is a row the Owner
+     * cannot click, and it would fail silently -- the archive would simply look
+     * the way it does with the toggle off. */
+    install(archived);
+    const dates = (await results()).map((r) => r.date);
+    expect(dates.length).toBeGreaterThanOrEqual(3);
+    const listed = archiveDates(CURRENT, dates);
+    for (const date of dates) {
+      expect(date < CURRENT, `${date} must be in the past`).toBe(true);
+      expect(listed, `${date} must be listed`).toContain(date);
+      // R18: the control never appears on a beta date, so a beta seed would be
+      // a played row that silently has nothing to open.
+      expect(isBetaDate(date), `${date} must be official`).toBe(false);
+    }
+  });
+
+  it('gives every seeded day a board of its own, not a copy of the current one', async () => {
+    install(archived);
+    const dates = (await results()).map((r) => r.date);
+    const boards = await Promise.all(dates.map(boardFor));
+    for (const board of boards) {
+      expect(board.viewerPlayed).toBe(true);
+      expect(board.entries.filter((e) => e.you)).toHaveLength(1);
+      // Every entry carries `late`; a client reads absence as UNKNOWN and
+      // suppresses the very note one of these days exists to show.
+      for (const entry of board.entries) expect(typeof entry.late).toBe('boolean');
+    }
+    const shapes = boards.map((b) => JSON.stringify(b.entries.map((e) => [e.late, e.result !== null])));
+    expect(new Set(shapes).size).toBe(shapes.length);
+  });
+
+  it('covers the ranking, the late marker and the nobody-ranked note', async () => {
+    /* The three states ArchiveStandings can render. If a seed stops producing
+     * one of them, the bench stops being able to show it -- which is the whole
+     * point of the toggle. */
+    install(archived);
+    const boards = await Promise.all((await results()).map((r) => boardFor(r.date)));
+    const others = (b: LeaderboardResponse) => b.entries.filter((e) => !e.you);
+
+    expect(boards.some((b) => others(b).every((e) => e.result !== null))).toBe(true);
+    expect(
+      boards.some((b) => others(b).some((e) => e.late && e.result === null) && others(b).some((e) => e.result !== null)),
+    ).toBe(true);
+    expect(boards.some((b) => others(b).length > 0 && others(b).every((e) => e.result === null))).toBe(true);
+  });
+
+  it('still serves today its own board', async () => {
+    install({ size: 6, played: true, signedIn: true, archive: true });
+    await fetch(`${API_PREFIX}/result?date=${CURRENT}`);
+    const today = await boardFor(CURRENT);
+    expect(today.viewerPlayed).toBe(true);
+    expect(today.entries.map((e) => e.displayName)).toEqual(['Bench Owner', 'A Neighbour']);
+  });
+});
+
 describe('the rest of the app', () => {
   it('answers the session probe according to the scenario', async () => {
-    install({ size: 6, played: false, signedIn: true });
+    install({ size: 6, played: false, signedIn: true, archive: false });
     expect(await (await fetch(`${API_PREFIX}/me`)).json()).toMatchObject({ signedIn: true });
     cleanup?.();
-    install({ size: 6, played: false, signedIn: false });
+    install({ size: 6, played: false, signedIn: false, archive: false });
     expect(await (await fetch(`${API_PREFIX}/me`)).json()).toEqual({ signedIn: false });
   });
 
   it('returns well-formed stats', async () => {
-    install({ size: 6, played: true, signedIn: true });
+    install({ size: 6, played: true, signedIn: true, archive: false });
     await fetch(`${API_PREFIX}/result?date=2026-09-01`);
     const stats = await (await fetch(`${API_PREFIX}/stats`)).json();
     expect(stats.gamesPlayed).toBe(1);
@@ -160,13 +240,13 @@ describe('the rest of the app', () => {
   });
 
   it('gates the leaderboard on whether the viewer played, like the real one', async () => {
-    install({ size: 6, played: false, signedIn: true });
+    install({ size: 6, played: false, signedIn: true, archive: false });
     const unplayed = await (await fetch(`${API_PREFIX}/leaderboard?date=2026-09-01`)).json();
     expect(unplayed.viewerPlayed).toBe(false);
     expect(unplayed.entries).toEqual([]);
 
     cleanup?.();
-    install({ size: 6, played: true, signedIn: true });
+    install({ size: 6, played: true, signedIn: true, archive: false });
     await fetch(`${API_PREFIX}/result?date=2026-09-01`);
     const played = await (await fetch(`${API_PREFIX}/leaderboard?date=2026-09-01`)).json();
     expect(played.viewerPlayed).toBe(true);
@@ -196,7 +276,7 @@ describe('what reaches the network', () => {
   });
 
   it('lets nothing the game does reach the network', async () => {
-    const { escaped } = install({ size: 6, played: true, signedIn: true });
+    const { escaped } = install({ size: 6, played: true, signedIn: true, archive: false });
     await fetch('/puzzles/2026-09-01.json');
     await fetch(`${API_PREFIX}/me`);
     await fetch(`${API_PREFIX}/result?date=2026-09-01`);
