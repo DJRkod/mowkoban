@@ -272,22 +272,28 @@ export function registerFriendRoutes(router: Router<FriendsDeps>): void {
     const session = await requireSession(ctx);
     const date = requireDate(ctx.query['date']);
     const nowMs = ctx.now();
-    const viewerPlayed = await holdsLiveResult(
-      ctx.ddb,
-      ctx.config.tables.results,
-      session.userId,
-      date,
-      nowMs,
-    );
+    /* Neither of these needs the other: the gate reads one row keyed on the
+     * viewer, the edge query reads a partition keyed on the viewer. They were
+     * sequential while this route ran once a day; it now runs once per panel
+     * a reader opens, so the saved round trip is worth having. */
+    const [viewerPlayed, rows] = await Promise.all([
+      holdsLiveResult(ctx.ddb, ctx.config.tables.results, session.userId, date, nowMs),
+      partitionRows(ctx, session.userId),
+    ]);
     /* The gate is per-date and nothing else. There was once a second conjunct
      * requiring `date` to be the current puzzle; removing it is what gave the
      * Archive a Leaderboard. What kept the back catalogue closed was never the
      * window — it is this gate, which still answers "has the requester played
      * THIS date", so reaching someone's history means solving each of those
-     * puzzles rather than merely asking for them. */
+     * puzzles rather than merely asking for them.
+     *
+     * Kept as its own name even though it currently equals `viewerPlayed`,
+     * because the two are different claims that happen to coincide:
+     * `viewerPlayed` is reported to the client, `showResults` decides whether
+     * board fields are assembled. A condition added to the gate belongs here,
+     * where it cannot silently change what the response says about the
+     * viewer. */
     const showResults = viewerPlayed;
-
-    const rows = await partitionRows(ctx, session.userId);
     const friendIds = rows.map((r) => r.friendId).filter((id) => !id.startsWith(INVITE_PREFIX));
 
     /** What one identity contributes to this date's board, and whether they

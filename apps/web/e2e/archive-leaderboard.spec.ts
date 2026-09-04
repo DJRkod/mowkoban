@@ -32,11 +32,11 @@ import { expect, test, type Page } from '@playwright/test';
 import type { LeaderboardEntry } from '@mowkoban/api-contract';
 import { loadFixture } from './support/fixture';
 import { installMocks } from './support/mocks';
+import { MIN_TARGET_PX, expectNoSidewaysScroll } from './support/layout';
 
 const fixture = loadFixture();
 
 /** The app's minimum hit area, held everywhere else in the UI (shell.css). */
-const MIN_TARGET_PX = 44;
 
 /* 15:00Z is the middle of the puzzle day: the rollover is midnight US Central
  * (05:00Z in September), so nothing here sits near a boundary where the
@@ -120,25 +120,6 @@ function panel(page: Page, date: string) {
  * reported. Borrowed from arrow-pad.spec.ts, where a compact topbar did
  * exactly that.
  */
-async function expectNoSidewaysScroll(page: Page) {
-  const m = await page.evaluate(() => ({
-    page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    // The play column itself, which is what the panel expands inside.
-    column: (() => {
-      const c = document.querySelector('.content')!;
-      return c.scrollWidth - c.clientWidth;
-    })(),
-    innerWidth: window.innerWidth,
-    visualWidth: Math.round(window.visualViewport?.width ?? window.innerWidth),
-  }));
-  expect(m.page, 'the page must not scroll sideways').toBeLessThanOrEqual(1);
-  expect(m.column, 'the play column must not scroll sideways').toBeLessThanOrEqual(1);
-  expect(
-    Math.abs(m.innerWidth - m.visualWidth),
-    'the layout viewport must match the visual viewport -- a mismatch means the ICB was widened by overflow, and every box measurement here is in inflated units',
-  ).toBeLessThanOrEqual(1);
-}
-
 /**
  * Asserts the expanded panel is rendered whole, not trimmed by the list.
  *
@@ -273,20 +254,20 @@ test('R10: an expanded panel keeps the column intact and is not clipped by the l
 
   // Measured before, so a failure after can be attributed to the panel rather
   // than to something the archive was already doing.
-  await expectNoSidewaysScroll(page);
+  await expectNoSidewaysScroll(page, { column: '.content' });
 
   await control(page, RANKED).click();
   await expect(panel(page, RANKED)).toBeVisible();
   await expect(panel(page, RANKED).getByTestId('friend-item')).toHaveCount(2);
 
-  await expectNoSidewaysScroll(page);
+  await expectNoSidewaysScroll(page, { column: '.content' });
   await expectPanelRenderedWhole(page, RANKED, 2);
 
   // Two open at once is the taller case, and the one a player actually
   // produces while comparing days.
   await control(page, OTHER_RANKED).click();
   await expect(panel(page, OTHER_RANKED).getByTestId('friend-item')).toHaveCount(2);
-  await expectNoSidewaysScroll(page);
+  await expectNoSidewaysScroll(page, { column: '.content' });
   await expectPanelRenderedWhole(page, RANKED, 2);
   await expectPanelRenderedWhole(page, OTHER_RANKED, 2);
 });

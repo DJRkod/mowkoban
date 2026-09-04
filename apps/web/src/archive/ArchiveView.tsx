@@ -35,26 +35,35 @@ const SKELETON_ROWS = 6;
 const ArchiveList: Component = () => {
   const [state, setState] = createSignal<'loading' | 'error' | 'ready'>('loading');
   const [results, setResults] = createSignal<ReadonlyMap<string, ResultListEntry>>(new Map());
-  /* Starts false and only ever becomes true, so a row never renders a control
-     that is about to be taken away. The list itself works signed OUT via the
-     anonymous identity, but GET /leaderboard requires a session — an anonymous
-     player offered this control would be opening a panel straight into a 401. */
+  /* Resolved with the list itself, so a row is built once knowing whether it
+     carries a control. The list works signed OUT via the anonymous identity,
+     but GET /leaderboard requires a session — an anonymous player offered this
+     control would be opening a panel straight into a 401. */
   const [signedIn, setSignedIn] = createSignal(false);
 
   async function load() {
     setState('loading');
     try {
-      const entries = await fetchResults();
+      /* Both, before the list renders. Loading them independently made the
+         signed-in answer arrive after first paint, so every played row was
+         built once as a plain link and then torn down and rebuilt inside the
+         disclosure wrapper when /me landed — up to seventeen anchors discarded
+         one frame in, with the controls visibly popping in behind them. The
+         cost is waiting for the slower of two parallel same-origin calls; /me
+         is a session-presence check and is rarely that one.
+
+         A failed /me still costs only the controls: fetchSignedIn swallows its
+         own failures and resolves false, so it cannot reject and cannot take
+         the list down with it. */
+      const [entries, signed] = await Promise.all([fetchResults(), fetchSignedIn()]);
       setResults(new Map(entries.map((e) => [e.date, e])));
+      setSignedIn(signed);
       setState('ready');
     } catch {
       setState('error');
     }
   }
   onMount(() => void load());
-  /* Independent of the list load: a failed /me renders as signed out (the api
-     helper swallows it), which costs the controls and nothing else. */
-  onMount(() => void fetchSignedIn().then(setSignedIn));
 
   /** Yesterday down to the range start (floored at the first official date;
    * this identity's played Open Beta dates stay listed). */

@@ -40,7 +40,7 @@ import {
   fetchSignedIn,
   regenerateInviteLink,
 } from './api';
-import { LeaderboardRow } from './LeaderboardRow';
+import { LeaderboardRow, boardGated } from './LeaderboardRow';
 import './leaderboard.css';
 
 /* Newly minted links use the CANONICAL path. The alias exists for links
@@ -167,14 +167,14 @@ const FriendsHome: Component = () => {
    * the viewer has not played, so a failed or absent response never asserts
    * something false about them (F5/KTD10).
    *
-   * `showBoard` drives the BOARD FIELDS and fails closed: they render only on
-   * an explicit `true`. An earlier version used `!gated()` for both, which made
-   * an absent `viewerPlayed` render moves and optimal — so an old API paired
-   * with this build reinstated the exact leak this change closes. Absence is
-   * not permission.
+   * The board fields fail closed and render only on an explicit `true`. An
+   * earlier version used `!gated()` for both, which made an absent
+   * `viewerPlayed` render moves and optimal — so an old API paired with this
+   * build reinstated the exact leak this change closes. Absence is not
+   * permission. That half now lives in `boardGated`, shared with the archive
+   * panel, so the two boards cannot spell the rule differently.
    */
   const gated = () => viewerPlayed() === false;
-  const showBoard = () => viewerPlayed() === true;
 
   return (
     <Switch>
@@ -219,7 +219,7 @@ const FriendsHome: Component = () => {
                     {(entry) => (
                       <LeaderboardRow
                         entry={entry}
-                        gated={!showBoard()}
+                        gated={boardGated(viewerPlayed())}
                         onRemoved={(friendId) =>
                           setEntries((prev) => prev?.filter((e) => e.friendId !== friendId))
                         }

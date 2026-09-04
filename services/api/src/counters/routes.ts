@@ -1,13 +1,16 @@
 /* First-party analytics counters (U17, KTD11) — demand signals without
  * surveillance.
  *
- *   POST /beacon       fire-and-forget signals: 'share-tap' | 'visit'
+ *   POST /beacon       fire-and-forget signals: 'share-tap' |
+ *                      'archive-standings-open' | 'visit'
  *   GET  /owner/stats  owner-only 30-day series + flagged-result total
  *
  * Counters are date-keyed aggregate items in the counters table (same table
  * as U10's 'agg#<date>' rows, different counterId prefixes):
  *
  *   { counterId: 'share-tap#<YYYY-MM-DD>', count }   raw share-link landings
+ *   { counterId: 'archive-standings-open#<YYYY-MM-DD>', count }
+ *       archived-leaderboard panel opens
  *   { counterId: 'day2#<YYYY-MM-DD>',      count }   day-2 returns
  *   { counterId: 'day2mark#<date>#<hash>', expiresAt }  once-per-identity-per-
  *       day dedup marker; <hash> is hashId()'s 12-hex sha256 prefix, so no raw
@@ -24,6 +27,7 @@
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import {
   OWNER_STATS_WINDOW_DAYS,
+  type BeaconKind,
   type BeaconRequest,
   type BeaconResponse,
   type OwnerStatsDay,
@@ -114,6 +118,12 @@ async function recordVisit(ctx: Ctx, today: string): Promise<void> {
   await bumpCounter(ctx, `day2#${today}`);
 }
 
+/* Beacon kinds the server records as a plain daily total, with no identity
+ * read and no dedup marker. `visit` is deliberately NOT here: it is the one
+ * kind the server draws a conclusion from (day-2 detection), which needs the
+ * identity and a marker row. */
+const RAW_TALLY_KINDS: readonly BeaconKind[] = ['share-tap', 'archive-standings-open'];
+
 export function registerCounterRoutes(router: Router<CounterDeps>): void {
   router.register('POST', '/beacon', async (ctx: Ctx) => {
     const limiter = ctx.beaconLimiter ?? defaultBeaconLimiter;
@@ -122,14 +132,17 @@ export function registerCounterRoutes(router: Router<CounterDeps>): void {
     }
     const body = (ctx.body ?? {}) as Partial<BeaconRequest>;
     const today = utcDate(ctx.now());
-    if (body.kind === 'share-tap') {
-      // No identity read, no identifiers stored: a raw daily tally.
-      await bumpCounter(ctx, `share-tap#${today}`);
-    } else if (body.kind === 'archive-standings-open') {
-      // Same shape as share-tap, and for the same reason: the question is
-      // whether the archived leaderboard is opened at all, which a daily
-      // total answers without knowing who opened which day (U9).
-      await bumpCounter(ctx, `archive-standings-open#${today}`);
+    if (body.kind !== undefined && RAW_TALLY_KINDS.includes(body.kind)) {
+      /* Membership, not a branch each: these kinds are identical in every way
+       * that matters — no identity read, no identifiers stored, a raw daily
+       * tally keyed on the kind itself. The question each answers is "did this
+       * happen at all, and how often today", which a total answers without
+       * knowing who did it or to which day. A fourth such kind should be a
+       * one-word edit here, not a fourth copy of the same three lines.
+       *
+       * The interpolation is safe because membership is checked first, so
+       * `body.kind` can only be one of the literals above. */
+      await bumpCounter(ctx, `${body.kind}#${today}`);
     } else if (body.kind === 'visit') {
       await recordVisit(ctx, today);
     } else {

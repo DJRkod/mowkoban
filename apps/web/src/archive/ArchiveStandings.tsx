@@ -26,7 +26,7 @@ import type { JSX } from 'solid-js';
 import type { LeaderboardEntry } from '@mowkoban/api-contract';
 import { reportArchiveStandingsOpen } from '../analytics';
 import { fetchLeaderboard } from '../leaderboard/api';
-import { LeaderboardRow } from '../leaderboard/LeaderboardRow';
+import { LeaderboardRow, boardGated } from '../leaderboard/LeaderboardRow';
 import './archive.css';
 
 /**
@@ -202,7 +202,7 @@ export const ArchiveStandings: Component<{ date: string; children: JSX.Element }
                   {(entry) => (
                     <LeaderboardRow
                       entry={entry}
-                      gated={viewerPlayed() !== true}
+                      gated={boardGated(viewerPlayed())}
                       removable={false}
                     />
                   )}

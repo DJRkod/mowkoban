@@ -12,7 +12,7 @@
  * internal identifiers (CONCEPTS.md); the e2e layer selects on them, so they
  * travel with the row rather than being renamed to match its new home.
  */
-import { Component, Show, createSignal } from 'solid-js';
+import { Component, Match, Show, Switch, createSignal } from 'solid-js';
 import type { LeaderboardEntry } from '@mowkoban/api-contract';
 import { formatTime } from '../attempt/share';
 import { removeFriend } from './api';
@@ -29,6 +29,22 @@ type LeaderboardRowProps = {
   | { removable?: true; onRemoved: (friendId: string) => void }
   | { removable: false; onRemoved?: never }
 );
+
+/**
+ * Whether board fields must be withheld, given what the server said about the
+ * viewer having played.
+ *
+ * It lives here, beside the `gated` prop it computes, because it FAILS CLOSED
+ * and every surface has to fail closed the same way. `undefined` means the
+ * server never answered — a request in flight, a failed load, an API that
+ * predates the field — and absence is not permission: an earlier version read
+ * one of these as the negation of the gated-notice condition and rendered
+ * board fields the server never actually gated. Two boards now pass `gated`,
+ * and a second spelling of this rule is a second chance to spell it wrong.
+ */
+export function boardGated(viewerPlayed: boolean | undefined): boolean {
+  return viewerPlayed !== true;
+}
 
 /** One friend row: name, the result or the unplayed marker, remove.
  *
@@ -89,45 +105,44 @@ export const LeaderboardRow: Component<LeaderboardRowProps> = (props) => {
             not-gated guard, so a gated row still says nothing at all — the
             server withholds `late` along with the board fields, and a marker
             derived from a withheld field would be a claim we cannot make. */}
-        <Show
-          when={late() === true}
-          fallback={
-            <Show
-              when={props.entry.result}
-              fallback={
-                /* Never on the viewer's own row. `gated` is false only when
-                   the server said viewerPlayed, so a missing result here is a
-                   server inconsistency — and "Not played yet" about the person
-                   reading it is the one wrong claim worth suppressing rather
-                   than surfacing. For a friend the same marker is a true,
-                   useful statement — but only when `late` actually says false.
-                   UNKNOWN (an old API that omits the field) stays silent: we
-                   would rather explain nothing than assert someone did not
-                   play a date they may well have played late. */
-                <Show when={!props.entry.you && late() === false}>
-                  <span class="friends__unplayed">Not played yet</span>
-                </Show>
-              }
-            >
-              {(result) => (
-                <span class="friends__result">
-                  {result().moves} moves (best {result().optimalMoves}) ·{' '}
-                  {formatTime(result().timeMs)}
-                </span>
-              )}
-            </Show>
-          }
-        >
-          {/* Checked BEFORE the result, not after: a late run contributes no
-              board fields, so a row that carried both would be a contract
-              violation, and printing its numbers would put an unranked score
-              in a ranking. The marker is real markup rather than a ::after,
-              for the same reason `(you)` is — a screen reader has to reach it,
-              or a friend who played late is announced as a bare name. */}
-          <span data-testid="late-marker" class="friends__late">
-            late
-          </span>
-        </Show>
+        {/* Switch rather than nested Show fallbacks: the three conditions are
+            one decision, and as a fallback chain the branch checked FIRST read
+            last, three levels down, with each comment stranded from the case it
+            explains. Switch picks the first matching Match, so the precedence
+            below is the same one the comments describe. */}
+        <Switch>
+          <Match when={late() === true}>
+            {/* Checked BEFORE the result, not after: a late run contributes no
+                board fields, so a row that carried both would be a contract
+                violation, and printing its numbers would put an unranked score
+                in a ranking. The marker is real markup rather than a ::after,
+                for the same reason `(you)` is — a screen reader has to reach
+                it, or a friend who played late is announced as a bare name. */}
+            <span data-testid="late-marker" class="friends__late">
+              late
+            </span>
+          </Match>
+          <Match when={props.entry.result}>
+            {(result) => (
+              <span class="friends__result">
+                {result().moves} moves (best {result().optimalMoves}) ·{' '}
+                {formatTime(result().timeMs)}
+              </span>
+            )}
+          </Match>
+          <Match when={!props.entry.you && late() === false}>
+            {/* Never on the viewer's own row. `gated` is false only when the
+                server said viewerPlayed, so a missing result here is a server
+                inconsistency — and "Not played yet" about the person reading
+                it is the one wrong claim worth suppressing rather than
+                surfacing. For a friend the same marker is a true, useful
+                statement — but only when `late` actually says false. UNKNOWN
+                (an old API that omits the field) stays silent: we would rather
+                explain nothing than assert someone did not play a date they
+                may well have played late. */}
+            <span class="friends__unplayed">Not played yet</span>
+          </Match>
+        </Switch>
       </Show>
       {/* No rank numeral (KTD5): ordering conveys the ranking, while a numeral
           invites "1st of 3" screenshots that read as an achievement when the
