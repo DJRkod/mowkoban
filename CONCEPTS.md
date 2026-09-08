@@ -180,6 +180,13 @@ The pre-launch public period (2026-08-15 and 16): the site is fully live at mowk
 ### Beta result
 A result recorded for a puzzle date before 2026-08-17. It submits and stores through the normal pipeline, flagged server-side at record time, and is permanently excluded from streaks, stats, and history — the same never-counts treatment as a late result, surviving account claiming. There is no path by which a pre-launch puzzle date produces an official result.
 
+## Design artifacts
+
+### True to render
+The standard a mockup must meet before it can inform a decision: it is produced by the real thing rather than approximated. The option is rendered by shipping code — injected into the running app, driven through the real third-party widget, or built directly on the product's own stylesheets — so the fonts, tokens, cascade and layout are the product's and not a guess at them.
+
+The standard is about provenance, not polish. A carefully drawn picture that looks exactly right is not true to render; a rough arrangement of real components is. It earns its keep because the cascade routinely breaks options that look fine drawn, and because a mockup sharing no code with the product cannot disagree with it — which is the only way a mockup catches anything.
+
 ## Flagged ambiguities
 
 - "par" and "optimal" had both been used for the known-minimal move count — the settled term is **Optimal**; "par" is retired from all user-facing surfaces.

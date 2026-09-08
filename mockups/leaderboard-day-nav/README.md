@@ -37,7 +37,7 @@ where there is no next day and the Next control must not be present.
 | `archive-floor.png` | On 17 Aug, the first official puzzle and the start of the archive range. Prev is gone. |
 | `gated-board.png` | On a day you skipped. Names only — no results, no `late` markers, nothing about who played. The notice points at *that day's* puzzle, not the current one. |
 
-Two ways to handle a missing control, and the variants deliberately split on it:
+Three ways to handle a missing control, and the variants deliberately split on it:
 
 - **Hold the space** (01, 03) — a spacer keeps the date from sliding sideways as you reach an end.
 - **Collapse** (05, 06) — the control and its separator are removed and the row reflows.
