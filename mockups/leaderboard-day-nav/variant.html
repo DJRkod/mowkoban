@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Leaderboard day-nav variant</title>
+
+    <!-- THE REAL STYLESHEETS, linked from source. Not copies. Edit the app's
+         CSS and this mockup changes with it. -->
+    <link rel="stylesheet" href="../../apps/web/src/layout/shell.css" />
+    <link rel="stylesheet" href="../../apps/web/src/leaderboard/leaderboard.css" />
+    <link rel="stylesheet" href="../../apps/web/src/archive/archive.css" />
+
+    <style>
+      /* ------------------------------------------------------------------
+         PROPOSED chrome only. Everything above this block is the shipped app.
+         Every rule here describes UI that does not exist yet, and is written
+         against the app's own tokens so it would drop into the real
+         stylesheets unchanged.
+         ------------------------------------------------------------------ */
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+
+      /* Shared: a chevron control. Anchor, not button — the app is hash-routed,
+         so moving a day is a navigation, exactly like `← Back to archive`. */
+      .daynav a {
+        color: inherit;
+        text-decoration: none;
+      }
+      .daynav__chev {
+        flex: 0 0 auto;
+        min-height: 44px; /* the app's hit-target floor */
+        min-width: 44px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid var(--color-border);
+        border-radius: 999px;
+        background: var(--color-surface);
+        color: var(--color-text);
+        font-weight: 600;
+        font-size: 1.1rem;
+        line-height: 1;
+        transition:
+          border-color var(--motion-duration, 150ms) ease,
+          color var(--motion-duration, 150ms) ease;
+      }
+      .daynav__chev:hover {
+        border-color: var(--color-accent);
+        color: var(--color-accent);
+      }
+      /* Holds the gap open when the counterpart control is absent, so the date
+         does not slide sideways as you reach the ends of the range. */
+      .daynav__spacer {
+        flex: 0 0 auto;
+        min-width: 44px;
+      }
+
+      /* --- V1 header rail ------------------------------------------------ */
+      .daynav--rail {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin: 0 0 0.75rem;
+      }
+      .daynav--rail .daynav__date {
+        margin: 0;
+        font-size: 1.15rem;
+        text-align: center;
+      }
+      .daynav--rail .daynav__sub {
+        display: block;
+        font-size: 0.75rem;
+        font-weight: 400;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--color-text-muted);
+      }
+
+      /* --- V2 destination pills ------------------------------------------ */
+      .daynav--pills {
+        display: flex;
+        gap: 0.5rem;
+        margin: 0 0 0.9rem;
+      }
+      .daynav--pills a {
+        flex: 1 1 0;
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.35rem;
+        padding: 0.4rem 0.7rem;
+        border: 1px solid var(--color-border);
+        border-radius: 999px;
+        background: var(--color-surface);
+        font-size: 0.85em;
+        font-weight: 600;
+      }
+      .daynav--pills a:hover {
+        border-color: var(--color-accent);
+        color: var(--color-accent);
+      }
+      .daynav--pills .daynav__pill-end {
+        flex: 1 1 0;
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.8em;
+        color: var(--color-text-muted);
+      }
+
+      /* --- V3 edge chevrons ---------------------------------------------- */
+      .daynav--edge-wrap {
+        position: relative;
+        padding-inline: 52px;
+      }
+      .daynav--edge .daynav__chev {
+        position: absolute;
+        top: 50%;
+        transform: translateY(-50%);
+        border: 0;
+        background: none;
+        min-width: 44px;
+        font-size: 1.5rem;
+        color: var(--color-text-muted);
+      }
+      .daynav--edge .daynav__chev--prev {
+        left: 0;
+      }
+      .daynav--edge .daynav__chev--next {
+        right: 0;
+      }
+      .daynav__caption {
+        margin: 0 0 0.5rem;
+        text-align: center;
+        font-size: 0.9rem;
+        font-weight: 600;
+      }
+
+      /* --- V4 bottom action row ------------------------------------------ */
+      /* `.actions` is the app's own class; below 480px shell.css gives it the
+         viewport-bottom treatment, which is the whole point of this variant. */
+      .daynav--bottom {
+        justify-content: space-between;
+        width: 100%;
+      }
+      .daynav--bottom .daynav__here {
+        font-size: 0.85em;
+        color: var(--color-text-muted);
+        align-self: center;
+      }
+
+      /* --- V5 breadcrumb strip ------------------------------------------- */
+      .daynav--strip {
+        margin: 0 0 0.9rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.6rem;
+        font-size: 0.9rem;
+      }
+      .daynav--strip a {
+        color: var(--color-accent);
+        text-decoration: underline;
+        text-underline-offset: 2px;
+        padding: 0.5rem 0;
+      }
+      .daynav--strip .daynav__here {
+        font-weight: 600;
+      }
+      .daynav--strip .daynav__sep {
+        color: var(--color-border);
+      }
+      .daynav--strip .daynav__end {
+        color: var(--color-text-muted);
+      }
+
+      /* --- V6 segmented stepper ------------------------------------------ */
+      .daynav--seg-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin-bottom: 0.15rem;
+      }
+      .daynav--seg-head h2 {
+        margin: 0;
+      }
+      .daynav--seg {
+        display: flex;
+        align-items: stretch;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm, 0.65rem);
+        overflow: hidden;
+        background: var(--color-surface);
+      }
+      .daynav--seg .daynav__chev {
+        border: 0;
+        border-radius: 0;
+        background: none;
+        color: var(--color-text-muted);
+      }
+      .daynav--seg .daynav__chev + .daynav__chev,
+      .daynav--seg .daynav__spacer + .daynav__chev,
+      .daynav--seg .daynav__chev + .daynav__spacer {
+        border-left: 1px solid var(--color-border);
+      }
+      .daynav--seg .daynav__spacer {
+        min-width: 44px;
+      }
+      .daynav__seg-caption {
+        margin: 0 0 0.85rem;
+        font-size: 0.85rem;
+        color: var(--color-text-muted);
+      }
+
+      /* Frame chrome so a bare variant opened on its own still reads. */
+      .mk-note {
+        margin: 0 0 0.75rem;
+        padding: 0.4rem 0.6rem;
+        border-left: 3px solid var(--color-accent);
+        background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+        font-size: 0.75rem;
+        color: var(--color-text-muted);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell" style="min-height: auto">
+      <main class="content">
+        <section data-testid="view-leaderboard" class="friends" id="root"></section>
+      </main>
+    </div>
+
+    <script>
+      /* ==================================================================
+         Fake data. Shaped exactly like GET /leaderboard's response so the
+         render exercises the real rules: the gate withholds every board
+         field AND `late`, late rows carry no result, the viewer is always
+         present, and the server's order is taken as given.
+         ================================================================== */
+      const CURRENT = '2026-09-05'; // the current puzzle
+      const FLOOR = '2026-08-17'; // archive range start (first official puzzle)
+
+      // Boards for dates the viewer played. Order is the server's.
+      const PLAYED = {
+        '2026-09-05': [
+          { displayName: 'Ana', result: [24, 21, 62000], late: false },
+          { displayName: 'You', you: true, result: [32, 21, 100000], late: false },
+          { displayName: 'Cara', result: [39, 21, 131000], late: false },
+          { displayName: 'Ben', result: null, late: false },
+        ],
+        '2026-09-04': [
+          { displayName: 'Ben', result: [26, 23, 71000], late: false },
+          { displayName: 'You', you: true, result: [30, 23, 112000], late: false },
+          { displayName: 'Ana', result: null, late: true },
+          { displayName: 'Cara', result: null, late: false },
+        ],
+        '2026-09-02': [
+          { displayName: 'You', you: true, result: [28, 26, 94000], late: false },
+          { displayName: 'Cara', result: [33, 26, 121000], late: false },
+          { displayName: 'Ana', result: null, late: true },
+          { displayName: 'Ben', result: null, late: true },
+        ],
+        '2026-08-30': [
+          { displayName: 'Ana', result: [19, 18, 51000], late: false },
+          { displayName: 'Ben', result: [22, 18, 66000], late: false },
+          { displayName: 'You', you: true, result: [41, 18, 205000], late: false },
+          { displayName: 'Cara', result: null, late: false },
+        ],
+        '2026-08-29': [
+          { displayName: 'You', you: true, result: [25, 24, 83000], late: false },
+          { displayName: 'Ana', result: null, late: true },
+          { displayName: 'Ben', result: null, late: false },
+          { displayName: 'Cara', result: null, late: false },
+        ],
+        '2026-08-22': [
+          { displayName: 'Cara', result: [30, 27, 99000], late: false },
+          { displayName: 'You', you: true, result: [35, 27, 142000], late: false },
+          { displayName: 'Ana', result: null, late: false },
+          { displayName: 'Ben', result: null, late: false },
+        ],
+      };
+
+      // The roster a gated response still names. No results, no late markers.
+      const ROSTER = ['Ana', 'Ben', 'Cara', 'You'];
+
+      const DAY = 86400000;
+      const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
+      const ms = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
+
+      const params = new URLSearchParams(location.search);
+      const variant = Math.min(6, Math.max(1, +(params.get('v') || 1)));
+      const date = params.get('d') && /^\d{4}-\d{2}-\d{2}$/.test(params.get('d'))
+        ? params.get('d')
+        : CURRENT;
+
+      const prevDate = ms(date) > ms(FLOOR) ? iso(ms(date) - DAY) : undefined;
+      const nextDate = ms(date) < ms(CURRENT) ? iso(ms(date) + DAY) : undefined;
+      const played = Object.prototype.hasOwnProperty.call(PLAYED, date);
+
+      const href = (d) => `?v=${variant}&d=${d}`;
+
+      const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      const MO = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      function human(d) {
+        const t = new Date(ms(d));
+        return `${WD[t.getUTCDay()]} ${t.getUTCDate()} ${MO[t.getUTCMonth()]}`;
+      }
+      function label(d) {
+        return d === CURRENT ? `${human(d)} — current puzzle` : human(d);
+      }
+      function mmss(x) {
+        const s = Math.round(x / 1000);
+        return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+      }
+      const esc = (s) => String(s).replace(/[&<>"]/g, (c) =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+      /* ---- the board, rendered with the app's own markup ---------------- */
+      function rows() {
+        const entries = played
+          ? PLAYED[date]
+          : ROSTER.map((n) => ({ displayName: n, you: n === 'You', result: null, late: false }));
+        const gated = !played; // boardGated(viewerPlayed)
+        return entries
+          .map((e) => {
+            const you = e.you === true;
+            let tail = '';
+            if (!gated) {
+              if (e.late === true) tail += '<span data-testid="late-marker" class="friends__late">late</span>';
+              if (e.result) {
+                tail += `<span class="friends__result">${e.result[0]} moves (best ${e.result[1]}) &middot; ${mmss(e.result[2])}</span>`;
+              } else if (!you && e.late === false) {
+                tail += '<span class="friends__unplayed">Not played yet</span>';
+              }
+            }
+            /* No Remove control anywhere: a frozen past board is not a second
+               place the social graph is edited (LeaderboardRow removable). On
+               the current puzzle the real page still shows it; omitted here so
+               every variant is compared on the nav alone. */
+            return (
+              `<li data-testid="friend-item" class="friends__row${you ? ' friends__row--you' : ''}">` +
+              `<span data-testid="friend-name" class="friends__name">${esc(e.displayName)}</span>` +
+              (you ? '<span data-testid="you-marker" class="friends__you">(you)</span>' : '') +
+              tail +
+              '</li>'
+            );
+          })
+          .join('');
+      }
+
+      function gatedNotice() {
+        if (played) return '';
+        /* The notice points at THIS day's puzzle, not the current one. Playing
+           it records late and will not rank — but it unlocks the standings. */
+        return (
+          '<p data-testid="gated-notice" class="friends__gated" role="status">' +
+          `Results for ${human(date)} unlock once you&rsquo;ve played it. ` +
+          `<a href="#/archive/${date}">Play this day&rsquo;s puzzle</a></p>`
+        );
+      }
+
+      const list = () => `<ul class="friends__list">${rows()}</ul>`;
+
+      /* ---- the six nav shapes ------------------------------------------ */
+      const chev = (d, dir) =>
+        d
+          ? `<a class="daynav__chev daynav__chev--${dir}" data-nav="${dir}" href="${href(d)}">` +
+            `<span aria-hidden="true">${dir === 'prev' ? '&#8249;' : '&#8250;'}</span>` +
+            `<span class="sr-only">${dir === 'prev' ? 'Previous' : 'Next'} day, ${human(d)}</span></a>`
+          : '<span class="daynav__spacer" aria-hidden="true"></span>';
+
+      const VARIANTS = {
+        1: () =>
+          `<nav class="daynav daynav--rail" aria-label="Leaderboard day">
+             ${chev(prevDate, 'prev')}
+             <h2 class="daynav__date"><span class="daynav__sub">Leaderboard</span>${label(date)}</h2>
+             ${chev(nextDate, 'next')}
+           </nav>${gatedNotice()}${list()}`,
+
+        2: () =>
+          `<h2>Leaderboard</h2>
+           <p class="daynav__caption">${label(date)}</p>
+           <nav class="daynav daynav--pills" aria-label="Leaderboard day">
+             ${prevDate
+               ? `<a data-nav="prev" href="${href(prevDate)}"><span aria-hidden="true">&#8249;</span> ${human(prevDate)}</a>`
+               : '<span class="daynav__pill-end">Start of your archive</span>'}
+             ${nextDate
+               ? `<a data-nav="next" href="${href(nextDate)}">${human(nextDate)} <span aria-hidden="true">&#8250;</span></a>`
+               : '<span class="daynav__pill-end">Current puzzle</span>'}
+           </nav>${gatedNotice()}`
+          + (nextDate ? '' : '') + list(),
+
+        3: () =>
+          `<h2>Leaderboard</h2>
+           <p class="daynav__caption">${label(date)}</p>
+           ${gatedNotice()}
+           <div class="daynav daynav--edge daynav--edge-wrap" aria-label="Leaderboard day">
+             ${chev(prevDate, 'prev')}
+             ${list()}
+             ${chev(nextDate, 'next')}
+           </div>`,
+
+        4: () =>
+          `<h2>Leaderboard</h2>
+           <p class="daynav__caption" style="text-align:left">${label(date)}</p>
+           ${gatedNotice()}${list()}
+           <nav class="actions daynav daynav--bottom" aria-label="Leaderboard day">
+             ${prevDate
+               ? `<a class="daynav__chev" data-nav="prev" style="border-radius:999px;padding:0 1rem;width:auto" href="${href(prevDate)}"><span aria-hidden="true">&#8249;</span>&nbsp;Previous day</a>`
+               : '<span class="daynav__here">Start of your archive</span>'}
+             ${nextDate
+               ? `<a class="daynav__chev" data-nav="next" style="border-radius:999px;padding:0 1rem;width:auto" href="${href(nextDate)}">Next day&nbsp;<span aria-hidden="true">&#8250;</span></a>`
+               : '<span class="daynav__here">Current puzzle</span>'}
+           </nav>`,
+
+        5: () =>
+          `<h2>Leaderboard</h2>
+           <nav class="daynav daynav--strip" aria-label="Leaderboard day">
+             ${prevDate
+               ? `<a data-nav="prev" href="${href(prevDate)}"><span aria-hidden="true">&#8249;</span> Previous</a>` +
+                 '<span class="daynav__sep" aria-hidden="true">|</span>'
+               : ''}
+             <span class="daynav__here">${label(date)}</span>
+             ${nextDate
+               ? '<span class="daynav__sep" aria-hidden="true">|</span>' +
+                 `<a data-nav="next" href="${href(nextDate)}">Next <span aria-hidden="true">&#8250;</span></a>`
+               : ''}
+           </nav>${gatedNotice()}${list()}`,
+
+        6: () =>
+          `<div class="daynav daynav--seg-head">
+             <h2>Leaderboard</h2>
+             <nav class="daynav--seg" aria-label="Leaderboard day">
+               ${prevDate ? chev(prevDate, 'prev') : ''}
+               ${nextDate ? chev(nextDate, 'next') : ''}
+             </nav>
+           </div>
+           <p class="daynav__seg-caption">${label(date)}</p>
+           ${gatedNotice()}${list()}`,
+      };
+
+      document.getElementById('root').innerHTML = VARIANTS[variant]();
+      document.title = `V${variant} — ${date}`;
+    </script>
+  </body>
+</html>

@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Leaderboard day navigation — six variants</title>
+    <link rel="stylesheet" href="../../apps/web/src/layout/shell.css" />
+    <style>
+      body {
+        padding: 1.25rem;
+        max-width: 1600px;
+        margin-inline: auto;
+      }
+      h1 {
+        font-size: 1.35rem;
+        margin: 0 0 0.35rem;
+      }
+      .lede {
+        margin: 0 0 1rem;
+        max-width: 62ch;
+        color: var(--color-text-muted);
+        font-size: 0.9rem;
+      }
+      .lede strong {
+        color: var(--color-text);
+      }
+      .bar {
+        position: sticky;
+        top: 0;
+        z-index: 5;
+        background: var(--color-bg);
+        border-bottom: 1px solid var(--color-border);
+        padding: 0.6rem 0 0.9rem;
+        margin-bottom: 1.1rem;
+      }
+      .bar h2 {
+        font-size: 0.7rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--color-text-muted);
+        margin: 0 0 0.4rem;
+      }
+      .strip {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+        margin-bottom: 0.6rem;
+      }
+      .strip button {
+        padding: 0.35rem 0.7rem;
+        font-size: 0.78rem;
+        border-radius: var(--radius-sm);
+      }
+      .strip button[aria-pressed='true'] {
+        border-color: var(--color-accent);
+        color: var(--color-accent-contrast);
+        background: var(--color-accent);
+      }
+      .strip button.skipped {
+        border-style: dashed;
+        color: var(--color-text-muted);
+      }
+      .strip button.skipped[aria-pressed='true'] {
+        color: var(--color-accent-contrast);
+      }
+      .legend {
+        font-size: 0.75rem;
+        color: var(--color-text-muted);
+        display: flex;
+        gap: 1.1rem;
+        flex-wrap: wrap;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+        gap: 1.25rem;
+      }
+      figure {
+        margin: 0;
+        min-width: 0;
+      }
+      figcaption {
+        margin-bottom: 0.5rem;
+      }
+      figcaption b {
+        display: block;
+        font-size: 0.95rem;
+      }
+      figcaption span {
+        display: block;
+        font-size: 0.8rem;
+        color: var(--color-text-muted);
+        max-width: 46ch;
+        min-height: 3.2em;
+      }
+      iframe {
+        width: 390px;
+        max-width: 100%;
+        height: 540px;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+        background: var(--color-bg);
+        display: block;
+      }
+      footer {
+        margin-top: 2rem;
+        padding-top: 1rem;
+        border-top: 1px solid var(--color-border);
+        font-size: 0.82rem;
+        color: var(--color-text-muted);
+        max-width: 70ch;
+      }
+      code {
+        font-family: ui-monospace, monospace;
+        font-size: 0.9em;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Leaderboard day navigation — six variants</h1>
+    <p class="lede">
+      Every frame below is <strong>live and clickable</strong>. The chevrons really navigate; the
+      board really changes; Next really disappears on the current puzzle and Prev really disappears
+      at the start of the archive range. The board, rows, gated notice and late markers are the
+      <strong>app's own stylesheets, linked from source</strong> — not copies. Only the navigation
+      chrome is proposed, because it does not exist yet.
+    </p>
+
+    <div class="bar">
+      <h2>Jump every frame to a day</h2>
+      <div class="strip" id="strip"></div>
+      <div class="legend">
+        <span>Solid outline = a day you played</span>
+        <span>Dashed = a day you skipped (board is gated)</span>
+        <span>Range: 17 Aug (archive floor) &rarr; 5 Sep (current puzzle)</span>
+      </div>
+    </div>
+
+    <div class="grid" id="grid"></div>
+
+    <footer>
+      <p>
+        <strong>What to judge:</strong> where the date lives, how obvious the two controls are, and
+        what each shape does when a control is absent — whether the layout holds still or the date
+        slides sideways. Ignore exact spacing and the placeholder friend names.
+      </p>
+      <p>
+        <strong>Fidelity limits.</strong> The nav CSS is a proposal, so it is the one thing here
+        that is not shipped code. Variant 4 uses the app's real <code>.actions</code> class, which
+        below 480px gets the viewport-bottom treatment from <code>shell.css</code> — each frame is
+        390px wide, so that behaviour is live in these frames. Dark mode follows your OS setting;
+        switch it to check both. The Remove control is omitted from every frame so the variants are
+        compared on the navigation alone.
+      </p>
+    </footer>
+
+    <script>
+      const CURRENT = '2026-09-05';
+      const FLOOR = '2026-08-17';
+      const PLAYED = new Set([
+        '2026-09-05', '2026-09-04', '2026-09-02',
+        '2026-08-30', '2026-08-29', '2026-08-22',
+      ]);
+      const VARIANTS = [
+        ['Header rail', 'The date becomes the heading, flanked by round chevrons at the full width of the column. Loudest and hardest to miss; costs the heading.'],
+        ['Destination pills', 'Two wide pills naming the day each one goes to, so you know where you are heading before you tap. At an end the pill becomes a plain label saying why.'],
+        ['Edge chevrons', 'Bare chevrons hugging the sides of the board card itself, date as a centred caption. Quietest; the controls read as part of the board rather than the page.'],
+        ['Bottom action row', 'Nav sits below the list in the app\'s own .actions row, so under 480px it takes the viewport-bottom treatment and lands under the thumb. Top of the page stays clean.'],
+        ['Breadcrumb strip', 'One compact text line of links, closest to the existing "&larr; Back to archive" idiom. Cheapest to build; smallest tap targets.'],
+        ['Segmented stepper', 'A bare two-button segment on the heading row, borrowing the .archive__disclose chrome already used for the row control. Compact and familiar; the date drops to a caption.'],
+      ];
+
+      const DAY = 86400000;
+      const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
+      const ms = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
+
+      let current = CURRENT;
+
+      const grid = document.getElementById('grid');
+      VARIANTS.forEach(([name, blurb], i) => {
+        const fig = document.createElement('figure');
+        fig.innerHTML =
+          `<figcaption><b>${i + 1}. ${name}</b><span>${blurb}</span></figcaption>` +
+          `<iframe title="Variant ${i + 1}: ${name}" src="variant.html?v=${i + 1}&d=${CURRENT}"></iframe>`;
+        grid.appendChild(fig);
+      });
+
+      const strip = document.getElementById('strip');
+      for (let m = ms(FLOOR); m <= ms(CURRENT); m += DAY) {
+        const d = iso(m);
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = d.slice(5).replace('-', '/') + (d === CURRENT ? ' ★' : '');
+        b.title = PLAYED.has(d) ? 'You played this day' : 'You skipped this day — board is gated';
+        if (!PLAYED.has(d)) b.className = 'skipped';
+        b.setAttribute('aria-pressed', String(d === current));
+        b.addEventListener('click', () => {
+          current = d;
+          [...strip.children].forEach((c, idx) =>
+            c.setAttribute('aria-pressed', String(iso(ms(FLOOR) + idx * DAY) === d)),
+          );
+          document.querySelectorAll('iframe').forEach((f, idx) => {
+            f.src = `variant.html?v=${idx + 1}&d=${d}`;
+          });
+        });
+        strip.appendChild(b);
+      }
+    </script>
+  </body>
+</html>
