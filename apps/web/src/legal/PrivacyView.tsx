@@ -8,8 +8,38 @@
  * The ads sentence dropped its "at launch" qualifier, so it now reads as an
  * unconditional promise. R23 is config-gated rather than permanent (see
  * config.ts): the day ads are switched on, this sentence is the one that has
- * to change with them. */
+ * to change with them.
+ *
+ * "That is all" is gone from the collection paragraph, and its removal is the
+ * point rather than a tidy-up: routes are now stored server-side against a
+ * signed-in identity (plan 2026-09-08-001, R1), so the sentence had become
+ * false. The three explicit negatives that followed it carry the commitment on
+ * their own and are untouched. The recovery paragraph beside it discloses an
+ * upload the player never authorises per-run (R9), which is precisely why it
+ * has to be stated here, with the date it ends.
+ *
+ * No em-dashes in either paragraph, and that is a rule rather than a habit:
+ * the product voice dropped them from rendered text (commit `copy: drop the
+ * avatar's name and the em-dashes`). Where one wants to interrupt a sentence,
+ * reorder the sentence.
+ *
+ * Both paragraphs are line-broken so that no phrase a test asserts on straddles
+ * a break: textContent keeps the source newline and indentation the browser
+ * collapses, so a `toContain` across one goes red on a page that renders
+ * perfectly (user-facing-copy-is-a-tested-contract.md). Reflow with that in
+ * mind, not just the print width. */
 import type { Component } from 'solid-js';
+import { ROUTE_RECOVERY_END_DATE } from '@mowkoban/api-contract';
+
+/* The recovery cut-off, in the page's own voice, DERIVED from the constant the
+ * client and the API both enforce (routeRecovery.ts). Written out rather than
+ * imported as prose because a date typed into this paragraph is a date that can
+ * disagree with the one the code stops on, and nothing would catch it: a policy
+ * page promising the wrong day is exactly the failure this page cannot have. */
+const RECOVERY_END_WORDS = new Date(`${ROUTE_RECOVERY_END_DATE}T00:00:00Z`).toLocaleDateString(
+  'en-GB',
+  { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' },
+);
 
 export const PrivacyView: Component = () => (
   <section data-testid="view-privacy" class="privacy">
@@ -17,8 +47,15 @@ export const PrivacyView: Component = () => (
 
     <h3>What we collect</h3>
     <p>
-      If you sign in with Google, we store your stable Google account ID and an editable
-      display name. That is all. No email address, no profile picture, no contacts.
+      If you sign in with Google, we store your stable Google account ID,
+      an editable display name, and the route you took on each puzzle you finish.
+      No email address, no profile picture, no contacts.
+    </p>
+    <p>
+      Routes you finished before signing in are saved only on the device that played them.
+      While we're moving routes across to accounts, opening Mowkoban on that device
+      sends them to us so your other devices can show them too.
+      This happens without asking, and stops for good on {RECOVERY_END_WORDS}.
     </p>
 
     <h3>Anonymous play</h3>

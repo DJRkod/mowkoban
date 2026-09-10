@@ -42,7 +42,13 @@ import {
   type IllegalReason,
   type Level,
 } from '@mowkoban/game-core/engine';
-import { isBetaDate, type ScoreSubmitRequest, type ScoreSubmitResponse } from '@mowkoban/api-contract';
+import {
+  isBeforeLocalRouteStorage,
+  isBetaDate,
+  isRouteRecoveryOpen,
+  type ScoreSubmitRequest,
+  type ScoreSubmitResponse,
+} from '@mowkoban/api-contract';
 import { Board } from '../board/Board';
 import { DIRECTION_WORD, REJECT_WORD } from '../board/announce';
 import { legendRow } from '../board/legend';
@@ -55,7 +61,13 @@ import {
   postAttemptStart,
   submitScore,
 } from './api';
-import { isBetaNow, isCurrentPuzzle, isRouteRevealed, releaseInstantMs } from './date';
+import {
+  currentPuzzleDate,
+  isBetaNow,
+  isCurrentPuzzle,
+  isRouteRevealed,
+  releaseInstantMs,
+} from './date';
 import { ClosingSoonNotice, NextPuzzleCountdown, useNowTick } from './NextPuzzle';
 import { RoutePath } from '../board/RoutePath';
 import {
@@ -104,6 +116,24 @@ const RETRY_CAP_MS = 30000;
 const NEAR_RELEASE_MS = 60_000;
 const PUZZLE_RETRY_MS = 3000;
 
+/* R15: the line that stands where the own-route toggle would, for a signed-in
+ * player with no route to draw. Three states, because they differ in what the
+ * player can DO about it — the only reason there is more than one.
+ *
+ * Below LOCAL_ROUTE_STORAGE_START no device anywhere holds a route for the
+ * date, so any instruction would send the player hunting for something that
+ * cannot exist. Above the floor the route may still be sitting on the browser
+ * that played it, so while recovery is open they are told exactly how to bring
+ * it across. Once R17 has switched recovery off, that same instruction would
+ * be advice that does nothing, so it goes and the plain fact stays.
+ *
+ * Named module constants rather than inline JSX so the three read side by
+ * side: what distinguishes them is one clause, and that is easy to lose. */
+const OWN_ROUTE_HINT_NEVER_STORED = "Routes weren't saved yet when you played this one.";
+const OWN_ROUTE_HINT_RECOVERABLE =
+  'Your route is saved on the device you played on. Open the Archive there while signed in to bring it across.';
+const OWN_ROUTE_HINT_STRANDED = 'Your route is saved on the device you played on.';
+
 /** Fields the result screens display; streak arrives once U13 exists. */
 interface DisplayResult {
   moves: number;
@@ -144,6 +174,16 @@ export interface AttemptFlowProps {
    * `false` would paint the anonymous answer and then flip it the moment the
    * session resolved, which is exactly the defect R21 exists to prevent — so
    * the unknown holds the own-route toggle instead.
+   *
+   * Optional because TodayView deliberately never passes it, and must not
+   * start. Every route control — the toggles and U7's absence hint alike —
+   * renders only under `finishedRevealed()`, and a date's route reveals only
+   * once its SUCCESSOR releases, at which point the date is no longer current.
+   * TodayView always mounts with `currentPuzzleDate()`, so that gate is false
+   * for its whole life and nothing downstream of this prop can ever paint.
+   * Adding a `/me` call there would buy a cold-start round trip for a surface
+   * that cannot show the thing it answers about. The archive day branch
+   * resolves it instead, where the controls actually render.
    */
   signedIn?: boolean | undefined;
 }
@@ -411,6 +451,41 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     sampledOwnRoute = { route: decided };
     return decided;
   });
+
+  /* R14/R15/R16/R21: which absence line to show, or none.
+   *
+   * NOT latched, and deliberately so — it needs no latch of its own. Every
+   * input that could change late is `ownRoute`'s, and that memo is already
+   * sampled once per mount including its decided "no route". So this reads a
+   * frozen answer and cannot flip behind the toggle's back; a second latch
+   * here would be a second thing to keep in step with the first.
+   *
+   * Reading `ownRoute()` is what forces that decision and freezes it, so the
+   * order below matters: the settled gate is checked FIRST, or an unsettled
+   * mount would latch a "no route" the moment this ran.
+   *
+   * `props.signedIn !== true`, not `!props.signedIn`: `undefined` is the
+   * caller still asking (R21) and false is anonymous (R16). Neither shows a
+   * line, but they are not the same state and the gate above already turns
+   * `undefined` away, so this is the anonymous case alone.
+   *
+   * The window is read from `currentPuzzleDate()` — the same clock and the
+   * same helper recovery itself uses (routeRecovery.ts) — so the sentence
+   * offering the Archive route cannot appear on a day the scan would refuse
+   * to run. Read once, non-reactively, like the rest of this view's decisions:
+   * a mount held across the window's final midnight keeps the words it opened
+   * with rather than rewriting them under the reader. */
+  const ownRouteHint = (): string | undefined => {
+    if (!finishedRevealed()) return undefined;
+    if (!ownRouteSettled()) return undefined;
+    if (props.signedIn !== true) return undefined;
+    if (!displayResult()) return undefined;
+    if (ownRoute()) return undefined;
+    if (isBeforeLocalRouteStorage(props.date)) return OWN_ROUTE_HINT_NEVER_STORED;
+    return isRouteRecoveryOpen(currentPuzzleDate())
+      ? OWN_ROUTE_HINT_RECOVERABLE
+      : OWN_ROUTE_HINT_STRANDED;
+  };
 
   // Non-reactive attempt bookkeeping.
   let moves: Direction[] = [];
@@ -1081,6 +1156,18 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
                           />
                           Your route
                         </label>
+                      </Show>
+                      {/* R15: in the toggle's own slot, inside the same row, so
+                          the controls region keeps its shape whether the route
+                          is there or not. Never both: this renders only when
+                          ownRoute() is null, which is exactly when the toggle
+                          above does not. */}
+                      <Show when={ownRouteHint()}>
+                        {(text) => (
+                          <p class="attempt__routehint" data-testid="own-route-hint">
+                            {text()}
+                          </p>
+                        )}
                       </Show>
                     </div>
                     {/* R4: "one optimal route", not "the". A level can have

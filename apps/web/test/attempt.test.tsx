@@ -1306,7 +1306,14 @@ describe('route overlays and their toggles (R8-R11, R14)', () => {
     const r = await recapWithRoute();
     const controls = r.getByTestId('route-controls');
     expect(controls.textContent).toContain('Optimal route');
-    expect(controls.textContent, 'a toggle the player cannot act on').not.toContain('Your route');
+    /* By ROLE, here and everywhere below. U7's absence hint stands in this same
+       region and two of its three states open with the words "Your route", so a
+       substring check on the region cannot tell the control from the line that
+       replaces it. R14 is about the control. */
+    expect(
+      r.queryByRole('checkbox', { name: /your route/i }),
+      'a toggle the player cannot act on',
+    ).toBeNull();
     expect(controls.querySelectorAll('input')).toHaveLength(1);
     expect(r.container.querySelector('.board__path--own')).toBeNull();
   });
@@ -1317,7 +1324,7 @@ describe('route overlays and their toggles (R8-R11, R14)', () => {
   it('KTD2: a route whose length disagrees with the result is refused', async () => {
     const r = await recapWithRoute(['R', 'R', 'D']);
     expect(r.container.querySelector('.board__path--own')).toBeNull();
-    expect(r.getByTestId('route-controls').textContent).not.toContain('Your route');
+    expect(r.queryByRole('checkbox', { name: /your route/i })).toBeNull();
   });
 
   it('AE4: switching a route off removes only that route', async () => {
@@ -1394,7 +1401,7 @@ describe('route overlays and their toggles (R8-R11, R14)', () => {
 
   it('R10: the server route draws on a device that holds none', async () => {
     const r = await recapWithRoute(undefined, { signedIn: true, serverRoute: SERVER_ROUTE });
-    expect(r.getByTestId('route-controls').textContent).toContain('Your route');
+    expect(r.getByRole('checkbox', { name: /your route/i })).toBeTruthy();
     expect(drawnOwnCells(r.container)).toEqual(SERVER_CELLS);
   });
 
@@ -1414,7 +1421,7 @@ describe('route overlays and their toggles (R8-R11, R14)', () => {
     await r.findByTestId('attempt-recap');
     // The device's route is sitting in localStorage and is deliberately NOT
     // drawn: drawing it now means flipping to the server's a moment later.
-    expect(r.getByTestId('route-controls').textContent).not.toContain('Your route');
+    expect(r.queryByRole('checkbox', { name: /your route/i })).toBeNull();
     expect(r.container.querySelector('.board__path--own')).toBeNull();
 
     holdSolution.release();
@@ -1502,7 +1509,7 @@ describe('route overlays and their toggles (R8-R11, R14)', () => {
     // The server half has settled — the optimal line proves it — and the
     // answer is still held, because the CALLER's half has not.
     await vi.waitFor(() => expect(r.container.querySelector('.board__path--optimal')).toBeTruthy());
-    expect(r.getByTestId('route-controls').textContent).not.toContain('Your route');
+    expect(r.queryByRole('checkbox', { name: /your route/i })).toBeNull();
     expect(r.container.querySelector('.board__path--own')).toBeNull();
 
     setSignedIn(false);
@@ -1519,7 +1526,7 @@ describe('route overlays and their toggles (R8-R11, R14)', () => {
     expect(isRouteRecoveryOpen(currentPuzzleDate()), 'the window must be shut').toBe(false);
 
     const r = await recapWithRoute(DEVICE_ROUTE, { signedIn: true });
-    expect(r.getByTestId('route-controls').textContent).toContain('Your route');
+    expect(r.getByRole('checkbox', { name: /your route/i })).toBeTruthy();
     expect(drawnOwnCells(r.container)).toEqual(DEVICE_CELLS);
   });
 
@@ -1529,7 +1536,15 @@ describe('route overlays and their toggles (R8-R11, R14)', () => {
   it('AE10: a server route whose length disagrees with the result is refused', async () => {
     const r = await recapWithRoute(undefined, { signedIn: true, serverRoute: ['R', 'R', 'D'] });
     expect(r.container.querySelector('.board__path--own')).toBeNull();
-    expect(r.getByTestId('route-controls').textContent).not.toContain('Your route');
+    /* By ROLE. This case is signed in with the answer settled and no route, so
+       it is the one case in this suite that renders U7's absence hint - and two
+       of that hint's three states open with the words "Your route". A substring
+       check on this region therefore reads the hint as the toggle. It passes
+       today only because DATE sits below the local-storage floor, so the state
+       that renders here happens to be the one worded differently; move the
+       fixture date up and the guard reports a regression that is not one. What
+       R14 is about is the CONTROL, so the control is what is asked for. */
+    expect(r.queryByRole('checkbox', { name: /your route/i })).toBeNull();
   });
 
   it('a solution response with no own-route field renders exactly as today', async () => {
@@ -1538,6 +1553,158 @@ describe('route overlays and their toggles (R8-R11, R14)', () => {
     expect(r.getByTestId('route-controls').querySelectorAll('input')).toHaveLength(2);
     expect(r.container.querySelector('.board__path--own')).toBeTruthy();
     expect(r.container.querySelector('.board__path--optimal')).toBeTruthy();
+  });
+});
+
+/* U7: the absence hint (R14, R15, R16, R21).
+ *
+ * Every case below is the same board state - signed in or not, revealed, with
+ * a recorded result and NO route from either source - and differs only in the
+ * two facts that pick the wording: whether the date is old enough for any
+ * device to hold a route, and whether recovery is still open.
+ *
+ * The strings are typed out here rather than imported from AttemptFlow. An
+ * assertion against the constant the component renders is an assertion that
+ * the component equals itself; what is being pinned is the promise the player
+ * reads, and specifically WHICH of the three they read
+ * (user-facing-copy-is-a-tested-contract.md). */
+describe('the own-route absence hint (R14-R16, R21)', () => {
+  /* Above LOCAL_ROUTE_STORAGE_START (2026-08-26), so a device somewhere could
+     still be holding this date's route. DATE, used by the suites above, sits
+     BELOW that floor - which is why the third state gets it. */
+  const ABOVE_FLOOR = '2026-09-01';
+  /* One minute past ABOVE_FLOOR's reveal (its successor's release), and well
+     inside the recovery window. */
+  const OPEN_WINDOW_MS = releaseInstantMs('2026-09-02') + 60_000;
+  const CLOSED_WINDOW_MS = new Date(`${ROUTE_RECOVERY_END_DATE}T12:00:00Z`).getTime();
+
+  const HINT_NEVER_STORED = "Routes weren't saved yet when you played this one.";
+  const HINT_RECOVERABLE =
+    'Your route is saved on the device you played on. Open the Archive there while signed in to bring it across.';
+  const HINT_STRANDED = 'Your route is saved on the device you played on.';
+
+  /** An archived recap for `date` at `nowMs`, with a result, a revealed
+   * optimal route, and nothing offering an own route unless a case put one in
+   * localStorage first. */
+  async function recapWithNoRoute(
+    date: string,
+    nowMs: number,
+    opts: { signedIn?: boolean | undefined } = {},
+  ) {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(nowMs));
+    resultResponse = { date, moves: 2, optimalMoves: 2, wasted: 0, timeMs: 70000, late: false };
+    solutionResponse = ['R', 'R'];
+    const r = render(() => (
+      <AttemptFlow date={date} signedIn={'signedIn' in opts ? opts.signedIn : true} />
+    ));
+    await r.findByTestId('attempt-recap');
+    // The server half of the answer has landed, so R21's gate is open and
+    // whatever is going to render has rendered.
+    await vi.waitFor(() => expect(r.container.querySelector('.board__path--optimal')).toBeTruthy());
+    return r;
+  }
+
+  /** The controls region never disappears: the optimal toggle is always there,
+   * and in this suite it is the ONLY toggle (R14 - the own one is absent, not
+   * disabled). */
+  function expectOptimalToggleAlone(r: Awaited<ReturnType<typeof recapWithNoRoute>>) {
+    const controls = r.getByTestId('route-controls');
+    expect(controls.textContent, 'the controls region vanished').toContain('Optimal route');
+    /* By ROLE, not by substring. Two of the three hint states open with the
+       words "Your route", so a `not.toContain('Your route')` on this region
+       reports the toggle as present whenever the hint renders - which is
+       exactly when it is absent. The control is what R14 is about, so the
+       control is what is asked for. */
+    expect(
+      r.queryByRole('checkbox', { name: /your route/i }),
+      'a toggle the player cannot act on',
+    ).toBeNull();
+    expect(controls.querySelectorAll('input')).toHaveLength(1);
+  }
+
+  it('AE6: signed in, window open, above the floor - the hint points at the other device', async () => {
+    const r = await recapWithNoRoute(ABOVE_FLOOR, OPEN_WINDOW_MS);
+    expect(isRouteRecoveryOpen(currentPuzzleDate()), 'precondition: the window is open').toBe(true);
+
+    expect(r.getByTestId('own-route-hint').textContent).toBe(HINT_RECOVERABLE);
+    expectOptimalToggleAlone(r);
+  });
+
+  it('AE12: with the window closed the same board drops the instruction', async () => {
+    const r = await recapWithNoRoute(ABOVE_FLOOR, CLOSED_WINDOW_MS);
+    expect(isRouteRecoveryOpen(currentPuzzleDate()), 'precondition: the window is shut').toBe(false);
+
+    // The fact survives; the advice does not, because R17 has switched off the
+    // mechanism the advice describes.
+    expect(r.getByTestId('own-route-hint').textContent).toBe(HINT_STRANDED);
+    expect(r.getByTestId('own-route-hint').textContent).not.toMatch(/open the archive/i);
+    expectOptimalToggleAlone(r);
+  });
+
+  it('AE16: below the storage floor the hint names no device, open window or not', async () => {
+    // DATE is 2026-08-14; local route storage began 2026-08-26. No browser on
+    // earth holds this date's route, so sending the player to look for one
+    // would be an errand that cannot succeed.
+    const r = await recapWithNoRoute(DATE, releaseInstantMs('2026-08-15') + 60_000);
+    expect(isRouteRecoveryOpen(currentPuzzleDate()), 'precondition: the window is open').toBe(true);
+
+    expect(r.getByTestId('own-route-hint').textContent).toBe(HINT_NEVER_STORED);
+    expect(r.getByTestId('own-route-hint').textContent).not.toMatch(/device/i);
+    expectOptimalToggleAlone(r);
+  });
+
+  it('AE6/R16: an anonymous viewer with no route is told nothing', async () => {
+    const r = await recapWithNoRoute(ABOVE_FLOOR, OPEN_WINDOW_MS, { signedIn: false });
+    expect(r.queryByTestId('own-route-hint')).toBeNull();
+    expectOptimalToggleAlone(r);
+  });
+
+  it('R21: an unresolved sign-in state shows neither toggle nor hint', async () => {
+    const r = await recapWithNoRoute(ABOVE_FLOOR, OPEN_WINDOW_MS, { signedIn: undefined });
+    expect(r.queryByTestId('own-route-hint')).toBeNull();
+    expectOptimalToggleAlone(r);
+  });
+
+  it('with a route to draw there is a toggle and no hint', async () => {
+    localStorage.setItem(`mowkoban:route:${ABOVE_FLOOR}`, JSON.stringify(['R', 'R']));
+    const r = await recapWithNoRoute(ABOVE_FLOOR, OPEN_WINDOW_MS);
+    expect(r.getByRole('checkbox', { name: /your route/i })).toBeTruthy();
+    expect(r.queryByTestId('own-route-hint'), 'told where a route is while drawing it').toBeNull();
+  });
+
+  it('an unrevealed board has no controls, and no hint either', async () => {
+    const future = '2099-01-01';
+    resultResponse = {
+      date: future, moves: 2, optimalMoves: 2, wasted: 0, timeMs: 70000, late: false,
+    };
+    const r = render(() => <AttemptFlow date={future} today={future} signedIn={true} />);
+    await r.findByTestId('attempt-recap');
+    expect(r.queryByTestId('route-controls'), 'precondition: nothing to annotate').toBeNull();
+    expect(r.queryByTestId('own-route-hint')).toBeNull();
+  });
+
+  /* The three states are chosen by two independent conditions, and each case
+     above pins only one of them: with the floor check stuck at `false` every
+     board reads as recoverable, and with it stuck at `true` every board reads
+     as never-stored - and in both worlds two of the three cases above still
+     pass. This one puts all three in a row so they cannot collapse: the same
+     board, moved only in time, has to read differently. */
+  it('the three states really are three: one board, three windows, three lines', async () => {
+    const seen: string[] = [];
+    const cases: Array<[string, number]> = [
+      [DATE, releaseInstantMs('2026-08-15') + 60_000],
+      [ABOVE_FLOOR, OPEN_WINDOW_MS],
+      [ABOVE_FLOOR, CLOSED_WINDOW_MS],
+    ];
+    for (const [date, nowMs] of cases) {
+      const r = await recapWithNoRoute(date, nowMs);
+      seen.push(r.getByTestId('own-route-hint').textContent ?? '');
+      cleanup();
+      vi.useRealTimers();
+    }
+    expect(seen).toEqual([HINT_NEVER_STORED, HINT_RECOVERABLE, HINT_STRANDED]);
+    expect(new Set(seen).size, 'two of the three states collapsed into one').toBe(3);
   });
 });
 

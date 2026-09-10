@@ -17,6 +17,11 @@
  * the recap). Submissions carry the archived date, so the server labels them
  * late (R17) — the banner sets the expectation up front. Back navigation is
  * plain hash navigation to `#/archive`.
+ *
+ * Day mode also resolves sign-in for itself (ArchiveDay): it is the only
+ * surface where a revealed board's route controls can render, and the list
+ * branch it would otherwise borrow the answer from is never mounted at the
+ * same time.
  */
 import { Component, For, Match, Show, Switch, createSignal, onMount } from 'solid-js';
 import { isBetaDate } from '@mowkoban/api-contract';
@@ -161,6 +166,62 @@ const ArchiveList: Component = () => {
   );
 };
 
+/* Day mode's own body, a component rather than inline JSX for one reason: it
+ * needs `signedIn`, and there is nothing to thread it from.
+ *
+ * `ArchiveList` above resolves sign-in too, but the two are the mutually
+ * exclusive branches of one `<Show>` — the list is the fallback for exactly
+ * the states this is not mounted in — so they never coexist and share no
+ * state. The day branch has to ask for itself.
+ *
+ * The cost is one `/me` per day opened, made in parallel with nothing: unlike
+ * the list, this view has no fetch to ride along with. It is also load-bearing
+ * rather than decorative. `signedIn` starts `undefined`, and AttemptFlow reads
+ * that as "still asking" and HOLDS both the own-route toggle and the absence
+ * hint until it resolves (R21). Defaulting it to `false` here would paint the
+ * anonymous answer first and correct it a moment later, which is the flip R21
+ * exists to prevent — so the signal starts undefined and is only ever written
+ * with a real answer.
+ *
+ * `fetchSignedIn` swallows its own failures and resolves false, so this cannot
+ * reject and cannot take the day view down with it. A failed /me costs the
+ * server-sourced route and the hint, not the board.
+ *
+ * TodayView makes no such call and must not start. Route controls render only
+ * under `finishedRevealed()`, and a date's route reveals only when its
+ * SUCCESSOR releases — the same instant it stops being the current puzzle and
+ * lands here. TodayView always mounts with `currentPuzzleDate()`, so neither
+ * the toggle nor the hint can ever render there, and a `/me` on that surface
+ * would be a cold-start round trip answering a question nothing asks. */
+const ArchiveDay: Component<{ date: string }> = (props) => {
+  const [signedIn, setSignedIn] = createSignal<boolean | undefined>(undefined);
+  onMount(() => void fetchSignedIn().then(setSignedIn));
+
+  return (
+    <>
+      <p>
+        <a href="#/archive">&larr; Back to archive</a>
+      </p>
+      {/* R1: no lateness banner. It was written for a player about to
+          START an archive run, but this view is also what a player
+          revisiting a weeks-old result sees, where the warning is moot.
+          The claim itself survives where it stays true at any distance:
+          the result screen's "counts as late" line, and the late tag on
+          the list row.
+
+          Open Beta keeps its banner — a different claim (these dates
+          never count at all, late or not) that is true whenever it
+          renders, so nothing about R1 reaches it. */}
+      <Show when={isBetaDate(props.date)}>
+        <p class="archive__unofficial">
+          Open Beta date. Results don't count toward streaks or history.
+        </p>
+      </Show>
+      <AttemptFlow date={props.date} signedIn={signedIn()} />
+    </>
+  );
+};
+
 export const ArchiveView: Component = () => {
   const route = useCurrentRoute();
   /** Only a valid ISO date strictly before today opens day mode; anything
@@ -172,29 +233,7 @@ export const ArchiveView: Component = () => {
   return (
     <section data-testid="view-archive" class="archive">
       <Show when={selected()} keyed fallback={<><h2>Archive</h2><ArchiveList /></>}>
-        {(date) => (
-          <>
-            <p>
-              <a href="#/archive">&larr; Back to archive</a>
-            </p>
-            {/* R1: no lateness banner. It was written for a player about to
-                START an archive run, but this view is also what a player
-                revisiting a weeks-old result sees, where the warning is moot.
-                The claim itself survives where it stays true at any distance:
-                the result screen's "counts as late" line, and the late tag on
-                the list row.
-
-                Open Beta keeps its banner — a different claim (these dates
-                never count at all, late or not) that is true whenever it
-                renders, so nothing about R1 reaches it. */}
-            <Show when={isBetaDate(date)}>
-              <p class="archive__unofficial">
-                Open Beta date. Results don't count toward streaks or history.
-              </p>
-            </Show>
-            <AttemptFlow date={date} />
-          </>
-        )}
+        {(date) => <ArchiveDay date={date} />}
       </Show>
     </section>
   );

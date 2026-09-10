@@ -339,6 +339,57 @@ describe('archive day selection', () => {
   });
 });
 
+/* U7: the archive day branch is the ONLY surface the own-route controls can
+ * render on, and it is the one branch with no sign-in answer to borrow.
+ *
+ * `signedIn` lives inside ArchiveList, which is the sibling branch of the same
+ * `<Show>` - the two are mutually exclusive, so nothing can be threaded from
+ * one to the other. These cases pin that the day branch asks for itself, and
+ * that its answer reaches AttemptFlow: the hint is signed-in-only (R16), so it
+ * appearing at all is proof the call was made and read.
+ *
+ * The suite's fixture supplies exactly the state the hint is for: a played
+ * date whose /solution carries an optimal route and no ownRoute, and a
+ * localStorage with nothing in it. */
+describe('archive day: sign-in resolved on the day branch (U7)', () => {
+  const PLAYED = YESTERDAY; // 2026-09-13: above the storage floor, window open
+
+  async function openPlayedDay() {
+    listEntries = [{ date: PLAYED, moves: 2, optimalMoves: 2, late: false }] as ResultListEntry[];
+    window.location.hash = `#/archive/${PLAYED}`;
+    const r = render(() => <ArchiveView />);
+    await r.findByTestId('attempt-recap');
+    await vi.waitFor(() => expect(r.container.querySelector('.board__path--optimal')).toBeTruthy());
+    return r;
+  }
+
+  it('a signed-in viewer with no route anywhere gets the hint, and no own-route toggle', async () => {
+    signedIn = true;
+    const r = await openPlayedDay();
+
+    // The day branch made the call itself - the list is not mounted here.
+    expect(fetchCalls.filter((u) => u.endsWith('/me'))).toHaveLength(1);
+    expect(r.queryByTestId('archive-list'), 'precondition: list branch not mounted').toBeNull();
+
+    expect(r.getByTestId('own-route-hint').textContent).toBe(
+      'Your route is saved on the device you played on. Open the Archive there while signed in to bring it across.',
+    );
+    const controls = r.getByTestId('route-controls');
+    expect(controls.textContent).toContain('Optimal route');
+    // By role: the hint's own first two words are "Your route", so a substring
+    // check on this region cannot tell the toggle from the line replacing it.
+    expect(r.queryByRole('checkbox', { name: /your route/i })).toBeNull();
+  });
+
+  it('a signed-out viewer on the same day sees no hint, and still sees the optimal toggle', async () => {
+    signedIn = false;
+    const r = await openPlayedDay();
+
+    expect(r.queryByTestId('own-route-hint')).toBeNull();
+    expect(r.getByTestId('route-controls').textContent).toContain('Optimal route');
+  });
+});
+
 /* R8 / AE8: the defect this whole change exists to remove.
  *
  * On 2026-08-18 the archive held a date with a recorded result and no route:

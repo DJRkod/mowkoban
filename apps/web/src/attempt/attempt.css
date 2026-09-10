@@ -249,6 +249,18 @@
   background: var(--route-optimal);
 }
 
+/* R15: the absence line, in the slot the own-route toggle would fill. Sized
+   and coloured like the path note below rather than like a toggle -- it is a
+   statement, not a control, and nothing about it should read as clickable. */
+.attempt__routehint {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.35;
+  max-width: 24rem;
+  text-align: center;
+  color: var(--color-text-muted, inherit);
+}
+
 .attempt__routetoggle--own::after {
   /* Dashed, mirroring the line itself. */
   background: repeating-linear-gradient(
