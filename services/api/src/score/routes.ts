@@ -72,6 +72,23 @@ export const RESULTS_PAGE_SIZE = 100;
 const MAX_DIRECTIONS = 10_000;
 const MAX_ATTEMPT_ID_LENGTH = 128;
 
+/**
+ * Dates POST /routes works on at once (see the loop there for the round-trip
+ * budget this exists to protect).
+ *
+ * A divisor of the entry cap's worst case rather than a round guess: 150 dates
+ * at up to three sequential round trips each is ~450 deep serially, and 20 at a
+ * time makes it ~24 — comfortably inside a 10s Lambda even at a slow 50ms per
+ * call. Small enough that a single upload cannot flood the table's throughput,
+ * and small enough that the peak in-flight count stays a number rather than
+ * "whatever the client sent".
+ */
+const ROUTE_UPLOAD_CHUNK = 20;
+
+/** What one offered date came to. The three buckets the tally counts, and the
+ * three the response's `attached` is derived from. */
+type Outcome = 'accepted' | 'skipped' | 'rejected';
+
 interface ResultItem {
   identityId: string;
   date: string;
@@ -835,13 +852,13 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
       if (!offers.has(date)) offers.set(date, { date, directions });
     }
 
-    // Per-date loop in the shape of /claim's (claim/routes.ts:196-208), with
-    // the one difference KTD3 names: this loop iterates CLIENT input, which is
-    // why the cap above exists and /claim needs none.
-    let accepted = 0;
-    let skipped = 0;
-    let rejected = 0;
-    for (const offer of offers.values()) {
+    /* Per-date work in the shape of /claim's loop (claim/routes.ts:196-208),
+     * with the one difference KTD3 names: this iterates CLIENT input, which is
+     * why the cap above exists and /claim needs none.
+     *
+     * One date's outcome, and nothing else: the caller tallies, so this can run
+     * alongside its siblings without any shared counter to race on. */
+    const attach = async (offer: RouteUploadEntry): Promise<Outcome> => {
       /* Eventually consistent on purpose, unlike the submit path's
        * recovery read: nothing here depends on seeing a row written
        * milliseconds ago, and the conditional write below — not this read — is
@@ -851,10 +868,7 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
 
       // No result for the date: nothing to attach to. Indistinguishable from
       // an accepted-zero in the response, by design.
-      if (!row) {
-        skipped += 1;
-        continue;
-      }
+      if (!row) return 'skipped';
 
       /* Already carries a route: it stands (R7). An offer IDENTICAL to what is
        * stored still counts as attached, so re-sending a payload this endpoint
@@ -863,19 +877,14 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
        * would not overwrite it either, and counting it would claim a recovery
        * that did not happen. */
       if (row.route !== undefined) {
-        if (sameRoute(row.route, offer.directions)) accepted += 1;
-        else skipped += 1;
-        continue;
+        return sameRoute(row.route, offer.directions) ? 'accepted' : 'skipped';
       }
 
       // The referee, unchanged and in the same direction as the submit path.
       // A date with no bank day cannot be judged, so it is rejected rather
       // than 404-ing the whole request.
       const day = await findDay(ctx, offer.date);
-      if (!day) {
-        rejected += 1;
-        continue;
-      }
+      if (!day) return 'rejected';
       const outcome = replay(day.level, offer.directions);
       if (
         !outcome.legal ||
@@ -883,15 +892,22 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
         outcome.moves !== row.moves ||
         outcome.wasted !== row.wasted
       ) {
-        rejected += 1;
-        continue;
+        return 'rejected';
       }
 
       /* KTD4's conditional write, the `markClaimed` idiom
-       * (claim/routes.ts:104-118): `attribute_exists` refuses a row that
-       * vanished since the read, `if_not_exists` refuses to overwrite a route
-       * that landed concurrently. Together they make a double upload harmless
-       * without a transaction.
+       * (claim/routes.ts:104-118). KTD4 asks for BOTH halves of the state this
+       * write assumes, so the condition asserts both: `attribute_exists`
+       * refuses a row that vanished since the read, and `attribute_not_exists`
+       * refuses a row that gained a route since it.
+       *
+       * The second half is not redundant with `if_not_exists`. `if_not_exists`
+       * makes the SET a silent no-op against a concurrent route, but the Update
+       * still SUCCEEDS — which would count an `accepted` for a write that did
+       * not happen, and claim a date now carrying somebody else's route. The
+       * non-race branch above already calls that same state a skip; the
+       * condition is what makes the racing branch agree with it. `if_not_exists`
+       * stays as a second belt: even mis-conditioned, the write cannot overwrite.
        *
        * `route` is not a DynamoDB reserved word today, but it is aliased
        * anyway — the same defence `services/pipeline/src/assign.ts:90` applies
@@ -906,17 +922,46 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
             TableName: ctx.config.tables.results,
             Key: { identityId, date: offer.date },
             UpdateExpression: 'SET #route = if_not_exists(#route, :r)',
-            ConditionExpression: 'attribute_exists(identityId)',
+            ConditionExpression: 'attribute_exists(identityId) AND attribute_not_exists(#route)',
             ExpressionAttributeNames: { '#route': 'route' },
             ExpressionAttributeValues: { ':r': offer.directions },
           }),
         );
       } catch (err) {
         if (!isConditionalCheckFailed(err)) throw err;
-        skipped += 1; // the row went away between the read and the write
-        continue;
+        // The row went away, or a route landed, between the read and the
+        // write. Either way nothing was attached by THIS request.
+        return 'skipped';
       }
-      accepted += 1;
+      return 'accepted';
+    };
+
+    /* Dates run in bounded-concurrency chunks, not strictly one at a time.
+     *
+     * Each date costs up to three sequential round trips (result read, bank
+     * read, conditional write) and MAX_ROUTE_UPLOAD_ENTRIES is 150, so serially
+     * that is up to ~450 round trips inside a Lambda whose timeout is 10s
+     * (infra/lib/api-stack.ts). Above ~20ms per call the budget is gone and API
+     * Gateway returns a bare 504 — and the tally below, the ONE signal that
+     * would show saturation, sits after this work, so it is missing precisely
+     * when it is needed. Chunking cuts the round-trip depth by ~20x.
+     *
+     * Safe because dates are independent: each reads and writes its own row,
+     * every counter is derived after the fact from returned outcomes, and the
+     * conditional write is already correct against a concurrent writer (that is
+     * what it is for). Awaiting per chunk rather than firing all 150 at once
+     * keeps the peak in-flight request count bounded. */
+    let accepted = 0;
+    let skipped = 0;
+    let rejected = 0;
+    const queue = [...offers.values()];
+    for (let i = 0; i < queue.length; i += ROUTE_UPLOAD_CHUNK) {
+      const outcomes = await Promise.all(queue.slice(i, i + ROUTE_UPLOAD_CHUNK).map(attach));
+      for (const outcome of outcomes) {
+        if (outcome === 'accepted') accepted += 1;
+        else if (outcome === 'skipped') skipped += 1;
+        else rejected += 1;
+      }
     }
 
     /* Counts only, matching the `score-recorded` and `claimed` log shapes: an
@@ -924,10 +969,16 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
      * content — the field allowlist in lib/log.ts enforces that, but the call
      * site should not be relying on it to. `offered` separates accept-rate
      * from arrival-rate; without it a small `accepted` cannot distinguish
-     * saturation from devices that never arrived (plan Risks). */
+     * saturation from devices that never arrived (plan Risks).
+     *
+     * `raw.length`, NOT `offers.size`: dates that ARRIVED, the same meaning the
+     * over-cap branch above logs. The two branches summing different quantities
+     * would break the one field the risk analysis leans on. The post-dedup
+     * figure needs no field of its own — it is `accepted + skipped + rejected`,
+     * and the gap from `offered` is exactly the duplicates collapsed. */
     ctx.log.info('routes-uploaded', {
       identityHash,
-      offered: offers.size,
+      offered: raw.length,
       accepted,
       skipped,
       rejected,

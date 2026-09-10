@@ -158,6 +158,37 @@ describe('POST /routes: acceptance', () => {
     expect(tally(logs)).toMatchObject({ offered: 4, accepted: 2, skipped: 1, rejected: 1 });
   });
 
+  it('collapses a repeated date, and still tallies the dates that ARRIVED', async () => {
+    const { h, cookie, logs, ops } = await fixture();
+    seedMatching(h, D1);
+    seedMatching(h, D2);
+
+    // D1 twice, the second occurrence carrying a route that would REJECT if it
+    // ever reached the referee. First occurrence wins, so it never does.
+    const res = await upload(h, cookie, [
+      { date: D1, directions: SOLUTION },
+      { date: D1, directions: INCOMPLETE },
+      { date: D2, directions: SOLUTION },
+    ]);
+
+    expect(res.body).toEqual({ attached: 2 });
+    expect(rowFor(h, D1)!.route).toEqual(SOLUTION);
+    expect(rowFor(h, D2)!.route).toEqual(SOLUTION);
+    // Two dates, two writes: the duplicate costs no round trip either.
+    expect(ops.filter((op) => op.type === 'update' && op.table === 'results')).toHaveLength(2);
+
+    /* `offered` means dates that ARRIVED — three — which is the same thing the
+     * over-cap branch logs, so the field sums uniformly across both. The
+     * post-dedup figure needs no field of its own: it is what the three outcome
+     * buckets sum to, and the gap up to `offered` is the duplicates collapsed.
+     * A regression to `offers.size` here would make that gap always zero. */
+    const line = tally(logs)!;
+    expect(line).toMatchObject({ offered: 3, accepted: 2, skipped: 0, rejected: 0, over_cap: 0 });
+    expect(
+      (line.accepted as number) + (line.skipped as number) + (line.rejected as number),
+    ).toBe(2);
+  });
+
   it('is a no-op with the same response when an identical payload is re-sent', async () => {
     const { h, cookie } = await fixture();
     seedMatching(h, D1);
@@ -230,6 +261,48 @@ describe('POST /routes: the referee refuses, and leaves the row alone', () => {
 
     expect(res.body).toEqual({ attached: 0 });
     expect(rowFor(h, D1)).toEqual(before);
+  });
+
+  /* KTD4's race, which the non-race branch above already has an answer for: a
+   * route that lands between this handler's read and its write is a SKIP, and
+   * the route already there stands.
+   *
+   * The conditional write is the only thing that can enforce that, and it can
+   * only enforce it by asserting BOTH halves of the state the read saw — the
+   * row exists AND carries no route. With `attribute_exists(identityId)` alone
+   * the Update SUCCEEDS against a row that gained a route (the `if_not_exists`
+   * silently no-ops the SET), so the handler counts an `accepted` for a write
+   * that did not happen and `attached` claims a date now carrying somebody
+   * else's route. That is the exact failure this test is here to catch.
+   */
+  it('records a skip, not an attach, when a route lands between the read and the write', async () => {
+    const { h, cookie, logs } = await fixture();
+    seedMatching(h, D1);
+    const before = rowFor(h, D1)!;
+
+    /* Hooked on the BANK read, not the results read: `onOp` fires BEFORE its op
+     * runs, so mutating on the results get would simply be what that get
+     * returns — the handler would take the already-has-a-route branch and the
+     * conditional write would never be reached. The bank read sits strictly
+     * between the results read and the write, which is the window a concurrent
+     * writer actually occupies. */
+    let raced = false;
+    h.ddb.onOp((op) => {
+      if (raced || op.type !== 'get' || op.table !== 'bank') return;
+      if ((op.input.Key as { date?: string }).date !== D1) return;
+      raced = true;
+      h.ddb.seed('results', { ...before, route: INCOMPLETE });
+    });
+
+    const res = await upload(h, cookie, [{ date: D1, directions: SOLUTION }]);
+
+    // Guard: a test that never triggered the race would pass for free.
+    expect(raced).toBe(true);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ attached: 0 });
+    // R7: the route that got there first survives, untouched.
+    expect(rowFor(h, D1)).toEqual({ ...before, route: INCOMPLETE });
+    expect(tally(logs)).toMatchObject({ offered: 1, accepted: 0, skipped: 1, rejected: 0 });
   });
 
   it('skips a date the identity holds no result for, indistinguishably from a rejection', async () => {

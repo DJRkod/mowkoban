@@ -61,11 +61,20 @@ export function isBeforeLocalRouteStorage(date: string): boolean {
  * API rejects a payload past it before reading any stored data, so the bound is
  * enforced on the side that cannot be edited by whoever is calling.
  *
- * Sized above the largest offer that can exist rather than to a round guess:
- * the recoverable span runs from LOCAL_ROUTE_STORAGE_START to
- * ROUTE_RECOVERY_END_DATE, about 104 days, and a device can hold at most one
- * route per date. 150 clears that with headroom for the window being extended
- * a few weeks without a second constant having to move with it.
+ * NOT sized above the largest offer that can exist — no such bound exists. A
+ * device stores a route for every puzzle date it plays, ARCHIVE dates included
+ * (saveOwnRoute in apps/web/src/attempt/AttemptFlow.tsx), so one browser can
+ * hold a key per date ever played, reaching back to launch. That set can and
+ * eventually will exceed 150; the recoverable span between
+ * LOCAL_ROUTE_STORAGE_START and ROUTE_RECOVERY_END_DATE bounds which dates are
+ * WORTH offering, not how many a device holds.
+ *
+ * 150 is therefore a cost ceiling on one request, and truncation is a normal
+ * outcome rather than an error: the client truncates newest-first, so the dates
+ * a player most likely cares about go first, and a device holding more
+ * converges over successive mounts while the window is open. Raising it trades
+ * that convergence for a longer worst-case request — see the round-trip budget
+ * in the POST /routes loop before moving it.
  */
 export const MAX_ROUTE_UPLOAD_ENTRIES = 150;
 
