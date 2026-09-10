@@ -10,6 +10,9 @@
  *                           c = list_append(c, :x), ...` and/or `ADD d :n, ...`
  *                          (ADD is numeric-only, missing attributes start at 0)
  *   - KeyConditionExpression: `#pk = :v` (single equality, optionally on a GSI)
+ *   - ProjectionExpression: a comma-separated list of top-level attributes,
+ *                          each a bare name or `#alias`, optionally with one
+ *                          list index (`route[0]`), APPLIED to what comes back
  *   - Query paging (U13): main-table queries sort by the sort key (string
  *     ascending; `ScanIndexForward: false` reverses), honor `Limit` and
  *     `ExclusiveStartKey`, and return `LastEvaluatedKey` when truncated
@@ -401,22 +404,29 @@ export class FakeDdb {
      * sent; applying it is what proves its caller can still read what it needs.
      *
      * Grammar: a comma-separated list of top-level attributes, each a bare name
-     * or a `#alias` resolved through ExpressionAttributeNames. Nested paths and
-     * list indexes are not supported -- extend here when a caller needs them,
-     * rather than letting an unsupported form pass silently.
+     * or a `#alias` resolved through ExpressionAttributeNames, optionally with
+     * ONE list index (`route[0]`). An indexed path is how a caller asks for
+     * presence without payload: DynamoDB returns the attribute as a
+     * one-element list when it exists and has that index, and omits it
+     * entirely otherwise -- which is what this reproduces, so a caller reading
+     * the whole attribute back would fail here. Nested (dotted) paths and
+     * second-level indexes are still unsupported -- extend here when a caller
+     * needs them, rather than letting an unsupported form pass silently.
      *
      * Note this runs AFTER lastEvaluatedKey is taken from `matches`, so paging
      * keys are unaffected by a projection that omits them, exactly as in real
      * DynamoDB. */
     const projectionExpr = input.ProjectionExpression as string | undefined;
-    let wantedAttrs: string[] | undefined;
+    let wantedAttrs: { attr: string; index?: number }[] | undefined;
     if (projectionExpr !== undefined) {
       wantedAttrs = projectionExpr.split(',').map((raw) => {
         const token = raw.trim();
-        if (!/^[#\w]+$/.test(token)) {
+        const m = /^([#\w]+)(?:\[(\d+)\])?$/.exec(token);
+        if (!m) {
           throw new Error(`FakeDdb: unsupported ProjectionExpression token: ${token}`);
         }
-        return resolveName(token, names);
+        const attr = resolveName(m[1]!, names);
+        return m[2] === undefined ? { attr } : { attr, index: Number(m[2]) };
       });
     }
 
@@ -429,7 +439,17 @@ export class FakeDdb {
       }
       if (wantedAttrs === undefined) return out;
       const narrowed: Item = {};
-      for (const a of wantedAttrs) if (out[a] !== undefined) narrowed[a] = out[a];
+      for (const { attr, index } of wantedAttrs) {
+        const value = out[attr];
+        if (value === undefined) continue;
+        if (index === undefined) {
+          narrowed[attr] = value;
+        } else if (Array.isArray(value) && index < value.length) {
+          // One element comes back, still under the attribute's own name.
+          narrowed[attr] = [value[index]];
+        }
+        // An index past the end (or a non-list) omits the attribute entirely.
+      }
       return narrowed;
     });
     for (const l of this.queryListeners) l(table, input, projected.length);

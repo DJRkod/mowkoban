@@ -10,6 +10,7 @@
  * fence-crossing rejection.
  */
 import { describe, expect, it } from 'vitest';
+import { QueryCommand, type QueryCommandInput } from '@aws-sdk/lib-dynamodb';
 import { API_PREFIX } from '@mowkoban/api-contract';
 import { generateLevel } from '@mowkoban/game-core/generate';
 import type { Direction, Level } from '@mowkoban/game-core';
@@ -961,6 +962,81 @@ describe('GET /results (U14 archive listing)', () => {
     for (const entry of res.body as object[]) {
       expect(Object.keys(entry)).toEqual(['date', 'moves', 'optimalMoves', 'late', 'beta', 'hasRoute']);
     }
+  });
+
+  /* The listing reads five fields and route PRESENCE, and shares its rows with
+   * a stored move sequence -- so it must ask for only those. Asserted on the
+   * query INPUT, not on the response body: the body has never carried a route,
+   * so it stays green no matter how much crosses the wire to produce it.
+   *
+   * `date` is a DynamoDB reserved word; a bare token throws ValidationException
+   * in production, so the alias is asserted separately from the field list.
+   *
+   * `route[0]` rather than `route` is the whole point: DynamoDB returns a
+   * one-element list when a route exists and omits the attribute when it does
+   * not, which is exactly what `hasRoute` asks. */
+  it('projects to the fields it reads, aliasing the reserved word and asking route by presence', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    h.ddb.seed('results', resultRow('sub-1', '2026-09-05', { route: ['U', 'R'] }));
+
+    const inputs: Record<string, unknown>[] = [];
+    h.ddb.onQuery((table, input) => {
+      if (table === 'results') inputs.push(input);
+    });
+    const res = await call(h.app, 'GET', '/results', { cookie });
+    expect(res.status).toBe(200);
+
+    expect(inputs).toHaveLength(1);
+    const input = inputs[0]!;
+    expect(input.ExpressionAttributeNames).toMatchObject({ '#date': 'date' });
+    const projection = String(input.ProjectionExpression);
+    expect(projection).toContain('#date');
+    expect(projection).toContain('moves');
+    expect(projection).toContain('optimalMoves');
+    expect(projection).toContain('late');
+    expect(projection).toContain('expiresAt'); // liveItem's TTL check
+    // Presence, not payload: the indexed path, never the bare attribute.
+    expect(projection).toContain('route[0]');
+    expect(projection).not.toMatch(/(^|[\s,])route([\s,]|$)/);
+    // The alias exists to keep the bare reserved word off the wire.
+    expect(projection).not.toMatch(/(^|[\s,])date([\s,]|$)/);
+  });
+
+  /* The projection is only as good as what it actually withholds, so replay the
+   * handler's OWN captured query through the fake and look at what it hands
+   * back. A future change that projects the whole `route` attribute keeps every
+   * body assertion above green -- the route was never in the body -- and turns
+   * this one red, which is the only place that cost is visible. */
+  it('reports hasRoute exactly, and never has more than one route element to read', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const stored: Direction[] = ['U', 'U', 'R', 'R', 'D', 'D', 'L', 'L', 'U', 'R'];
+    expect(stored.length).toBeGreaterThan(1); // or the assertion below is vacuous
+    h.ddb.seed('results', resultRow('sub-1', '2026-09-05', { route: stored }));
+    h.ddb.seed('results', resultRow('sub-1', '2026-09-01')); // no route
+
+    const inputs: Record<string, unknown>[] = [];
+    h.ddb.onQuery((table, input) => {
+      if (table === 'results') inputs.push(input);
+    });
+    const res = await call(h.app, 'GET', '/results', { cookie });
+    expect(res.status).toBe(200);
+    expect(res.body.map((r: { date: string; hasRoute: boolean }) => [r.date, r.hasRoute])).toEqual([
+      ['2026-09-05', true],
+      ['2026-09-01', false],
+    ]);
+
+    expect(inputs).toHaveLength(1);
+    // The handler's own input, replayed verbatim -- so this reads exactly what
+    // the handler read, not a projection this test invented.
+    const replayed = await h.ddb.send(new QueryCommand(inputs[0]! as QueryCommandInput));
+    const items = (replayed.Items ?? []) as { date: string; route?: unknown }[];
+    expect(items).toHaveLength(2);
+    const withRoute = items.find((i) => i.date === '2026-09-05')!;
+    expect(Array.isArray(withRoute.route)).toBe(true); // still answers hasRoute
+    expect(withRoute.route as unknown[]).toHaveLength(1); // ...on one element, not ten
+    expect(items.find((i) => i.date === '2026-09-01')!.route).toBeUndefined();
   });
 });
 

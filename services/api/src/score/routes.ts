@@ -707,6 +707,28 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
             TableName: ctx.config.tables.results,
             KeyConditionExpression: 'identityId = :id',
             ExpressionAttributeValues: { ':id': identityId },
+            /* Ask for only the fields the loop below reads: the four listed
+             * fields, `expiresAt` for liveItem's TTL check, and route
+             * PRESENCE. Same reasoning as deriveStreak's projection
+             * (stats/streak.ts) -- a result row carries the player's whole
+             * move sequence, and without this every row on every page drags
+             * one across the wire so the handler can compute one boolean.
+             * That cost stopped being once-per-Archive-open when the recovery
+             * flow started calling this on every Leaderboard mount.
+             *
+             * `route[0]` is presence WITHOUT payload: DynamoDB returns `route`
+             * as a one-element list when the row has a route and omits the
+             * attribute entirely when it does not, so `Array.isArray` below
+             * still answers exactly the same question while one element
+             * crosses the wire instead of the whole sequence.
+             *
+             * Bounds payload, deserialization and latency, NOT read capacity:
+             * DynamoDB evaluates and bills the full item either way.
+             *
+             * `date` is a reserved word, so it travels aliased -- a bare token
+             * throws ValidationException in production. */
+            ProjectionExpression: '#date, moves, optimalMoves, late, expiresAt, route[0]',
+            ExpressionAttributeNames: { '#date': 'date' },
             ScanIndexForward: false, // newest date first
             Limit: RESULTS_PAGE_SIZE,
             ...(startKey ? { ExclusiveStartKey: startKey } : {}),
