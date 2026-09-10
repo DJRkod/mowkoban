@@ -20,6 +20,15 @@ const ALLOWED_FIELDS: ReadonlySet<string> = new Set([
   'userHash',
   'sessionHash',
   'identityHash',
+  /* Route-recovery tallies (POST /routes). Pure per-request counts — never a
+   * date and never route content, which is what makes them safe to emit
+   * alongside an identityHash. `over_cap` is 0/1 rather than a boolean so all
+   * five sum uniformly in a log query. */
+  'offered',
+  'accepted',
+  'skipped',
+  'rejected',
+  'over_cap',
 ]);
 
 /** Short, stable, non-reversible token for an identifier (12 hex chars). */

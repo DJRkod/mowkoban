@@ -4,6 +4,7 @@
  *   POST /attempt/moves  batch-append moves to the persisted attempt
  *   POST /score/submit   replay, window check, one official result, aggregate
  *   GET  /result         the identity's stored result for a date
+ *   POST /routes         attach device-held routes to rows already recorded
  *
  * Identity precedence (KTD10): a live session always wins; a stale anonId sent
  * alongside one is ignored and writes go to the account. Anonymous identity is
@@ -15,20 +16,29 @@
  */
 import { randomBytes } from 'node:crypto';
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { ANON_ID_PATTERN, isBetaDate } from '@mowkoban/api-contract';
+import {
+  ANON_ID_PATTERN,
+  MAX_ROUTE_UPLOAD_ENTRIES,
+  currentPuzzleDate,
+  isBetaDate,
+  isRouteRecoveryOpen,
+} from '@mowkoban/api-contract';
 import type {
   AttemptAckResponse,
   AttemptMovesRequest,
   AttemptStartRequest,
   ResultListEntry,
   ResultResponse,
+  RouteUploadEntry,
+  RouteUploadRequest,
+  RouteUploadResponse,
   ScoreSubmitRequest,
   ScoreSubmitResponse,
 } from '@mowkoban/api-contract';
 import { replay, type Direction, type Level } from '@mowkoban/game-core';
 import { ApiFailure, clientIp, isConditionalCheckFailed, type BaseDeps, type RequestContext, type Router } from '../lib/http';
 import { hashId } from '../lib/log';
-import { getSession, resolveIdentity, type DocClientLike } from '../auth/sessions';
+import { getSession, requireSession, resolveIdentity, type DocClientLike } from '../auth/sessions';
 import { CLAIM_MARKER_DATE } from '../claim/routes';
 import { deriveStreak } from '../stats/streak';
 import {
@@ -133,14 +143,21 @@ function mintAnonId(): string {
   return randomBytes(16).toString('hex'); // 128 bits
 }
 
-async function loadDay(ctx: Ctx, date: string): Promise<DayItem> {
+async function findDay(ctx: Ctx, date: string): Promise<DayItem | undefined> {
   const res = await ctx.ddb.send(
     new GetCommand({ TableName: ctx.config.tables.bank, Key: { date } }),
   );
   const item = res.Item as DayItem | undefined;
-  if (!item || item.kind !== 'day') {
-    throw new ApiFailure(404, 'unknown-date', 'no puzzle for that date', false);
-  }
+  return item && item.kind === 'day' ? item : undefined;
+}
+
+/* Split from `findDay` for POST /routes, which loops over client-supplied
+ * dates: there a missing bank day is one entry the referee cannot judge, not
+ * grounds to fail the whole request. Callers that judge a single date keep the
+ * throwing form so their error precedence is unchanged. */
+async function loadDay(ctx: Ctx, date: string): Promise<DayItem> {
+  const item = await findDay(ctx, date);
+  if (!item) throw new ApiFailure(404, 'unknown-date', 'no puzzle for that date', false);
   return item;
 }
 
@@ -747,4 +764,183 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
     };
     return { status: 200, body: response };
   });
+
+  /**
+   * Route recovery (R5-R8, R17, R20 / KTD3): attach routes this identity's
+   * device still holds to result rows the server already recorded.
+   *
+   * It lives in this module rather than a sibling because `requireDirections`,
+   * `MAX_DIRECTIONS`, `loadResult` and `findDay` are all module-private — a
+   * sibling would need four new exports or four duplicates, and a duplicated
+   * direction validator is exactly the drift R20 exists to prevent.
+   *
+   * WHAT THE ACCEPTANCE TEST PROVES, AND WHAT IT DOES NOT. Replaying an offer
+   * against the date's level proves it is a legal, complete solution of the
+   * length already recorded. It does NOT prove authorship. Requiring the
+   * WASTED count to match as well narrows the case where two distinct
+   * identities share one browser and a signed-in player's row meets another
+   * person's date-keyed local route; it does not close it, and pruning a route
+   * attached that way is out of scope. See the plan's Risks section — do not
+   * read this comment as a stronger claim than that.
+   *
+   * The recorded result is never touched (R8): the only write below sets
+   * `route`, on a row that must already exist.
+   */
+  router.register('POST', '/routes', async (ctx: Ctx) => {
+    // KTD9: a SESSION, not resolveIdentity. resolveIdentity honours a
+    // client-supplied `x-anon-id`, so a forged header would attach routes to an
+    // anonymous identity — the exact thing R18 forbids. Gate first, so a
+    // caller without one never reaches the body at all.
+    const session = await requireSession(ctx);
+    const identityId = session.userId;
+    const identityHash = hashId(identityId);
+
+    /* R17, server half. `currentPuzzleDate` rather than a fresh notion of
+     * "today" so the client's decision not to scan and the server's refusal to
+     * accept are the same comparison against the same calendar. Before any
+     * stored data is read: a closed window costs one session lookup. */
+    if (!isRouteRecoveryOpen(currentPuzzleDate(ctx.now()))) {
+      throw new ApiFailure(403, 'recovery-closed', 'the route recovery window has closed', false);
+    }
+
+    // R20. Validated in full before a single result row is read, so an
+    // oversized or malformed payload cannot cost a stored lookup.
+    const body = (ctx.body ?? {}) as Partial<RouteUploadRequest>;
+    const raw = body.routes;
+    if (!Array.isArray(raw)) throw badRequest('routes must be an array');
+    if (raw.length > MAX_ROUTE_UPLOAD_ENTRIES) {
+      // Tallied before the throw: an over-cap request is the one rejection the
+      // per-request counts below would otherwise never see, and a client
+      // truncating incorrectly is invisible without it (AE15).
+      ctx.log.info('routes-uploaded', {
+        identityHash,
+        offered: raw.length,
+        accepted: 0,
+        skipped: 0,
+        rejected: 0,
+        over_cap: 1,
+      });
+      throw badRequest(`routes must hold at most ${MAX_ROUTE_UPLOAD_ENTRIES} entries`);
+    }
+
+    /* One entry per date, first occurrence winning. A repeated date does no
+     * extra work (the second pass would find the route the first attached) but
+     * would inflate `accepted`, and that count is the plan's only measure of
+     * recovered volume. */
+    const offers = new Map<string, RouteUploadEntry>();
+    for (const item of raw) {
+      const entry = (item ?? {}) as Partial<RouteUploadEntry>;
+      const date = requireDate(entry.date);
+      const directions = requireDirections(entry.directions, 'directions');
+      if (!offers.has(date)) offers.set(date, { date, directions });
+    }
+
+    // Per-date loop in the shape of /claim's (claim/routes.ts:196-208), with
+    // the one difference KTD3 names: this loop iterates CLIENT input, which is
+    // why the cap above exists and /claim needs none.
+    let accepted = 0;
+    let skipped = 0;
+    let rejected = 0;
+    for (const offer of offers.values()) {
+      /* Eventually consistent on purpose, unlike the submit path's
+       * recovery read: nothing here depends on seeing a row written
+       * milliseconds ago, and the conditional write below — not this read — is
+       * what makes the attach atomic. `moves` and `wasted` never change after
+       * the row is recorded (R8), so they cannot be read stale. */
+      const row = await loadResult(ctx, identityId, offer.date);
+
+      // No result for the date: nothing to attach to. Indistinguishable from
+      // an accepted-zero in the response, by design.
+      if (!row) {
+        skipped += 1;
+        continue;
+      }
+
+      /* Already carries a route: it stands (R7). An offer IDENTICAL to what is
+       * stored still counts as attached, so re-sending a payload this endpoint
+       * already accepted returns the same number — the per-date idempotency
+       * KTD4 asks for. A DIFFERENT stored route is a skip: the write below
+       * would not overwrite it either, and counting it would claim a recovery
+       * that did not happen. */
+      if (row.route !== undefined) {
+        if (sameRoute(row.route, offer.directions)) accepted += 1;
+        else skipped += 1;
+        continue;
+      }
+
+      // The referee, unchanged and in the same direction as the submit path.
+      // A date with no bank day cannot be judged, so it is rejected rather
+      // than 404-ing the whole request.
+      const day = await findDay(ctx, offer.date);
+      if (!day) {
+        rejected += 1;
+        continue;
+      }
+      const outcome = replay(day.level, offer.directions);
+      if (
+        !outcome.legal ||
+        !outcome.complete ||
+        outcome.moves !== row.moves ||
+        outcome.wasted !== row.wasted
+      ) {
+        rejected += 1;
+        continue;
+      }
+
+      /* KTD4's conditional write, the `markClaimed` idiom
+       * (claim/routes.ts:104-118): `attribute_exists` refuses a row that
+       * vanished since the read, `if_not_exists` refuses to overwrite a route
+       * that landed concurrently. Together they make a double upload harmless
+       * without a transaction.
+       *
+       * `route` is not a DynamoDB reserved word today, but it is aliased
+       * anyway — the same defence `services/pipeline/src/assign.ts:90` applies
+       * to `date`. An unaliased reserved name fails in production only; the
+       * test fake does not enforce the list, so nothing here would catch it.
+       *
+       * SET touches `route` and nothing else: no upload path may modify a
+       * recorded result (R8). */
+      try {
+        await ctx.ddb.send(
+          new UpdateCommand({
+            TableName: ctx.config.tables.results,
+            Key: { identityId, date: offer.date },
+            UpdateExpression: 'SET #route = if_not_exists(#route, :r)',
+            ConditionExpression: 'attribute_exists(identityId)',
+            ExpressionAttributeNames: { '#route': 'route' },
+            ExpressionAttributeValues: { ':r': offer.directions },
+          }),
+        );
+      } catch (err) {
+        if (!isConditionalCheckFailed(err)) throw err;
+        skipped += 1; // the row went away between the read and the write
+        continue;
+      }
+      accepted += 1;
+    }
+
+    /* Counts only, matching the `score-recorded` and `claimed` log shapes: an
+     * identityHash and nothing else identifying. NO dates and NO route
+     * content — the field allowlist in lib/log.ts enforces that, but the call
+     * site should not be relying on it to. `offered` separates accept-rate
+     * from arrival-rate; without it a small `accepted` cannot distinguish
+     * saturation from devices that never arrived (plan Risks). */
+    ctx.log.info('routes-uploaded', {
+      identityHash,
+      offered: offers.size,
+      accepted,
+      skipped,
+      rejected,
+      over_cap: 0,
+    });
+
+    const response: RouteUploadResponse = { attached: accepted };
+    return { status: 200, body: response };
+  });
+}
+
+/** Whether two move sequences are the same route. Used only to recognise a
+ * re-send of a route already stored (see POST /routes). */
+function sameRoute(a: readonly Direction[], b: readonly Direction[]): boolean {
+  return a.length === b.length && a.every((d, i) => d === b[i]);
 }

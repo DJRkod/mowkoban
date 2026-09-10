@@ -164,6 +164,11 @@ const EXEMPT: Record<string, string> = {
   'POST /account/name': 'display name write',
   'POST /account/delete': 'account teardown',
   'POST /claim': 're-keys existing rows; returns counts, not board data',
+  'POST /routes':
+    'attaches client-supplied routes to rows that already exist; the body is a ' +
+    "bare { attached } count and every rejection is the shared envelope. It reads " +
+    "the bank day for its LEVEL only -- the optimal count on that item is never " +
+    'read and never emitted, on any path',
   'POST /beacon': 'fire-and-forget counter; returns { ok: true }',
   'POST /attempt/start': 'returns { ok: true }',
   'POST /attempt/moves': 'returns { ok: true }',
