@@ -336,8 +336,8 @@ describe('beta on the wire (scenario 6 + boundary)', () => {
     const res = await call(h.app, 'GET', '/results', { headers: { 'x-anon-id': ANON } });
     expect(res.status).toBe(200);
     expect(res.body).toEqual([
-      { date: '2026-08-17', moves: 12, optimalMoves: 10, late: false, beta: false },
-      { date: '2026-08-16', moves: 12, optimalMoves: 10, late: false, beta: true },
+      { date: '2026-08-17', moves: 12, optimalMoves: 10, late: false, beta: false, hasRoute: false },
+      { date: '2026-08-16', moves: 12, optimalMoves: 10, late: false, beta: true, hasRoute: false },
     ]);
   });
 

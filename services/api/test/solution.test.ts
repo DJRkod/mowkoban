@@ -295,3 +295,128 @@ describe('GET /solution bank item guards (final gate)', () => {
     expectHiddenNotFound(res);
   });
 });
+
+/* ---- U3: the requester's own route rides along on the reveal ------------ */
+
+/**
+ * Deliberately NOT the optimal route, and deliberately 12 moves — the move
+ * count seedResult records. Two reasons it must differ from SOLUTION: the
+ * hidden-path assertions below look for each sequence in the RAW body, so a
+ * shared array would let a leak of one hide behind the absence of the other;
+ * and a 200 that echoed the optimal back as `ownRoute` would pass a test
+ * written against `SOLUTION` while serving the wrong player's line.
+ */
+const OWN_ROUTE: Direction[] = ['U', 'U', 'R', 'R', 'D', 'D', 'L', 'R', 'U', 'D', 'L', 'R'];
+
+/** A 404 that must not leak EITHER route (the optimal or the identity's own). */
+function expectHidesBothRoutes(res: { status: number; raw: string; body: unknown }) {
+  expectHiddenNotFound(res);
+  expect(res.raw).not.toContain(JSON.stringify(OWN_ROUTE));
+  expect(res.body).not.toHaveProperty('ownRoute');
+}
+
+describe('GET /solution own route (R10 server half, R11, R12)', () => {
+  it('serves the signed-in identity its own stored route on a revealed date', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    seedResult(h.ddb, 'sub-1', ARCHIVED, { route: OWN_ROUTE });
+    const res = await getSolution(h, ARCHIVED, { cookie });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ date: ARCHIVED, directions: SOLUTION, ownRoute: OWN_ROUTE });
+  });
+
+  it('404s on an UNREVEALED date without leaking the stored route (R11)', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    seedResult(h.ddb, 'sub-1', TODAY, { route: OWN_ROUTE });
+    expectHidesBothRoutes(await getSolution(h, TODAY, { cookie }));
+  });
+
+  it('omits ownRoute entirely when the row stores none — 200, not an error or []', async () => {
+    /* The pre-U2 population is every row recorded before routes were stored,
+     * so this is the common case, not an edge one. It must be indistinguishable
+     * from the reveal this route has always served: same status, same keys. */
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    seedResult(h.ddb, 'sub-1', ARCHIVED);
+    const res = await getSolution(h, ARCHIVED, { cookie });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ date: ARCHIVED, directions: SOLUTION });
+    expect(Object.keys(res.body as object)).toEqual(['date', 'directions']);
+  });
+
+  /* R12 in one assertion. Three different reasons to withhold a route must
+   * produce ONE byte sequence, because a client that can tell them apart can
+   * ask "does a route exist for this date?" without being allowed to see it.
+   * Comparing the raw bodies rather than the parsed objects is the point: key
+   * ORDER and whitespace are observable too. */
+  it('withholds identically whether the date is unrevealed, unplayed, or has no solution', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+
+    // (a) played + a route stored, but the date is still live.
+    seedResult(h.ddb, 'sub-1', TODAY, { route: OWN_ROUTE });
+    const unrevealed = await getSolution(h, TODAY, { cookie });
+
+    // (b) revealed, but this identity never played it.
+    const unplayed = await getSolution(h, '2026-08-16', { cookie });
+
+    // (c) revealed and played, but the bank row carries no solution at all.
+    seedResult(h.ddb, 'sub-1', ARCHIVED, { route: OWN_ROUTE });
+    h.ddb.seed('bank', {
+      date: ARCHIVED,
+      kind: 'day',
+      level: gen.level,
+      optimalMoves: gen.optimalMoves,
+    });
+    const noSolution = await getSolution(h, ARCHIVED, { cookie });
+
+    for (const res of [unrevealed, unplayed, noSolution]) expectHidesBothRoutes(res);
+    expect(unplayed.raw).toBe(unrevealed.raw);
+    expect(noSolution.raw).toBe(unrevealed.raw);
+  });
+
+  /* The composed boundary. Two per-gate tests can both be green while the
+   * COMBINATION leaks — see
+   * docs/solutions/best-practices/paired-boundaries-need-an-invariant-test.md,
+   * which is the same defect this file's sibling hidden-optimal.test.ts exists
+   * for. So: one fixture, one date, one stored route, and all four
+   * (revealed x identity-match) cells evaluated against it. Only the cell where
+   * BOTH hold may carry the route, and the other three must be one body. */
+  it('evaluates reveal-state x identity-match as a matrix over one fixture', async () => {
+    const h = makeHarness();
+    const owner = await signIn(h, 'ok:sub-owner:Owner');
+    const other = await signIn(h, 'ok:sub-other:Other');
+    seedResult(h.ddb, 'sub-owner', ARCHIVED, { route: OWN_ROUTE });
+    // `other` holds a result for the SAME date, so the per-identity gate is
+    // passed by both callers and only the row lookup separates them. Without
+    // this the "other identity" cell would 404 at the gate and prove nothing
+    // about whose route gets served.
+    seedResult(h.ddb, 'sub-other', ARCHIVED);
+
+    const revealsAt = windowClosesAt(ARCHIVED);
+    const at = async (now: number, cookie: string | undefined) => {
+      h.clock.now = now;
+      return getSolution(h, ARCHIVED, { cookie });
+    };
+
+    // revealed x owner: the only cell that may carry the route.
+    const hit = await at(NOW, owner);
+    expect(hit.status).toBe(200);
+    expect(hit.body).toEqual({ date: ARCHIVED, directions: SOLUTION, ownRoute: OWN_ROUTE });
+
+    // revealed x other identity: 200 (they played it too), no route of theirs
+    // to serve, and above all not the OWNER's.
+    const otherIdentity = await at(NOW, other);
+    expect(otherIdentity.status).toBe(200);
+    expect(otherIdentity.body).toEqual({ date: ARCHIVED, directions: SOLUTION });
+    expect(otherIdentity.raw).not.toContain(JSON.stringify(OWN_ROUTE));
+
+    // unrevealed x owner, and unrevealed x other: one body, no routes at all.
+    const beforeReveal = revealsAt - 1;
+    const earlyOwner = await at(beforeReveal, owner);
+    const earlyOther = await at(beforeReveal, other);
+    for (const res of [earlyOwner, earlyOther]) expectHidesBothRoutes(res);
+    expect(earlyOther.raw).toBe(earlyOwner.raw);
+  });
+});

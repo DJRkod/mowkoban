@@ -856,7 +856,7 @@ describe('GET /results (U14 archive listing)', () => {
     };
   }
 
-  it('returns the signed-in identity rows descending with only {date, moves, optimalMoves, late, beta}', async () => {
+  it('returns the signed-in identity rows descending with only {date, moves, optimalMoves, late, beta, hasRoute}', async () => {
     const h = makeHarness();
     const cookie = await signIn(h);
     h.ddb.seed('results', resultRow('sub-1', '2026-09-01'));
@@ -866,9 +866,9 @@ describe('GET /results (U14 archive listing)', () => {
     const res = await call(h.app, 'GET', '/results', { cookie });
     expect(res.status).toBe(200);
     expect(res.body).toEqual([
-      { date: '2026-09-10', moves: 15, optimalMoves: 10, late: true, beta: false },
-      { date: '2026-09-05', moves: 12, optimalMoves: 10, late: false, beta: false },
-      { date: '2026-09-01', moves: 12, optimalMoves: 10, late: false, beta: false },
+      { date: '2026-09-10', moves: 15, optimalMoves: 10, late: true, beta: false, hasRoute: false },
+      { date: '2026-09-05', moves: 12, optimalMoves: 10, late: false, beta: false, hasRoute: false },
+      { date: '2026-09-01', moves: 12, optimalMoves: 10, late: false, beta: false, hasRoute: false },
     ]);
   });
 
@@ -917,7 +917,9 @@ describe('GET /results (U14 archive listing)', () => {
     });
     const res = await call(h.app, 'GET', '/results', { headers: { 'x-anon-id': anonId } });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual([{ date: '2026-09-13', moves: 12, optimalMoves: 10, late: false, beta: false }]);
+    expect(res.body).toEqual([
+      { date: '2026-09-13', moves: 12, optimalMoves: 10, late: false, beta: false, hasRoute: false },
+    ]);
   });
 
   it('pages through a history larger than one Query page, still descending', async () => {
@@ -932,6 +934,33 @@ describe('GET /results (U14 archive listing)', () => {
     const res = await call(h.app, 'GET', '/results', { cookie });
     expect(res.status).toBe(200);
     expect(res.body.map((r: { date: string }) => r.date)).toEqual([...dates].reverse());
+  });
+
+  /* U3 / R19. The flag exists so a client can find the dates the server has no
+   * route for without asking about any of them one at a time; the whole value
+   * of routing it through this list instead of GET /solution is that it must
+   * NOT carry route data (KTD2). So the assertion is on the EXACT key set, not
+   * on `hasRoute` alone: `toMatchObject`, or checking the flag and moving on,
+   * would stay green if the route itself were spliced in beside it. */
+  it('reports hasRoute per date and carries no route content in any entry', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    // A distinctive sequence, so a leak is findable in the serialized body
+    // even if it arrived under a key this test never thought to name.
+    const stored: Direction[] = ['U', 'U', 'R', 'R', 'D', 'D', 'L', 'L', 'U', 'R'];
+    h.ddb.seed('results', resultRow('sub-1', '2026-09-05', { route: stored }));
+    h.ddb.seed('results', resultRow('sub-1', '2026-09-01')); // pre-U2 row: no route
+
+    const res = await call(h.app, 'GET', '/results', { cookie });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([
+      { date: '2026-09-05', moves: 12, optimalMoves: 10, late: false, beta: false, hasRoute: true },
+      { date: '2026-09-01', moves: 12, optimalMoves: 10, late: false, beta: false, hasRoute: false },
+    ]);
+    expect(JSON.stringify(res.body)).not.toContain(JSON.stringify(stored));
+    for (const entry of res.body as object[]) {
+      expect(Object.keys(entry)).toEqual(['date', 'moves', 'optimalMoves', 'late', 'beta', 'hasRoute']);
+    }
   });
 });
 

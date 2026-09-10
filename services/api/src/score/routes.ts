@@ -689,6 +689,20 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
             late: item.late,
             // Beta rows are listed and tagged, never counted (KTD2/KTD3).
             beta: isBetaDate(item.date),
+            /* PRESENCE ONLY, never the route itself (R19/KTD2). The route
+             * needs GET /solution's two gates; this flag does not, and cannot
+             * ride that route, because the client needs the answer for every
+             * date at once and the Archive already calls fetchResults().
+             *
+             * It does not weaken R12: it derives solely from the requesting
+             * identity's OWN row — already the only rows this list reads — so
+             * it discloses nothing about another identity, about the board, or
+             * about whether the date's route is revealed.
+             *
+             * Same presence rule as /solution's ownRoute (solution/routes.ts):
+             * the two must agree, or a client skips a date on a flag the
+             * reveal then contradicts. */
+            hasRoute: Array.isArray(item.route),
           });
         }
         startKey = res.LastEvaluatedKey as Record<string, unknown> | undefined;
