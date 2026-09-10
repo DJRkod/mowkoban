@@ -8,6 +8,7 @@ import type {
   AttemptMovesRequest,
   AttemptStartRequest,
   ResultResponse,
+  RouteUploadRequest,
   ScoreSubmitRequest,
   ScoreSubmitResponse,
 } from '@mowkoban/api-contract';
@@ -67,6 +68,27 @@ async function post(path: string, body: unknown): Promise<Response> {
 /** Fire-and-forget attempt start (server persists for signed-in, no-op otherwise). */
 export function postAttemptStart(body: AttemptStartRequest): void {
   void post('/attempt/start', body).catch(() => {});
+}
+
+/**
+ * Offer this device's local routes for dates the server holds none for
+ * (R5, own-route recovery).
+ *
+ * Swallows everything, like the rest of this module — but for a stronger
+ * reason than the readers above. The player never asked for this and is never
+ * told it happened (R9), so there is nobody to report a failure TO: the offer
+ * is simply made again on the next Archive or Leaderboard mount, and stops
+ * being made at all once the server reports the routes as held (R22).
+ *
+ * The caller bounds `routes` to MAX_ROUTE_UPLOAD_ENTRIES before calling; this
+ * is the transport, not the policy.
+ */
+export async function uploadOwnRoutes(body: RouteUploadRequest): Promise<void> {
+  try {
+    await post('/routes', body);
+  } catch {
+    /* invisible by design: nothing on screen depends on this */
+  }
 }
 
 /** Batched move append. Resolves true on ack so the caller can advance its cursor. */

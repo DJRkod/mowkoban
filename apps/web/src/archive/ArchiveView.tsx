@@ -23,6 +23,7 @@ import { isBetaDate } from '@mowkoban/api-contract';
 import type { ResultListEntry } from '@mowkoban/api-contract';
 import { AttemptFlow } from '../attempt/AttemptFlow';
 import { currentPuzzleDate } from '../attempt/date';
+import { recoverOwnRoutes } from '../attempt/routeRecovery';
 import { fetchSignedIn } from '../leaderboard/api';
 import { useCurrentRoute } from '../router';
 import { fetchResults } from './api';
@@ -59,6 +60,12 @@ const ArchiveList: Component = () => {
       setResults(new Map(entries.map((e) => [e.date, e])));
       setSignedIn(signed);
       setState('ready');
+      /* Own-route recovery (U5), fed the two answers this load already has so
+         it costs no extra request. Returns immediately and cannot throw, so it
+         sits after the state is set rather than racing it — nothing rendered
+         above waits on it, and a failed offer can never land the list in its
+         error state. */
+      recoverOwnRoutes({ signedIn: signed, results: entries });
     } catch {
       setState('error');
     }

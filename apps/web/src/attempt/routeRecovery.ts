@@ -1,0 +1,103 @@
+/* Own-route recovery, client half (U5 of plan 2026-09-08-001).
+ *
+ * Routes were device-local before they followed accounts, so the routes a
+ * player already has are stranded on the browser that played them. While the
+ * shared window is open, a signed-in device offers the server every local route
+ * it holds for one of the identity's own results that carries no server route
+ * yet; after the window closes, nothing here does anything at all (R17).
+ *
+ * Shaped like `analytics.ts`'s reportBoot: ONE exported side-effecting function
+ * that returns immediately, never throws, and never resolves into anything the
+ * view renders. The player did not ask for this and is never shown it (R9), so
+ * every failure — a dead network, a hostile localStorage, a `/results` that
+ * throws by design — has exactly one correct handling: stop, silently.
+ *
+ * The order of the guards is the requirement, not an optimisation:
+ *
+ *   1. the window, ABOVE any storage read. R17 is about not touching the
+ *      device, not merely not sending; a closed window costs one comparison.
+ *   2. signed in, because an anonymous player's routes stay on their device
+ *      (KTD5) and the endpoint requires a session anyway (KTD9).
+ *   3. the local scan, which ends the whole path when this device holds none.
+ *   4. the results list, which ends it when every local route is either
+ *      already held server-side or attached to no result the identity holds —
+ *      that is R22, the per-device step-down, and it needs no stored state
+ *      because the answer is recomputed from data the view fetched anyway.
+ */
+import { MAX_ROUTE_UPLOAD_ENTRIES, isRouteRecoveryOpen } from '@mowkoban/api-contract';
+import type { ResultListEntry } from '@mowkoban/api-contract';
+import { fetchResults } from '../archive/api';
+import { uploadOwnRoutes } from './api';
+import { currentPuzzleDate } from './date';
+import { scanOwnRoutes } from './storage';
+
+export interface RouteRecoveryOptions {
+  /** Whether a session exists. Both callers have already resolved this
+   * through `fetchSignedIn`, so recovery adds no round trip of its own. */
+  signedIn: boolean;
+  /**
+   * The identity's results, when the caller already holds them — the Archive
+   * fetches this list to render at all (KTD5). Omitted, recovery fetches it
+   * itself; the Leaderboard has no other use for it.
+   */
+  results?: ResultListEntry[];
+}
+
+/**
+ * Offer the server the local routes it lacks. Fire-and-forget.
+ *
+ * Returns void the instant the guards are decided: everything after them runs
+ * detached, so nothing the view displays can wait on the upload and nothing in
+ * the upload can throw into the view.
+ */
+export function recoverOwnRoutes(options: RouteRecoveryOptions): void {
+  // Guard 1 and 2, above every read. Deliberately outside the async body so a
+  // closed window or a signed-out viewer costs no task and touches no storage.
+  if (!isRouteRecoveryOpen(currentPuzzleDate())) return;
+  if (!options.signedIn) return;
+
+  void (async () => {
+    try {
+      const local = scanOwnRoutes();
+      if (local.length === 0) return;
+
+      /* `fetchResults` THROWS by design (archive/api.ts) so the Archive can
+         render an honest error. Here it must not surface at all — hence the
+         whole path, presence read included, inside this one catch. The
+         Leaderboard's own mount handler would not cover it. */
+      const results = options.results ?? (await fetchResults());
+      /* Keyed by date rather than reduced to a set of "already held", because
+         two different questions are being asked of this list and only one of
+         them is `hasRoute`. */
+      const byDate = new Map(results.map((entry) => [entry.date, entry]));
+
+      /* An INTERSECTION with the listed dates, not a difference against the
+         ones carrying a route.
+         A route can only ever attach to a date whose result row exists, and
+         this list is exactly those dates, so a local route for an unlisted
+         date is guaranteed waste — and worse than waste: it would never be
+         accepted, so the difference would never empty, so R22's step-down
+         would never fire and this device would re-offer it on every Archive
+         and Leaderboard mount for the window's full run. Recovery is supposed
+         to deactivate silently, not to become the burden it was avoiding.
+
+         Within the listed dates, an ABSENT `hasRoute` still means no server
+         route and is offered. Treating absence as held would strand exactly
+         the routes recovery exists for, on any client built against an older
+         API than the one it is talking to. */
+      const offer = local
+        .filter((route) => {
+          const entry = byDate.get(route.date);
+          return entry !== undefined && !entry.hasRoute;
+        })
+        .slice(0, MAX_ROUTE_UPLOAD_ENTRIES);
+
+      // R22: nothing left to offer, so no request — not an empty one.
+      if (offer.length === 0) return;
+
+      await uploadOwnRoutes({ routes: offer });
+    } catch {
+      /* recovery is invisible: a failed one is retried on the next mount */
+    }
+  })();
+}

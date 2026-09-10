@@ -18,7 +18,7 @@ import {
   releaseInstantMs,
 } from '../src/attempt/date';
 import { archiveDates } from '../src/archive/dates';
-import { ANON_KEY } from '../src/attempt/storage';
+import { ANON_KEY, scanOwnRoutes } from '../src/attempt/storage';
 import { resetOverlaysForTest, showOptimalRoute } from '../src/board/overlays';
 import { preloadAllThemeArt } from '../src/styles/themes';
 
@@ -1662,5 +1662,45 @@ describe('all-player average (003 U3)', () => {
     expect(withAvg.children.slice(withAvg.actionsIndex)).toEqual(
       without.children.slice(without.actionsIndex),
     );
+  });
+});
+
+/* U5 of the account-linked-own-route plan. Reading a route needs only its date;
+ * recovery has to ENUMERATE them, which nothing could do before. */
+describe('scanOwnRoutes (own-route recovery, R5)', () => {
+  it('returns every stored route, newest date first, and ignores other keys', () => {
+    localStorage.setItem('mowkoban:route:2026-09-01', JSON.stringify(['R', 'R']));
+    localStorage.setItem('mowkoban:route:2026-09-03', JSON.stringify(['U', 'D']));
+    localStorage.setItem('mowkoban:route:2026-09-02', JSON.stringify(['L']));
+    // Neighbours under the same namespace that are emphatically not routes.
+    localStorage.setItem('mowkoban:attempt:2026-09-04', JSON.stringify({ date: '2026-09-04' }));
+    localStorage.setItem('mowkoban:final:2026-09-04', JSON.stringify({ row: 0, col: 0, facing: 'R' }));
+    localStorage.setItem(ANON_KEY, 'abc');
+
+    // Newest first so a truncated offer keeps the dates most likely to be
+    // opened, and so the order does not depend on the browser's key order.
+    expect(scanOwnRoutes()).toEqual([
+      { date: '2026-09-03', directions: ['U', 'D'] },
+      { date: '2026-09-02', directions: ['L'] },
+      { date: '2026-09-01', directions: ['R', 'R'] },
+    ]);
+  });
+
+  it('drops every malformed entry rather than offering it', () => {
+    localStorage.setItem('mowkoban:route:2026-09-01', JSON.stringify(['R', 'R'])); // the only good one
+    localStorage.setItem('mowkoban:route:2026-09-02', '{not json');
+    localStorage.setItem('mowkoban:route:2026-09-03', JSON.stringify([])); // no run has zero moves
+    localStorage.setItem('mowkoban:route:2026-09-04', JSON.stringify(['R', 'X']));
+    localStorage.setItem('mowkoban:route:2026-09-05', JSON.stringify(['R', 3]));
+    localStorage.setItem('mowkoban:route:2026-09-06', JSON.stringify({ directions: ['R'] }));
+    localStorage.setItem('mowkoban:route:not-a-date', JSON.stringify(['R']));
+
+    // Same shape rule as the drawing path (loadOwnRoute): an entry that would
+    // not be drawn must not be offered either.
+    expect(scanOwnRoutes()).toEqual([{ date: '2026-09-01', directions: ['R', 'R'] }]);
+  });
+
+  it('is empty on a device holding no routes', () => {
+    expect(scanOwnRoutes()).toEqual([]);
   });
 });
