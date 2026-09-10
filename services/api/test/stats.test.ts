@@ -239,6 +239,35 @@ describe('streak derivation', () => {
     expect(queries[0]!.returned).toBeLessThanOrEqual(STREAK_PAGE_SIZE); // ~streak-length examined, not 303
   });
 
+  /* The derivation reads three fields and is about to share a row with a stored
+   * route, so it must ask for only those three. Asserted on the query INPUT,
+   * not on returned item shape: what matters is what goes over the wire.
+   *
+   * `date` is a DynamoDB reserved word. A bare token in a ProjectionExpression
+   * throws ValidationException in production on every path that derives a
+   * streak -- the submit response, GET /result, /streak and /stats -- so the
+   * alias is asserted separately from the field list. */
+  it('projects to the three fields it reads, with the reserved word aliased', async () => {
+    const h = makeHarness();
+    seedResult(h.ddb, ANON, '2026-09-14');
+
+    const inputs: Record<string, unknown>[] = [];
+    h.ddb.onQuery((table, input) => {
+      if (table === 'results') inputs.push(input);
+    });
+    await deriveStreak(h.ddb, 'results', ANON, NOW);
+
+    expect(inputs).toHaveLength(1);
+    const input = inputs[0]!;
+    expect(input.ExpressionAttributeNames).toMatchObject({ '#date': 'date' });
+    const projection = String(input.ProjectionExpression);
+    expect(projection).toContain('#date');
+    expect(projection).toContain('late');
+    expect(projection).toContain('expiresAt');
+    // The alias exists to keep the bare reserved word off the wire.
+    expect(projection).not.toMatch(/(^|[\s,])date([\s,]|$)/);
+  });
+
   it('skips the claim marker row (date "meta" sorts after every YYYY-MM-DD)', async () => {
     const h = makeHarness();
     const nowSec = Math.floor(NOW / 1000);
