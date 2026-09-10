@@ -168,6 +168,29 @@ describe('GET /leaderboard gating and shape', () => {
     expect(res.rawBody).not.toContain('streak');
   });
 
+  /* A guard, not a live bug. `displayableResult` (src/score/boardResult.ts)
+   * builds `{ moves, optimalMoves, timeMs }` field by field, so a stored route
+   * (U2 / R1) cannot reach the wire today. It is pinned here because this is
+   * the only surface that serves ANOTHER identity's result row, and its own
+   * docstrings record this leak class happening once already: the exact key
+   * set is what a future `...row` would have to get past. */
+  it("keeps an entry's exact key set for a row carrying a route (U2 / R18)", async () => {
+    const h = makeHarness();
+    const c = await friends(h, ['sub-b', 'Bo']);
+    seedResult(h.ddb, 'sub-a', TODAY, { moves: 12 });
+    seedResult(h.ddb, 'sub-b', TODAY, { moves: 10, route: ['U', 'R', 'R', 'D'] });
+
+    const res = await board(h, c['sub-a']!);
+    expect(res.status).toBe(200);
+    const bo = res.body.entries.find((e: { displayName: string }) => e.displayName === 'Bo');
+    // Non-vacuous: Bo's row DISPLAYS, so the entry below was built from the
+    // route-carrying row rather than emptied out by the per-identity gate.
+    expect(bo.result).toEqual({ moves: 10, optimalMoves: 10, timeMs: 60_000 });
+    expect(Object.keys(bo.result).sort()).toEqual(['moves', 'optimalMoves', 'timeMs']);
+    expect(Object.keys(bo).sort()).toEqual(['displayName', 'friendId', 'late', 'result', 'you']);
+    expect(res.rawBody).not.toContain('route');
+  });
+
   /* The TTL branch of the per-identity gate.
    *
    * This case lived in friends.test.ts's `GET /friends/today per-identity gate`

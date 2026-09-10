@@ -245,6 +245,35 @@ describe('POST /claim — happy path (AE1)', () => {
   });
 });
 
+describe('POST /claim — the route rides with the row (AE9 / R3)', () => {
+  /* The seeded route is SYNTHETIC, deliberately so. The submit path writes a
+   * route on account rows only (R18), so no production write ever puts one on
+   * the anonymous row this claim reads. That is the point rather than a flaw:
+   * AE9's post-claim upload lands routes on rows that arrived through this
+   * transfer, so the transfer has to carry a route it never itself creates,
+   * and only a fixture can put one there to prove that it does. */
+  it('transfers the route onto the account row, unchanged', async () => {
+    const h = makeHarness();
+    const id = anonId('e');
+    const route: Direction[] = ['U', 'R', 'R', 'D', 'L'];
+    seedAnonResult(h, id, TODAY, { route, moves: route.length });
+
+    const cookie = await signIn(h);
+    const res = await call(h.app, 'POST', '/claim', { body: { anonId: id }, cookie });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ claimed: 1 });
+
+    const rows = accountRows(h, 'sub-1');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.route).toEqual(route);
+    // The transfer moves the whole row rather than a field list, which is why
+    // it carries an attribute it predates — and the TTL still drops, so the
+    // row genuinely went through the claim path and was not merely left alone.
+    expect(rows[0]).not.toHaveProperty('expiresAt');
+    expect(anonRows(h, id)).toHaveLength(0);
+  });
+});
+
 describe('POST /claim — collision (AE2 rule)', () => {
   it("keeps the account's row byte-identical and discards the anonymous one", async () => {
     const h = makeHarness();

@@ -76,6 +76,11 @@ const fencedLevel: Level = {
   fences: [[{ row: 0, col: 0 }, { row: 1, col: 0 }]],
 };
 const FENCED_SOLUTION: Direction[] = ['R', 'D', 'L'];
+/* A second COMPLETE route over the same 2x2 board: the trailing R re-enters an
+ * already-mowed cell, which replay counts as wasted rather than illegal. U2's
+ * "the stored route does not change" scenarios need a route that differs from
+ * the one already stored, or they assert nothing. */
+const WASTEFUL_FENCED_SOLUTION: Direction[] = [...FENCED_SOLUTION, 'R'];
 
 function dayItem(date: string, level: Level, optimalMoves: number) {
   return {
@@ -364,6 +369,133 @@ describe('POST /score/submit — one result per identity x date', () => {
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ code: 'already-played', retryable: false });
     expect(h.ddb.items('results')).toEqual([stored]);
+  });
+});
+
+/* U2: the route stored beside the result (R1, R2, R18).
+ *
+ * The route is the one field on this row that no response echoes back, so
+ * these assertions are the only place its lifecycle is pinned: written on
+ * account rows, absent on anonymous ones, never written without a result, and
+ * never rewritten once a result stands.
+ */
+describe('POST /score/submit — the stored route', () => {
+  it('persists the submitted directions on a signed-in row (R1)', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(res.status).toBe(200);
+    const row = h.ddb.items('results')[0]!;
+    expect(row.route).toEqual(SOLUTION);
+    // R13's premise: the stored route and the recorded move count come out of
+    // the same replayed run, so a reader may treat a disagreement between them
+    // as corruption rather than as a second legitimate shape.
+    expect(row.moves).toBe(SOLUTION.length);
+  });
+
+  // Covers AE13. The TTL assertion is not decoration: it proves this row took
+  // the anonymous branch of the pair of `anonymous` ternaries, so the missing
+  // route is the gate doing its job and not a row that was never written.
+  it('persists NO route on an anonymous row (AE13 / R18)', async () => {
+    const h = makeHarness();
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody() });
+    expect(res.status).toBe(200);
+    const row = h.ddb.items('results')[0]!;
+    expect(row.identityId).toBe(res.body.anonId);
+    expect(row.expiresAt).toBe(Math.floor(h.clock.now / 1000) + ANON_TTL_SECONDS);
+    expect(row).not.toHaveProperty('route');
+  });
+
+  // R2: a route is only ever written alongside the result the same submission
+  // produced, so a submission that records no result records no route either.
+  it('persists no row, and so no route, for an illegal or an incomplete route', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const illegal = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ date: '2026-09-13', attemptId: 'a-1', directions: ['D', 'R', 'U'] }),
+      cookie,
+    });
+    expect(illegal.status).toBe(422);
+    const incomplete = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ date: '2026-09-13', attemptId: 'a-1', directions: ['R'] }),
+      cookie,
+    });
+    expect(incomplete.status).toBe(422);
+    expect(h.ddb.items('results')).toHaveLength(0);
+
+    // Non-vacuity: the SAME identity and date do store a route the moment the
+    // route replays clean, so the empty table above is the rejection at work
+    // rather than a harness that never writes here at all.
+    const ok = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ date: '2026-09-13', attemptId: 'a-1', directions: FENCED_SOLUTION }),
+      cookie,
+    });
+    expect(ok.status).toBe(200);
+    expect(h.ddb.items('results')[0]!.route).toEqual(FENCED_SOLUTION);
+  });
+
+  it('leaves the stored route untouched on an idempotent resubmission of the same attempt', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const body = submitBody({ date: '2026-09-13', attemptId: 'a-1', directions: FENCED_SOLUTION });
+    const first = await call(h.app, 'POST', '/score/submit', { body, cookie });
+    expect(first.status).toBe(200);
+
+    // Same attemptId, DIFFERENT route. Resending the identical route would
+    // pass whether or not the idempotent branch rewrote the row, which is no
+    // assertion at all; a wasteful variant makes the rewrite visible.
+    const again = await call(h.app, 'POST', '/score/submit', {
+      body: { ...body, directions: WASTEFUL_FENCED_SOLUTION },
+      cookie,
+    });
+    expect(again.status).toBe(200);
+    const rows = h.ddb.items('results');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.route).toEqual(FENCED_SOLUTION);
+    expect(rows[0]!.wasted).toBe(0); // the first run's score, not the resend's
+  });
+
+  it("leaves the first run's route standing when a different attempt is refused with 409", async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const first = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ date: '2026-09-13', attemptId: 'a-1', directions: FENCED_SOLUTION }),
+      cookie,
+    });
+    expect(first.status).toBe(200);
+
+    const res = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ date: '2026-09-13', attemptId: 'a-2', directions: WASTEFUL_FENCED_SOLUTION }),
+      cookie,
+    });
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ code: 'already-played' });
+    const rows = h.ddb.items('results');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.route).toEqual(FENCED_SOLUTION);
+    expect(rows[0]!.attemptId).toBe('a-1');
+  });
+
+  /* The submit response is deliberately NOT widened by U2: the client that
+   * just played already holds the route it sent, and every extra field here is
+   * a field the hidden-optimal rule has to be re-argued about.
+   *
+   * An EXACT key set rather than a subset match, because a subset match is
+   * precisely what a future `...row` spread would slip past unnoticed. */
+  it('returns a submit body whose key set is unchanged', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(res.status).toBe(200);
+    expect(Object.keys(res.body).sort()).toEqual([
+      'beta',
+      'late',
+      'moves',
+      'optimalMoves',
+      'streak',
+      'timeMs',
+      'wasted',
+    ]);
   });
 });
 

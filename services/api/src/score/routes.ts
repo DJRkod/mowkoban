@@ -75,6 +75,18 @@ interface ResultItem {
   createdAt: number; // epoch seconds
   /** Only on anonymous rows (DynamoDB TTL, epoch seconds). */
   expiresAt?: number;
+  /** The move sequence that produced this result (R1). Signed-in rows only:
+   * an anonymous identity is itself device-local, so there is no account for a
+   * route to follow, and storing one would let GET /solution serve it back to
+   * anyone presenting the same x-anon-id header (R18).
+   *
+   * Stored as the submitted array rather than a packed string. `replay` has
+   * already proved it legal and complete, the read path serves the same shape
+   * back, and no transformation means no second place for the encoding to be
+   * wrong. Worst case is MAX_DIRECTIONS moves at a few bytes per element --
+   * tens of KB against DynamoDB's 400KB item ceiling, and a real route on a
+   * 16x16 board is two orders of magnitude smaller than that. */
+  route?: Direction[];
 }
 
 interface AttemptItem {
@@ -516,6 +528,17 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
       createdAt: nowSec,
       // Unclaimed anonymous rows expire (KTD10); account rows never carry TTL.
       ...(anonymous ? { expiresAt: nowSec + ANON_TTL_SECONDS } : {}),
+      /* R1/R18: the winning move sequence, on account rows only. `directions`
+       * is the array replay just refereed, so the stored route and the move
+       * count beside it provably came from the same run — the guarantee the
+       * device-local write at AttemptFlow.tsx:555 could only approximate.
+       *
+       * Keyed off the same `anonymous` flag as the TTL above, so the two
+       * account/anonymous distinctions on this row can never disagree. Note a
+       * caller presenting a CONSUMED anonId lands here with anonymous:false and
+       * does store a route: that path already records the result itself to the
+       * owning account, so the route grants nothing the result did not. */
+      ...(anonymous ? {} : { route: directions }),
     };
 
     // 5. One official result per identity x date.
