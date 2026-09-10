@@ -133,6 +133,19 @@ export interface AttemptFlowProps {
    * during one: a player mid-move would lose the board to the next puzzle's
    * Ready screen. The parent uses this to hold the swap until the run ends. */
   onBusyChange?: (busy: boolean) => void;
+  /**
+   * Whether a session exists — `undefined` while the caller is still finding
+   * out (R21).
+   *
+   * Three states, not two, and the third is load-bearing. A signed-in
+   * player's own route can arrive from the server, so the answer is not
+   * settled until that round trip is; an anonymous player's can only come
+   * from this device, so it is settled at once. Defaulting the unknown to
+   * `false` would paint the anonymous answer and then flip it the moment the
+   * session resolved, which is exactly the defect R21 exists to prevent — so
+   * the unknown holds the own-route toggle instead.
+   */
+  signedIn?: boolean | undefined;
 }
 
 export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
@@ -168,6 +181,16 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
   // the archive with a result and a withheld route, so there is no waiting
   // state to render — and no guaranteed-404 request to make.
   const [solution, setSolution] = createSignal<Direction[] | null>(null);
+  /* The server's copy of THIS identity's own route for the date, when it holds
+   * one (R10). It rides back on the same response as the optimal route, so it
+   * costs no request of its own — and arrives on the same schedule, which is
+   * why the toggle needs the settled gate below. */
+  const [serverOwnRoute, setServerOwnRoute] = createSignal<Direction[] | null>(null);
+  /* R21: has the server-sourced half of the own-route answer come back — by
+   * ANY road, including a dead one? Set once the fetch resolves, never unset;
+   * see ownRouteSettled for why "resolved or failed" is the condition and
+   * "resolved with a route" is not. */
+  const [solutionSettled, setSolutionSettled] = createSignal(false);
   let solutionRequested = false;
   /* Driven by a ticking signal, not a bare Date.now(): the effect's only other
    * dependencies are phase and props.date, so without this a recap held across
@@ -208,13 +231,30 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     const ph = phase();
     if ((ph === 'result' || ph === 'recap') && revealed() && !solutionRequested) {
       solutionRequested = true;
-      void fetchSolution(props.date).then((dirs) => {
+      void fetchSolution(props.date).then((routes) => {
         if (disposed) return;
-        if (dirs) setSolution(dirs);
+        if (routes) {
+          setSolution(routes.directions);
+          if (routes.ownRoute) setServerOwnRoute(routes.ownRoute);
+        }
         // A null means the server disagreed that this date is revealed, which
         // a client clock running fast can produce. Un-latch so the next tick
         // retries instead of leaving the route missing for this whole mount.
         else solutionRequested = false;
+        /* Settled LAST, and on both roads out of the branch.
+         *
+         * Last, because these writes are not batched: each setter runs its
+         * subscribers synchronously, and this one is what opens the gate that
+         * makes ownRoute decide and latch. Announcing "settled" before writing
+         * the route it settles would have the memo read a serverOwnRoute that
+         * is still null, latch the device's copy, and ignore the server's
+         * answer for the rest of the mount. Three tests fail on that ordering.
+         *
+         * Both roads, because the gate asks whether the round trip is OVER,
+         * not whether it worked (R21). Setting this only in the success arm
+         * would hold the toggle for the whole life of a mount whose network is
+         * down, hiding a local route that needs no network at all. */
+        setSolutionSettled(true);
       });
     }
   });
@@ -269,25 +309,107 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
   /** The facing to show on a completed board: the final move's direction. */
   const finishedFacing = (): Direction => storedPose()?.facing ?? 'D';
 
-  /* R8/KTD2: the player's own route for this date, or null when there is
+  /* R21: can the own-route answer still change?
+   *
+   * `ownRoute` below had ONE input while routes lived only on this device: a
+   * synchronous localStorage read that was already correct the first time the
+   * memo ran. Nothing could arrive later, so nothing needed to wait. Two of
+   * its three inputs are now asynchronous, and the branch that was safe
+   * because it could not be wrong before the data landed is the one this gate
+   * exists to hold shut.
+   *
+   * Settled when:
+   *   - the sign-in state is KNOWN. `undefined` is not "anonymous"; it is the
+   *     caller still asking. Reading it as anonymous paints the device answer
+   *     and flips it a moment later, and R21 is precisely about not doing
+   *     that.
+   *   - and, for a signed-in viewer only, the solution request is OVER.
+   *     An anonymous viewer's answer cannot come from the server, so waiting
+   *     on the network would make a purely local route hostage to a round
+   *     trip it does not need.
+   *
+   * "Over" means resolved OR failed, and the distinction is the whole point.
+   * fetchSolution folds network error, non-2xx and a bodyless 200 into one
+   * null (api.ts), and the effect above deliberately un-latches on null so the
+   * next tick retries — so a gate that waited for a non-null solution would
+   * NEVER open on a failing network, and would hide a perfectly good local
+   * route behind it. That is strictly worse than the behaviour this replaces,
+   * which read localStorage and never touched the network at all.
+   *
+   * Latched, in the manner of sampledRevealed above and for the same reason:
+   * settled is a one-way door. A later sign-out, or a retry that comes back
+   * empty, must not pull a toggle back off a board the player is looking at. */
+  let sampledSettled = false;
+  const ownRouteSettled = createMemo((): boolean => {
+    if (sampledSettled) return true;
+    const signedIn = props.signedIn;
+    if (signedIn === undefined) return false;
+    if (signedIn && !solutionSettled()) return false;
+    sampledSettled = true;
+    return true;
+  });
+
+  /* R10/R13/KTD2: the player's own route for this date, or null when there is
    * nothing trustworthy to draw.
    *
-   * The length check is the guard, not a formality. A stored route whose move
-   * count disagrees with the recorded result did not produce that result, so
-   * drawing it would put a line of one length beside a score of another. That
-   * covers routes written by an older format, a half-written entry, and any
-   * path KTD1 did not foresee. A presence check would render all of them.
+   * The server's copy wins when there is one, so a player who signs in on a
+   * new phone sees the route they actually walked rather than nothing (R10).
+   * The device's copy is the fallback, and remains the ONLY source for an
+   * anonymous player and for every date recorded before routes followed
+   * accounts. Reading it is not recovery, so R17's window does not reach it:
+   * this keeps working after recovery has closed forever.
    *
-   * Null is also the honest answer for every result recorded before this
-   * shipped, and for one recorded in another browser. R8 hides the toggle in
-   * that case rather than offering one that does nothing. */
+   * The length check is the guard, not a formality, and it applies to
+   * whichever source supplied the route (R13) — a server copy is no more
+   * trustworthy here than a local one, since both are claims about a run this
+   * screen is displaying a score for. A route whose move count disagrees with
+   * the recorded result did not produce that result, so drawing it would put a
+   * line of one length beside a score of another. That covers routes written
+   * by an older format, a half-written entry, and any path KTD1 did not
+   * foresee. A presence check would render all of them. The check runs AFTER
+   * the source is chosen rather than as part of choosing: a server route that
+   * fails it is a contradiction to be shown nothing about, not an invitation
+   * to go looking for a second opinion on the same run.
+   *
+   * Null is also the honest answer for a result recorded in another browser
+   * and never uploaded. R8 hides the toggle in that case rather than offering
+   * one that does nothing.
+   *
+   * DECIDED ONCE, then latched for the life of the mount — the same rule the
+   * lawn under it follows, and for the same reason. CONCEPTS.md's Recap entry:
+   * "Deciding at first paint rather than tracking the reveal instant live is
+   * what keeps a recap stable: a view already on screen when its date reveals
+   * keeps the board it opened with, along with its annotations and their
+   * controls, until the next puzzle replaces it. So the tiles never change
+   * under a player who is already looking at them." A drawn route IS one of
+   * those annotations, so it is covered by that sentence and not merely by
+   * R21 — which catches only the flip that happens before anything is drawn.
+   *
+   * The late flip this closes is real: the effect above un-latches on a failed
+   * fetch and retries, so a mount that settled on the device's copy over a
+   * dead network would swap in the server's the moment the network returned —
+   * after the player has had time to start reading the line, which is worse
+   * than flipping at paint, not better. The two sources disagree only where a
+   * shared browser holds a route the server attributes elsewhere, which this
+   * plan already accepts as residue; a reload gets the server's answer. A
+   * stable view is worth more than a rare late correction.
+   *
+   * Latched by wrapper object, not by the route itself: a decided "no route"
+   * has to stick too, or the toggle (and U7's hint beside it) would appear
+   * mid-view on the same retry. Nothing is latched until every input is
+   * present — this memo runs eagerly at setup, where displayResult is still
+   * null, and latching THAT would leave the board permanently bare. */
+  let sampledOwnRoute: { route: Direction[] | null } | undefined;
   const ownRoute = createMemo((): Direction[] | null => {
+    if (sampledOwnRoute) return sampledOwnRoute.route;
     if (!finishedRevealed()) return null;
+    if (!ownRouteSettled()) return null;
     const result = displayResult();
     if (!result) return null;
-    const stored = loadOwnRoute(props.date);
-    if (!stored || stored.length !== result.moves) return null;
-    return stored;
+    const stored = serverOwnRoute() ?? loadOwnRoute(props.date);
+    const decided = !stored || stored.length !== result.moves ? null : stored;
+    sampledOwnRoute = { route: decided };
+    return decided;
   });
 
   // Non-reactive attempt bookkeeping.

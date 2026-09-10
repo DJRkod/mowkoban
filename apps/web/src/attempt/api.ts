@@ -37,11 +37,29 @@ export async function fetchResult(date: string): Promise<ResultResponse | null> 
   }
 }
 
-/** The optimal route for an ARCHIVED completed date, or null. The server
- * only reveals a solution once the date can no longer receive an official
+/** What a revealed date's `/solution` carries back to the board. */
+export interface SolutionRoutes {
+  /** One optimal route for the date (R4: one of possibly several). */
+  directions: Direction[];
+  /**
+   * The REQUESTING IDENTITY's own route, when the server holds one (R10).
+   * Absent means the server has none to give — never that the device has
+   * none; the caller falls back to its local copy.
+   */
+  ownRoute?: Direction[];
+}
+
+/** The routes for an ARCHIVED completed date, or null. The server only
+ * reveals a solution once the date can no longer receive an official
  * submission and this identity holds a result for it — pre-archival dates
- * always 404 (the hidden-optimal rule). */
-export async function fetchSolution(date: string): Promise<Direction[] | null> {
+ * always 404 (the hidden-optimal rule).
+ *
+ * The single null is deliberately three answers at once — network failure,
+ * non-2xx, and a body without directions — because nothing here can tell them
+ * apart and the caller retries on all three. It is therefore NOT a settled
+ * "there is no own route": a caller that gates rendering on the own route must
+ * treat this resolving at all as the answer, however it resolved (R21). */
+export async function fetchSolution(date: string): Promise<SolutionRoutes | null> {
   try {
     const anonId = storedAnonId();
     const res = await fetch(`${apiPrefix}/solution?date=${date}`, {
@@ -49,8 +67,12 @@ export async function fetchSolution(date: string): Promise<Direction[] | null> {
       headers: anonId ? { 'x-anon-id': anonId } : {},
     });
     if (!res.ok) return null;
-    const body = (await res.json()) as { directions?: Direction[] };
-    return Array.isArray(body.directions) ? body.directions : null;
+    const body = (await res.json()) as { directions?: Direction[]; ownRoute?: Direction[] };
+    if (!Array.isArray(body.directions)) return null;
+    return {
+      directions: body.directions,
+      ...(Array.isArray(body.ownRoute) ? { ownRoute: body.ownRoute } : {}),
+    };
   } catch {
     return null;
   }

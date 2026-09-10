@@ -7,8 +7,10 @@
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@solidjs/testing-library';
+import { createSignal } from 'solid-js';
 import type { Direction, Level } from '@mowkoban/game-core/engine';
 import type { ApiError, ResultResponse, ScoreSubmitResponse } from '@mowkoban/api-contract';
+import { ROUTE_RECOVERY_END_DATE, isRouteRecoveryOpen } from '@mowkoban/api-contract';
 import { AttemptFlow } from '../src/attempt/AttemptFlow';
 import { TodayView } from '../src/attempt/TodayView';
 import {
@@ -51,6 +53,13 @@ let fetchCalls: FetchCall[];
 let resultResponse: ResultResponse | null;
 /** null → 404 (no revealed solution; DATE is archived relative to today). */
 let solutionResponse: Direction[] | null;
+/** U6: the identity's OWN route as the server holds it, ridden back on the
+ * same response. null → the field is absent, which is what every date the
+ * server holds no route for looks like on the wire. */
+let solutionOwnRoute: Direction[] | null;
+/** U6: `/solution` throws instead of answering — the failure fetchSolution
+ * folds into the same null as a 404, and the one R21 is written for. */
+let solutionNetworkDown: boolean;
 /** Queue of submit outcomes; the last entry repeats forever. */
 let submitOutcomes: Array<
   | { kind: 'ok'; body: ScoreSubmitResponse }
@@ -113,8 +122,13 @@ function stubFetch() {
       }
       if (url.includes('/solution?date=')) {
         if (holdSolution) await holdSolution.promise;
+        if (solutionNetworkDown) throw new TypeError('network down');
         return solutionResponse
-          ? response(200, { date: DATE, directions: solutionResponse })
+          ? response(200, {
+              date: DATE,
+              directions: solutionResponse,
+              ...(solutionOwnRoute ? { ownRoute: solutionOwnRoute } : {}),
+            })
           : response(404, { code: 'not-found', message: 'no solution', retryable: false });
       }
       if (url.includes('/score/submit')) {
@@ -150,6 +164,8 @@ beforeEach(() => {
   submitAnswered = false;
   resultResponse = null;
   solutionResponse = null;
+  solutionOwnRoute = null;
+  solutionNetworkDown = false;
   submitOutcomes = [{ kind: 'ok', body: okSubmit }];
   stubFetch();
   clipboardWrites = [];
@@ -1227,12 +1243,54 @@ describe('route overlays and their toggles (R8-R11, R14)', () => {
     date: DATE, moves: 2, optimalMoves: 2, wasted: 0, timeMs: 70000, late: false,
   } satisfies ResultResponse;
 
-  /** Land on an archived recap with a revealed route. */
-  async function recapWithRoute(ownRoute?: Direction[]) {
+  /* U6: two two-move routes over the 1x3 fixture that stay in bounds and draw
+   * differently. Both satisfy the length check against REVEALED.moves, so only
+   * the SHAPE of the drawn line can say which source won — a presence check
+   * could not tell these two apart. */
+  const SERVER_ROUTE: Direction[] = ['R', 'R'];
+  const DEVICE_ROUTE: Direction[] = ['R', 'L']; // out and back: ends where it started
+  const SERVER_CELLS: Array<[number, number]> = [
+    [0, 0],
+    [0, 1],
+    [0, 2],
+  ];
+  const DEVICE_CELLS: Array<[number, number]> = [
+    [0, 0],
+    [0, 1],
+    [0, 0],
+  ];
+
+  /** The cells the own-route overlay actually walked, recovered from the drawn
+   * polyline. The `own` variant sits at a constant offset from the cell
+   * centres (RoutePath), so the offset comes back off before comparing;
+   * rounding absorbs the floating-point noise that offset introduces. */
+  function drawnOwnCells(container: HTMLElement): Array<[number, number]> {
+    const line = container.querySelector('.board__path--own .board__path-over');
+    if (!line) return [];
+    return line
+      .getAttribute('points')!
+      .split(' ')
+      .map((point) => {
+        const [x, y] = point.split(',').map(Number);
+        return [Math.round(y! - 0.61), Math.round(x! - 0.61)] as [number, number];
+      });
+  }
+
+  /** Land on an archived recap with a revealed route.
+   *
+   * `signedIn` defaults to false, which is what every case here meant before
+   * routes could come from the server: the answer can only come from this
+   * device, so it is settled the moment the recap paints (R21). Cases that
+   * deliberately introduce the server source pass it. */
+  async function recapWithRoute(
+    ownRoute?: Direction[],
+    opts: { signedIn?: boolean; serverRoute?: Direction[] } = {},
+  ) {
     if (ownRoute) localStorage.setItem(ROUTE_KEY, JSON.stringify(ownRoute));
     resultResponse = REVEALED;
     solutionResponse = ['R', 'R'];
-    const r = renderFlow();
+    if (opts.serverRoute) solutionOwnRoute = opts.serverRoute;
+    const r = render(() => <AttemptFlow date={DATE} signedIn={opts.signedIn ?? false} />);
     await r.findByTestId('attempt-recap');
     await vi.waitFor(() => expect(r.container.querySelector('.board__path--optimal')).toBeTruthy());
     return r;
@@ -1323,6 +1381,163 @@ describe('route overlays and their toggles (R8-R11, R14)', () => {
     expect((r.getByRole('checkbox', { name: /your route/i }) as HTMLInputElement).checked).toBe(
       true,
     );
+  });
+
+  /* U6: the route now has two possible sources and one of them is a round
+   * trip. Every case below is about which source answers and WHEN it is
+   * allowed to. */
+
+  it('R10 (AE5 of the own-route plan): the server route wins over a different one on this device', async () => {
+    const r = await recapWithRoute(DEVICE_ROUTE, { signedIn: true, serverRoute: SERVER_ROUTE });
+    expect(drawnOwnCells(r.container)).toEqual(SERVER_CELLS);
+  });
+
+  it('R10: the server route draws on a device that holds none', async () => {
+    const r = await recapWithRoute(undefined, { signedIn: true, serverRoute: SERVER_ROUTE });
+    expect(r.getByTestId('route-controls').textContent).toContain('Your route');
+    expect(drawnOwnCells(r.container)).toEqual(SERVER_CELLS);
+  });
+
+  it('R10: with no server route the device copy still draws, as it always did', async () => {
+    const r = await recapWithRoute(DEVICE_ROUTE, { signedIn: true });
+    expect(drawnOwnCells(r.container)).toEqual(DEVICE_CELLS);
+  });
+
+  it('R21/AE14: a signed-in viewer gets no own toggle until the request settles', async () => {
+    holdSolution = defer();
+    localStorage.setItem(ROUTE_KEY, JSON.stringify(DEVICE_ROUTE));
+    resultResponse = REVEALED;
+    solutionResponse = ['R', 'R'];
+    solutionOwnRoute = SERVER_ROUTE;
+
+    const r = render(() => <AttemptFlow date={DATE} signedIn={true} />);
+    await r.findByTestId('attempt-recap');
+    // The device's route is sitting in localStorage and is deliberately NOT
+    // drawn: drawing it now means flipping to the server's a moment later.
+    expect(r.getByTestId('route-controls').textContent).not.toContain('Your route');
+    expect(r.container.querySelector('.board__path--own')).toBeNull();
+
+    holdSolution.release();
+    await vi.waitFor(() => expect(r.container.querySelector('.board__path--own')).toBeTruthy());
+    // And it opens onto the server's answer, not the local one — so the gate
+    // is a gate, not a permanent hide.
+    expect(drawnOwnCells(r.container)).toEqual(SERVER_CELLS);
+  });
+
+  /* AE18, and the reason "settled" is not "resolved". fetchSolution folds a
+   * dead network into the same null as a genuine absence, and the flow
+   * un-latches on null to retry — so a gate that waited for a route would wait
+   * for ever here, hiding a local route that needs no network at all. */
+  it('R21/AE18: a failing solution request settles the answer and the device route draws', async () => {
+    solutionNetworkDown = true;
+    localStorage.setItem(ROUTE_KEY, JSON.stringify(DEVICE_ROUTE));
+    resultResponse = REVEALED;
+
+    const r = render(() => <AttemptFlow date={DATE} signedIn={true} />);
+    await r.findByTestId('attempt-recap');
+    await vi.waitFor(() => expect(r.container.querySelector('.board__path--own')).toBeTruthy());
+    expect(drawnOwnCells(r.container)).toEqual(DEVICE_CELLS);
+    // The request really did fail: nothing came back to draw the gold line.
+    expect(r.container.querySelector('.board__path--optimal')).toBeNull();
+  });
+
+  /* CONCEPTS.md, Recap: "Deciding at first paint rather than tracking the
+   * reveal instant live is what keeps a recap stable: a view already on screen
+   * when its date reveals keeps the board it opened with, along with its
+   * annotations and their controls, until the next puzzle replaces it." The
+   * own route is one of those annotations. The retry armed by a failed fetch
+   * is the one path that can deliver a second, different answer to a mount
+   * that has already drawn one — so it is the path that pins the latch. */
+  it('a late retry does not replace the route already drawn for this mount', async () => {
+    vi.useFakeTimers({
+      toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+    });
+    // Past DATE's reveal (the successor's release), so the recap is annotated.
+    vi.setSystemTime(new Date(releaseInstantMs('2026-08-15') + 60_000));
+    solutionNetworkDown = true;
+    localStorage.setItem(ROUTE_KEY, JSON.stringify(DEVICE_ROUTE));
+    resultResponse = REVEALED;
+
+    const r = render(() => <AttemptFlow date={DATE} signedIn={true} />);
+    await r.findByTestId('attempt-recap');
+    await vi.waitFor(() => expect(r.container.querySelector('.board__path--own')).toBeTruthy());
+    expect(drawnOwnCells(r.container), 'precondition: the device answered').toEqual(DEVICE_CELLS);
+
+    // The network returns, and the server holds a DIFFERENT route for the day.
+    solutionNetworkDown = false;
+    solutionResponse = ['R', 'R'];
+    solutionOwnRoute = SERVER_ROUTE;
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    // The retry really did land — the gold line proves the response arrived...
+    await vi.waitFor(() => expect(r.container.querySelector('.board__path--optimal')).toBeTruthy());
+    // ...and the line the player has been reading is exactly where it was.
+    expect(drawnOwnCells(r.container), 'the route changed under the player').toEqual(DEVICE_CELLS);
+  });
+
+  it('R21: an anonymous viewer never waits on the network for a device route', async () => {
+    holdSolution = defer();
+    localStorage.setItem(ROUTE_KEY, JSON.stringify(DEVICE_ROUTE));
+    resultResponse = REVEALED;
+    solutionResponse = ['R', 'R'];
+
+    const r = render(() => <AttemptFlow date={DATE} signedIn={false} />);
+    await r.findByTestId('attempt-recap');
+    expect(drawnOwnCells(r.container)).toEqual(DEVICE_CELLS);
+    expect(
+      r.container.querySelector('.board__path--optimal'),
+      'the solution request is still in flight',
+    ).toBeNull();
+    holdSolution.release();
+  });
+
+  it('R21: an undefined sign-in state holds the toggle rather than guessing', async () => {
+    localStorage.setItem(ROUTE_KEY, JSON.stringify(DEVICE_ROUTE));
+    resultResponse = REVEALED;
+    solutionResponse = ['R', 'R'];
+    const [signedIn, setSignedIn] = createSignal<boolean | undefined>(undefined);
+
+    const r = render(() => <AttemptFlow date={DATE} signedIn={signedIn()} />);
+    await r.findByTestId('attempt-recap');
+    // The server half has settled — the optimal line proves it — and the
+    // answer is still held, because the CALLER's half has not.
+    await vi.waitFor(() => expect(r.container.querySelector('.board__path--optimal')).toBeTruthy());
+    expect(r.getByTestId('route-controls').textContent).not.toContain('Your route');
+    expect(r.container.querySelector('.board__path--own')).toBeNull();
+
+    setSignedIn(false);
+    await vi.waitFor(() => expect(r.container.querySelector('.board__path--own')).toBeTruthy());
+    expect(drawnOwnCells(r.container)).toEqual(DEVICE_CELLS);
+  });
+
+  /* AE17. R17 governs RECOVERY — the scan and the upload. Reading a route this
+   * device already holds, to draw it on a board, is not recovery and does not
+   * end with the window. */
+  it('AE17: a closed recovery window still draws a local route', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${ROUTE_RECOVERY_END_DATE}T12:00:00Z`));
+    expect(isRouteRecoveryOpen(currentPuzzleDate()), 'the window must be shut').toBe(false);
+
+    const r = await recapWithRoute(DEVICE_ROUTE, { signedIn: true });
+    expect(r.getByTestId('route-controls').textContent).toContain('Your route');
+    expect(drawnOwnCells(r.container)).toEqual(DEVICE_CELLS);
+  });
+
+  /* R13/AE10, on the newly reachable source. The server's copy is a claim
+   * about a run this screen is showing a score for, and is checked exactly as
+   * the device's is — the check follows the route, not its origin. */
+  it('AE10: a server route whose length disagrees with the result is refused', async () => {
+    const r = await recapWithRoute(undefined, { signedIn: true, serverRoute: ['R', 'R', 'D'] });
+    expect(r.container.querySelector('.board__path--own')).toBeNull();
+    expect(r.getByTestId('route-controls').textContent).not.toContain('Your route');
+  });
+
+  it('a solution response with no own-route field renders exactly as today', async () => {
+    const r = await recapWithRoute(['R', 'R'], { signedIn: true });
+    expect(solutionOwnRoute, 'the server offered nothing').toBeNull();
+    expect(r.getByTestId('route-controls').querySelectorAll('input')).toHaveLength(2);
+    expect(r.container.querySelector('.board__path--own')).toBeTruthy();
+    expect(r.container.querySelector('.board__path--optimal')).toBeTruthy();
   });
 });
 
