@@ -65,9 +65,12 @@ export function loadFinalPose(date: string): FinalPose | null {
  * written in the same handler that calls clearAttempt for the date, so sharing
  * a key would delete what it just wrote.
  *
- * Device-local by design. A result recorded in another browser has no route
- * here, and neither does any result recorded before this shipped — R8 hides the
- * affordance in that case rather than offering an empty one.
+ * This copy belongs to the browser, not to the account: the server's copy is
+ * the one that follows the player (see routeRecovery.ts and CONCEPTS.md's
+ * `Own route`), and this is the fallback when the server holds none, plus the
+ * only copy an anonymous player has. A result recorded in another browser has
+ * no route here, and neither does any result recorded before this shipped —
+ * R14 makes the toggle absent in that case rather than offering an empty one.
  *
  * Keyed by date only, not by identity, following FinalPose above. Two people
  * sharing one browser can therefore see each other's line on a date they both

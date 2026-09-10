@@ -23,6 +23,18 @@
  * avatar's name and the em-dashes`). Where one wants to interrupt a sentence,
  * reorder the sentence.
  *
+ * The recovery sentence describes the DEVICE's stored routes, not "routes you
+ * finished before signing in", because that is what the code sends. The scan
+ * (attempt/storage.ts `scanOwnRoutes`) enumerates every `mowkoban:route:` key
+ * the browser holds regardless of who produced it, and nothing clears that
+ * prefix at sign-out, so on a shared browser one person's route can reach
+ * another person's account. The narrower sentence claimed a scoping the code
+ * does not perform. Clearing the prefix at sign-out would make the old wording
+ * true and is the wrong fix: a signed-out player's own route comes from that
+ * same device copy, so wiping it would destroy their route history and break
+ * the fallback for exactly the players with no account copy. The disclosure
+ * moves to meet the code, not the other way round.
+ *
  * Both paragraphs are line-broken so that no phrase a test asserts on straddles
  * a break: textContent keeps the source newline and indentation the browser
  * collapses, so a `toContain` across one goes red on a page that renders
@@ -52,9 +64,10 @@ export const PrivacyView: Component = () => (
       No email address, no profile picture, no contacts.
     </p>
     <p>
-      Routes you finished before signing in are saved only on the device that played them.
-      While we're moving routes across to accounts, opening Mowkoban on that device
-      sends them to us so your other devices can show them too.
+      Routes you finish are stored on the device you played on.
+      While we're moving routes across to accounts, opening Mowkoban on a device
+      sends us the routes it has stored for puzzles your account has already finished,
+      so your other devices can show them too.
       This happens without asking, and stops for good on {RECOVERY_END_WORDS}.
     </p>
 

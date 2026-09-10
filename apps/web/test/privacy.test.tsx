@@ -68,8 +68,20 @@ describe('privacy policy page', () => {
 
     it('discloses the unprompted upload from the device that played', () => {
       const text = privacyText();
-      expect(text).toContain('saved only on the device that played them');
-      expect(text).toContain('sends them to us so your other devices can show them too');
+      expect(text).toContain('stored on the device you played on');
+      /* The wording the page is held to is the wording that matches the scan.
+         `scanOwnRoutes` enumerates every route key the BROWSER holds, for any
+         puzzle the account has finished - it does not, and cannot, select the
+         ones this person played before signing in. The narrower claim is
+         pinned as absent so it cannot come back as a tidy-up. */
+      expect(text).toContain(
+        'sends us the routes it has stored for puzzles your account has already finished',
+      );
+      expect(
+        text,
+        'the page claims a per-player scoping the scan does not perform',
+      ).not.toContain('saved only on the device that played them');
+      expect(text).toContain('so your other devices can show them too');
       // R9: the player is never asked, so the page has to say so.
       expect(text).toContain('This happens without asking');
     });

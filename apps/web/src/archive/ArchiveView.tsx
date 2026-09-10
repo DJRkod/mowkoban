@@ -23,7 +23,7 @@
  * branch it would otherwise borrow the answer from is never mounted at the
  * same time.
  */
-import { Component, For, Match, Show, Switch, createSignal, onMount } from 'solid-js';
+import { Component, For, Match, Show, Switch, createSignal, onCleanup, onMount } from 'solid-js';
 import { isBetaDate } from '@mowkoban/api-contract';
 import type { ResultListEntry } from '@mowkoban/api-contract';
 import { AttemptFlow } from '../attempt/AttemptFlow';
@@ -37,6 +37,16 @@ import { archiveDates, ISO_DATE } from './dates';
 import './archive.css';
 
 const SKELETON_ROWS = 6;
+
+/**
+ * How long the day view waits for `/me` before deciding the viewer is anonymous.
+ *
+ * Exported so a test can pin the wait it drives rather than guess at it, in the
+ * same spirit as `bench/gate.ts`'s injectable timeout. Long enough that a slow
+ * but live connection still answers, short enough that a wedged one does not
+ * cost the visit.
+ */
+export const SIGNED_IN_TIMEOUT_MS = 5000;
 
 const ArchiveList: Component = () => {
   const [state, setState] = createSignal<'loading' | 'error' | 'ready'>('loading');
@@ -187,6 +197,15 @@ const ArchiveList: Component = () => {
  * reject and cannot take the day view down with it. A failed /me costs the
  * server-sourced route and the hint, not the board.
  *
+ * It is BOUNDED for the same reason the bench gate is (bench/gate.ts): the
+ * swallow covers every way the call can fail, and none of the ways it can fail
+ * to finish. Because `undefined` means "still asking" and holds the toggle AND
+ * the hint shut, a connection that stalls without ever rejecting would leave
+ * the own-route feature invisible for the whole visit, with no fallback and
+ * nothing on screen saying anything is wrong. The abort rejects the fetch,
+ * which `fetchSignedIn` already resolves to `false` — the answer an
+ * unreachable session endpoint should give — so the hold ends either way.
+ *
  * TodayView makes no such call and must not start. Route controls render only
  * under `finishedRevealed()`, and a date's route reveals only when its
  * SUCCESSOR releases — the same instant it stops being the current puzzle and
@@ -195,7 +214,16 @@ const ArchiveList: Component = () => {
  * would be a cold-start round trip answering a question nothing asks. */
 const ArchiveDay: Component<{ date: string }> = (props) => {
   const [signedIn, setSignedIn] = createSignal<boolean | undefined>(undefined);
-  onMount(() => void fetchSignedIn().then(setSignedIn));
+  onMount(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), SIGNED_IN_TIMEOUT_MS);
+    // Cleared on settle AND on unmount: a day closed inside the window must
+    // not leave a live timer behind, and must not abort nothing later.
+    onCleanup(() => clearTimeout(timer));
+    void fetchSignedIn(controller.signal)
+      .then(setSignedIn)
+      .finally(() => clearTimeout(timer));
+  });
 
   return (
     <>

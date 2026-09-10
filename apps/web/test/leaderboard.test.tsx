@@ -743,9 +743,12 @@ describe('LeaderboardView own-route recovery (U5: R5, R9, R17)', () => {
   }
 
   it('mounting the Leaderboard offers the local routes the server reports no route for', async () => {
+    /* `moves` matches each stored route's length: the offer filter requires
+       the two to agree (R6/R13), so a mismatched fixture would exclude the
+       candidate for a reason this case is not about. */
     listEntries = [
-      { date: '2026-09-13', moves: 4, optimalMoves: 2, late: false, hasRoute: true },
-      { date: '2026-09-12', moves: 4, optimalMoves: 2, late: false, hasRoute: false },
+      { date: '2026-09-13', moves: 1, optimalMoves: 1, late: false, hasRoute: true },
+      { date: '2026-09-12', moves: 2, optimalMoves: 2, late: false, hasRoute: false },
     ];
     storeRoute('2026-09-13', ['U']);
     storeRoute('2026-09-12', ['R', 'R']);

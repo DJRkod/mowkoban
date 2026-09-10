@@ -84,11 +84,27 @@ export function recoverOwnRoutes(options: RouteRecoveryOptions): void {
          Within the listed dates, an ABSENT `hasRoute` still means no server
          route and is offered. Treating absence as held would strand exactly
          the routes recovery exists for, on any client built against an older
-         API than the one it is talking to. */
+         API than the one it is talking to.
+
+         The length term closes the same non-termination one step further in.
+         The server replays every offer and refuses one whose move count
+         disagrees with the count it recorded (R6), so such a route never
+         attaches, `hasRoute` never flips, and the offer never empties — the
+         listed-and-rejected case the paragraph above does not reach, and the
+         one a shared browser produces (storage.ts). It is the same guard
+         `AttemptFlow` applies before DRAWING a route (R13), asked here before
+         sending one, and it needs no stored device state: the answer is
+         recomputed from `moves`, which the list already carries.
+
+         It is only the cheap half of the referee. An offer of the right length
+         can still be refused for an illegal replay or a differing wasted
+         count, and that offer will still repeat for the window's run — ruling
+         it out needs the level and a replay, which is a round trip and a
+         board this path has no other reason to load. */
       const offer = local
         .filter((route) => {
           const entry = byDate.get(route.date);
-          return entry !== undefined && !entry.hasRoute;
+          return entry !== undefined && !entry.hasRoute && route.directions.length === entry.moves;
         })
         .slice(0, MAX_ROUTE_UPLOAD_ENTRIES);
 

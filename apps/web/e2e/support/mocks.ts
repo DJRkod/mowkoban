@@ -225,7 +225,19 @@ export async function installMocks(
         // Only a date the identity already holds a result for can carry a
         // route, and an existing route stands (R7) — so a re-send of the same
         // payload returns the same count (KTD4).
-        if (!submitted.has(offer.date)) continue;
+        const row = submitted.get(offer.date);
+        if (!row) continue;
+        /* The referee, as far as a mock can go without replaying the level:
+         * the real endpoint accepts an offer only when it replays legally,
+         * completes the board, and yields exactly the recorded move AND wasted
+         * counts (R6). A mock that attaches whatever it is handed can never
+         * return a refusal, so no spec has ever seen one — the same
+         * over-permissiveness the signed-out branch above exists to avoid.
+         * The move count is held here already, so the cheap half costs
+         * nothing; the wasted half would need the level and a replay, so an
+         * offer of the right length but the wrong path still attaches here
+         * where the server would refuse it. */
+        if (offer.directions.length !== row.moves) continue;
         if (!serverRoutes.has(offer.date)) serverRoutes.set(offer.date, offer.directions);
         attached += 1;
       }

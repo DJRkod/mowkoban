@@ -1654,6 +1654,27 @@ describe('the own-route absence hint (R14-R16, R21)', () => {
     expectOptimalToggleAlone(r);
   });
 
+  /* The other half of AE16's claim, and the missing cell of the 2x2. AE16 says
+     the pre-floor state holds "open window or not", but the pre-floor date was
+     only ever exercised with the window OPEN - so a floor check that quietly
+     deferred to the window would have passed every case in this file. This is
+     the one board where the two conditions disagree about what to say, and the
+     floor has to win: no browser on earth holds this date's route, so pointing
+     the player at another device is an errand that cannot succeed whether or
+     not the machinery to complete it is still running. */
+  it('AE16: below the storage floor the same line survives the window closing', async () => {
+    const r = await recapWithNoRoute(DATE, CLOSED_WINDOW_MS);
+    expect(isRouteRecoveryOpen(currentPuzzleDate()), 'precondition: the window is shut').toBe(
+      false,
+    );
+
+    expect(r.getByTestId('own-route-hint').textContent).toBe(HINT_NEVER_STORED);
+    // Not the closed-window wording for a later date, which names the device.
+    expect(r.getByTestId('own-route-hint').textContent).not.toBe(HINT_STRANDED);
+    expect(r.getByTestId('own-route-hint').textContent).not.toMatch(/device/i);
+    expectOptimalToggleAlone(r);
+  });
+
   it('AE6/R16: an anonymous viewer with no route is told nothing', async () => {
     const r = await recapWithNoRoute(ABOVE_FLOOR, OPEN_WINDOW_MS, { signedIn: false });
     expect(r.queryByTestId('own-route-hint')).toBeNull();
