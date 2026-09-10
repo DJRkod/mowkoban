@@ -4,24 +4,36 @@
  *   GET  /result      404 until a submit recorded the date, then the result
  *   POST /attempt/*   { ok: true }
  *   POST /score/submit  scores against the fixture optimum, records, returns streak
- *   GET  /results     the configured played-dates list (archive)
+ *   GET  /results     the configured played-dates list (archive), each row
+ *                     carrying `hasRoute` for the server-held own route
  *   GET  /me          the configured session state (default: signed OUT)
  *   GET  /leaderboard the board configured for the requested date
+ *   GET  /solution    the fixture's optimal route, plus `ownRoute` when the
+ *                     server holds one for the requesting identity
+ *   POST /routes      own-route recovery: attaches offered routes, returns a count
  *   POST /beacon      204
+ *
+ * The response shapes mirror apps/web/dev/mock-api.ts and
+ * apps/web/src/bench/fakeBackend.ts (see that file's header): a contract shape
+ * that lands in only some of the three makes one of them serve a stale body.
  */
 import type { Page } from '@playwright/test';
 import type {
   LeaderboardEntry,
   LeaderboardResponse,
   MeResponse,
+  MoveDirection,
   ResultListEntry,
   ResultResponse,
+  RouteUploadRequest,
+  RouteUploadResponse,
   ScoreSubmitRequest,
 } from '@mowkoban/api-contract';
-// Relative source import: Playwright's TS loader skips node_modules, so the
+// Relative source imports: Playwright's TS loader skips node_modules, so the
 // workspace package's .ts entry can't provide runtime values here — types
-// above are erased, this one is real.
+// above are erased, these are real.
 import { isBetaDate } from '../../../../packages/api-contract/src/beta';
+import { MAX_ROUTE_UPLOAD_ENTRIES } from '../../../../packages/api-contract/src/routeRecovery';
 import { currentPuzzleDate, type Fixture } from './fixture';
 
 export interface MockOptions {
@@ -47,6 +59,17 @@ export interface MockOptions {
   signedIn?: boolean;
   /** Streak returned by a recorded submit. Default: 1. */
   streak?: number;
+  /**
+   * Routes the server already holds for the viewer, keyed by ISO date — what
+   * `/solution` serves as `ownRoute` and what `/results` reports through
+   * `hasRoute`. Default: none, and a SIGNED-IN submit adds its own (server
+   * parity: only a signed-in row stores a route, score/routes.ts).
+   *
+   * Seeding the server's answer is not the same thing as seeding the device's:
+   * archive.spec.ts still drives the local route through a real play, because
+   * that is the half where "when is the route written" can be wrong.
+   */
+  serverRoutes?: Record<string, MoveDirection[]>;
   /** Wire-side "today" (ISO date) for the late computation. Specs that pin the
    * browser clock (page.clock.setFixedTime) MUST pass the matching date here,
    * otherwise the Node runner's real clock decides `late` and the spec's
@@ -57,6 +80,24 @@ export interface MockOptions {
 export interface MockHandle {
   /** Results recorded by POST /score/submit, keyed by date. */
   submitted: Map<string, ResultResponse>;
+  /**
+   * The routes the SERVER holds for the viewer, keyed by date — the store
+   * behind `/solution`'s `ownRoute` and `/results`' `hasRoute`.
+   *
+   * Writable by the spec on purpose. A signed-in submit fills it (server
+   * parity, below), so "the server holds the route" needs no seeding at all;
+   * deleting from it is how a spec reaches the state where the route exists
+   * NOWHERE — the only route state a real play cannot produce for a signed-in
+   * player, since playing is what creates one.
+   */
+  serverRoutes: Map<string, MoveDirection[]>;
+  /**
+   * Every request that fell through to the unmocked-endpoint 404, as
+   * `METHOD /endpoint`. A missed mock is otherwise invisible: the client
+   * swallows the failure and the run stays green while the behaviour under
+   * test never happens. Specs assert this is empty.
+   */
+  unmocked: string[];
 }
 
 export async function installMocks(
@@ -65,6 +106,10 @@ export async function installMocks(
   opts: MockOptions = {},
 ): Promise<MockHandle> {
   const submitted = new Map<string, ResultResponse>();
+  const serverRoutes = new Map<string, MoveDirection[]>(
+    Object.entries(opts.serverRoutes ?? {}),
+  );
+  const unmocked: string[] = [];
 
   await page.route('**/puzzles/*.json', (route) =>
     route.fulfill({ json: fixture.level }),
@@ -92,8 +137,19 @@ export async function installMocks(
       // its own request on the reveal instant, so anything arriving here has
       // cleared that half already.
       const result = submitted.get(date);
+      // The identity's OWN route rides along when the server holds one (R10).
+      // The key is OMITTED when it does not, exactly as the real route does:
+      // a date whose route was never recorded must look like one that has none
+      // to record (solution/routes.ts).
+      const ownRoute = serverRoutes.get(date);
       return result
-        ? route.fulfill({ json: { date, directions: fixture.directions } })
+        ? route.fulfill({
+            json: {
+              date,
+              directions: fixture.directions,
+              ...(ownRoute ? { ownRoute } : {}),
+            },
+          })
         : route.fulfill({
             status: 404,
             json: { code: 'not-found', message: 'no route', retryable: false },
@@ -121,19 +177,59 @@ export async function installMocks(
         ...(isBetaDate(body.date) ? {} : { streak: opts.streak ?? 1 }),
       };
       submitted.set(body.date, result);
+      /* Server parity, and the reason the signed-out case in archive.spec.ts
+       * still holds: ONLY a signed-in row stores the winning route
+       * (score/routes.ts `...(anonymous ? {} : { route: directions })`). An
+       * anonymous player's route stays on their device, so deleting the local
+       * key really does leave nothing anywhere. */
+      if (opts.signedIn) serverRoutes.set(body.date, body.directions);
       return route.fulfill({
         json: { ...result, anonId: 'ab'.repeat(16) },
       });
     }
     if (endpoint === '/results' && method === 'GET') {
       // Server parity: every listed row carries an explicit beta boolean
-      // derived from its date (KTD2/KTD3).
+      // derived from its date (KTD2/KTD3), and an explicit `hasRoute` over the
+      // viewer's own row (R19) — presence only, never the route itself. A row
+      // that pins `hasRoute` keeps its value; the rest read the store, so the
+      // flag cannot disagree with what /solution above would serve.
       return route.fulfill({
         json: (opts.resultsList ?? []).map((row) => ({
           ...row,
           beta: isBetaDate(row.date),
+          hasRoute: row.hasRoute ?? serverRoutes.has(row.date),
         })),
       });
+    }
+    if (endpoint === '/routes' && method === 'POST') {
+      /* Own-route recovery (R5). Session-gated like the real endpoint (KTD9):
+       * a signed-out offer is refused rather than quietly attached, so a spec
+       * that reaches here signed out fails on the behaviour instead of on the
+       * mock being more permissive than the server. */
+      if (!opts.signedIn) {
+        return route.fulfill({
+          status: 401,
+          json: { code: 'unauthenticated', message: 'sign-in required', retryable: false },
+        });
+      }
+      const body = route.request().postDataJSON() as RouteUploadRequest;
+      const offered = Array.isArray(body.routes) ? body.routes : [];
+      if (offered.length > MAX_ROUTE_UPLOAD_ENTRIES) {
+        return route.fulfill({
+          status: 400,
+          json: { code: 'bad-request', message: 'too many routes', retryable: false },
+        });
+      }
+      let attached = 0;
+      for (const offer of offered) {
+        // Only a date the identity already holds a result for can carry a
+        // route, and an existing route stands (R7) — so a re-send of the same
+        // payload returns the same count (KTD4).
+        if (!submitted.has(offer.date)) continue;
+        if (!serverRoutes.has(offer.date)) serverRoutes.set(offer.date, offer.directions);
+        attached += 1;
+      }
+      return route.fulfill({ json: { attached } satisfies RouteUploadResponse });
     }
     if (endpoint === '/me' && method === 'GET') {
       // Annotated for the same reason the leaderboard body below is: a bare
@@ -163,11 +259,12 @@ export async function installMocks(
     if (endpoint === '/beacon' && method === 'POST') {
       return route.fulfill({ status: 204, body: '' });
     }
+    unmocked.push(`${method} ${endpoint}`);
     return route.fulfill({
       status: 404,
       json: { code: 'unmocked-endpoint', message: `unmocked: ${method} ${endpoint}`, retryable: false },
     });
   });
 
-  return { submitted };
+  return { submitted, serverRoutes, unmocked };
 }
