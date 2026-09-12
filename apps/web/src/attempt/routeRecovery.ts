@@ -23,6 +23,9 @@
  *      already held server-side or attached to no result the identity holds —
  *      that is R22, the per-device step-down, and it needs no stored state
  *      because the answer is recomputed from data the view fetched anyway.
+ *   5. `judgedThisSession`, which ends it for the one futile case the list
+ *      cannot see: a right-length route the referee refuses. See that set's
+ *      own comment; it is in memory, so nothing is stored here either.
  */
 import { MAX_ROUTE_UPLOAD_ENTRIES, isRouteRecoveryOpen } from '@mowkoban/api-contract';
 import type { ResultListEntry } from '@mowkoban/api-contract';
@@ -30,6 +33,43 @@ import { fetchResults } from '../archive/api';
 import { uploadOwnRoutes } from './api';
 import { currentPuzzleDate } from './date';
 import { scanOwnRoutes } from './storage';
+
+/**
+ * Dates this page has already offered and had judged, so they are not offered
+ * again while it stays open.
+ *
+ * The results list closes R22 for two of the three ways an offer can be
+ * futile — a date the identity holds no result for, and a route whose length
+ * disagrees with the recorded move count — because both are answerable from
+ * data the view already fetched. It cannot close the third: a right-length
+ * route the referee refuses for an illegal replay or a differing wasted count.
+ * `hasRoute` never flips for such a date, so the filter below kept passing it
+ * and every Archive and Leaderboard mount re-sent it, for the window's entire
+ * run. That is the burden recovery was supposed to deactivate into.
+ *
+ * IN MEMORY, deliberately. The plan settled against per-device stored
+ * completion state (it would need invalidating on claim, and can go stale);
+ * this is neither stored nor persisted — it dies with the page, so a genuine
+ * retry costs one reload and nothing accumulates on the device.
+ *
+ * Filled only after the server has ANSWERED. A throw means no judgment was
+ * ever made — a dead network, a 500 — and those dates must stay offerable, or
+ * one bad request would strand them for the rest of the session.
+ */
+const judgedThisSession = new Set<string>();
+
+/**
+ * Clear the judged set between tests, the way `resetOverlaysForTest` clears
+ * its own module state (board/overlays.ts).
+ *
+ * A page gets one of these sets for its lifetime, which is the point; a test
+ * FILE would otherwise get one for all of its cases, and a date offered by an
+ * early case would go silently unoffered in a later one. That is a test
+ * leaking into its neighbour, not a behaviour worth asserting.
+ */
+export function resetRouteRecoveryForTest(): void {
+  judgedThisSession.clear();
+}
 
 export interface RouteRecoveryOptions {
   /** Whether a session exists. Both callers have already resolved this
@@ -103,6 +143,7 @@ export function recoverOwnRoutes(options: RouteRecoveryOptions): void {
          board this path has no other reason to load. */
       const offer = local
         .filter((route) => {
+          if (judgedThisSession.has(route.date)) return false;
           const entry = byDate.get(route.date);
           return entry !== undefined && !entry.hasRoute && route.directions.length === entry.moves;
         })
@@ -111,7 +152,24 @@ export function recoverOwnRoutes(options: RouteRecoveryOptions): void {
       // R22: nothing left to offer, so no request — not an empty one.
       if (offer.length === 0) return;
 
-      await uploadOwnRoutes({ routes: offer });
+      /* ONLY when the server answered. `uploadOwnRoutes` swallows its errors —
+       * correctly, nothing on screen depends on this — so the boolean is the
+       * only thing separating "refused" from "never arrived". Marking on the
+       * call instead of on the answer would let one dead network strand a
+       * recoverable route for the rest of the session: a silent permanent loss
+       * traded against a merely repeated request, which is the wrong way round.
+       *
+       * Judged, whatever the VERDICT was, because the response is a bare count
+       * that will not say which dates it refused. An accepted date drops out
+       * on its own next time — `hasRoute` flips — so what this actually
+       * retires is the refused one, which nothing else in the filter can see.
+       *
+       * It also unsticks the truncation: a device holding more than the cap
+       * now works through the rest on later mounts instead of re-sending the
+       * same newest slice into the same refusal. */
+      if (await uploadOwnRoutes({ routes: offer })) {
+        for (const route of offer) judgedThisSession.add(route.date);
+      }
     } catch {
       /* recovery is invisible: a failed one is retried on the next mount */
     }

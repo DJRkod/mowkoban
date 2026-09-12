@@ -481,7 +481,25 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     if (props.signedIn !== true) return undefined;
     if (!displayResult()) return undefined;
     if (ownRoute()) return undefined;
-    if (isBeforeLocalRouteStorage(props.date)) return OWN_ROUTE_HINT_NEVER_STORED;
+    /* The floor is a fact about WHEN THE RESULT WAS RECORDED; `props.date` is
+     * the puzzle's own date, which is a different thing. They agree for an
+     * on-time result — one recorded inside its own window, by definition —
+     * and part company for a LATE one, which is an archive run made on some
+     * later day that may well be after local route storage shipped. Keyed on
+     * the date alone, a pre-floor archive replay is told its route was never
+     * saved while the route sits on the device that is asking.
+     *
+     * The two possible errors are not symmetric. Reading RECOVERABLE when the
+     * route truly never existed costs the player one look at another device.
+     * Reading NEVER_STORED when it does exist tells them to stop looking for
+     * something they still have, and nothing later corrects it.
+     *
+     * So the floor now applies only where it can be trusted. A genuine
+     * day-after late submission made before the floor falls through to the
+     * recoverable wording, which is the smaller and self-correcting mistake. */
+    if (isBeforeLocalRouteStorage(props.date) && !displayResult()!.late) {
+      return OWN_ROUTE_HINT_NEVER_STORED;
+    }
     return isRouteRecoveryOpen(currentPuzzleDate())
       ? OWN_ROUTE_HINT_RECOVERABLE
       : OWN_ROUTE_HINT_STRANDED;

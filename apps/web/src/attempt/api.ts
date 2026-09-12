@@ -105,11 +105,27 @@ export function postAttemptStart(body: AttemptStartRequest): void {
  * The caller bounds `routes` to MAX_ROUTE_UPLOAD_ENTRIES before calling; this
  * is the transport, not the policy.
  */
-export async function uploadOwnRoutes(body: RouteUploadRequest): Promise<void> {
+/**
+ * Offer the server routes this device holds. Never throws, never surfaces.
+ *
+ * Resolves TRUE only when the server actually answered — which is not the same
+ * as "the routes attached". The response is a bare count that deliberately
+ * will not say which dates it refused, so the one thing a caller can learn
+ * here is whether a verdict was reached at all. `recoverOwnRoutes` needs
+ * exactly that to stop re-offering a route the referee keeps refusing, without
+ * also retiring one whose request died on a dead network.
+ *
+ * Same shape as `postAttemptMoves` above, for the same reason: swallowing the
+ * error is right, but swallowing the DISTINCTION is what turns a transient
+ * failure into a permanent one.
+ */
+export async function uploadOwnRoutes(body: RouteUploadRequest): Promise<boolean> {
   try {
-    await post('/routes', body);
+    const res = await post('/routes', body);
+    return res.ok;
   } catch {
     /* invisible by design: nothing on screen depends on this */
+    return false;
   }
 }
 

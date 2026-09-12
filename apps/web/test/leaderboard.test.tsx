@@ -10,6 +10,7 @@ import type {
   RouteUploadRequest,
 } from '@mowkoban/api-contract';
 import { LeaderboardView } from '../src/leaderboard/LeaderboardView';
+import { resetRouteRecoveryForTest } from '../src/attempt/routeRecovery';
 import { LeaderboardRow } from '../src/leaderboard/LeaderboardRow';
 
 type FetchCall = { url: string; init?: RequestInit };
@@ -80,8 +81,10 @@ function stubFetch() {
 beforeEach(() => {
   stubFetch();
   // Own-route recovery reads storage on mount, so a route left behind by one
-  // case must not become the next one's offer.
+  // case must not become the next one's offer. The judged-offers set is module
+  // state rather than storage, so clearing storage alone would not reach it.
   localStorage.clear();
+  resetRouteRecoveryForTest();
   window.location.hash = '#/friends';
   meResponse = { signedIn: true, user: { displayName: 'Mo Ward' } };
   boardResponse = { date: '2026-08-14', viewerPlayed: true, entries: [] };

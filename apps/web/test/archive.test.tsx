@@ -22,6 +22,7 @@ import { ArchiveView, SIGNED_IN_TIMEOUT_MS } from '../src/archive/ArchiveView';
 import { currentPuzzleDate, isRouteRevealed } from '../src/attempt/date';
 import { archiveDates } from '../src/archive/dates';
 import { resetOverlaysForTest } from '../src/board/overlays';
+import { resetRouteRecoveryForTest } from '../src/attempt/routeRecovery';
 
 /* Official-era fixture dates (post-launch; the list floors at 2026-08-17). */
 const TODAY = '2026-09-14';
@@ -58,6 +59,9 @@ let failBeacon: boolean;
 let routeUploads: RouteUploadRequest[];
 /** When set, every POST /routes rejects: recovery must never affect the view. */
 let failRouteUpload: boolean;
+/** Status for POST /routes. A 500 is a server that ANSWERED and declined to
+ * act, which the thrown-network knob above cannot stand in for. */
+let routeUploadStatus: number;
 /** When set, POST /routes stalls until released (nothing may wait on it). */
 let holdRouteUpload: { release: () => void } | null;
 /** When set, GET /me never answers - it settles only if the caller aborts it. */
@@ -96,6 +100,13 @@ function stubFetch() {
         if (holdRouteUpload) {
           await new Promise<void>((resolve) => {
             holdRouteUpload = { release: resolve };
+          });
+        }
+        if (routeUploadStatus !== 200) {
+          return response(routeUploadStatus, {
+            code: 'INTERNAL',
+            message: 'nope',
+            retryable: true,
           });
         }
         return response(200, { attached: body.routes.length });
@@ -163,6 +174,10 @@ beforeEach(() => {
   // Module state, so clearing storage alone would let one case's toggle reach
   // the next — and the route-reveal suite below depends on the default.
   resetOverlaysForTest();
+  // Same reason, one module over: the judged-offers set lives for a page's
+  // life, so without this an early case's offer would silently suppress a
+  // later case's.
+  resetRouteRecoveryForTest();
   window.location.hash = '#/archive';
   listEntries = [];
   failListOnce = false;
@@ -174,6 +189,7 @@ beforeEach(() => {
   failBeacon = false;
   routeUploads = [];
   failRouteUpload = false;
+  routeUploadStatus = 200;
   holdRouteUpload = null;
   holdMe = false;
   stubFetch();
@@ -1129,6 +1145,90 @@ describe('own-route recovery (U5: R5, R9, R17, R19, R20, R22)', () => {
     ]);
     // R19: the presence answer came from the list the view already fetched.
     expect(fetchCalls.filter((u) => u.includes('/results'))).toHaveLength(1);
+  });
+
+  /* The futility case the results list cannot see.
+   *
+   * The list closes R22 for a date the identity holds no result for, and for a
+   * route whose length disagrees with the recorded move count -- both are
+   * answerable from data the view already fetched. It cannot answer for a
+   * RIGHT-LENGTH route the referee refuses: an illegal replay, or a wasted
+   * count that disagrees. `hasRoute` never flips for such a date, so the
+   * filter kept passing it and every Archive and Leaderboard mount re-sent it,
+   * for the window's entire run. That is the burden recovery was meant to
+   * deactivate into, and no test could see it because no test mounted twice.
+   *
+   * The upload here SUCCEEDS and attaches nothing, which is exactly what a
+   * refusal looks like from the client: the response is a bare count and the
+   * endpoint deliberately will not say which dates it refused. */
+  it('R22: a route the server has already judged is not offered again this session', async () => {
+    signedIn = true;
+    // Right length for the recorded result, so the length term passes it.
+    listEntries = [playedEntry(YESTERDAY, false, 2)];
+    storeRoute(YESTERDAY, ['U', 'U']);
+
+    const first = renderArchive();
+    await first.findByTestId('archive-list');
+    await vi.waitFor(() => expect(routeUploads).toHaveLength(1));
+    expect(routeUploads[0]!.routes).toEqual([{ date: YESTERDAY, directions: ['U', 'U'] }]);
+
+    // The server answered and the route still did not attach -- which is all a
+    // refusal looks like from here, since the list still reports no route and
+    // the response will not say which dates it refused.
+    cleanup();
+    const second = renderArchive();
+    await second.findByTestId('archive-list');
+    await settle();
+
+    expect(routeUploads, 'the refused route was offered a second time').toHaveLength(1);
+  });
+
+  /* The other half: a FAILED upload was never judged, so those dates must stay
+     offerable. Suppressing on send rather than on answer would let one dead
+     request strand a recoverable route for the rest of the session -- a
+     silent, permanent loss to protect against a merely repeated one. */
+  it('R22: a route whose upload failed outright is still offered on the next mount', async () => {
+    signedIn = true;
+    failRouteUpload = true;
+    listEntries = [playedEntry(YESTERDAY, false, 2)];
+    storeRoute(YESTERDAY, ['U', 'U']);
+
+    const first = renderArchive();
+    await first.findByTestId('archive-list');
+    await vi.waitFor(() => expect(routeUploads).toHaveLength(1));
+
+    cleanup();
+    failRouteUpload = false;
+    const second = renderArchive();
+    await second.findByTestId('archive-list');
+    await vi.waitFor(() => expect(routeUploads).toHaveLength(2));
+
+    expect(routeUploads[1]!.routes).toEqual([{ date: YESTERDAY, directions: ['U', 'U'] }]);
+  });
+
+  /* The other half of "answered". A 5xx IS a response, so nothing throws and
+     the swallowing catch never runs -- but the server plainly did not judge
+     the offer, and retiring it here would lose a recoverable route to a
+     transient outage. This is the branch the thrown-network case cannot
+     reach: hard-code the upload to report success and that test stays green
+     while this one goes red. */
+  it('R22: a route whose upload the server answered with an error is offered again', async () => {
+    signedIn = true;
+    routeUploadStatus = 500;
+    listEntries = [playedEntry(YESTERDAY, false, 2)];
+    storeRoute(YESTERDAY, ['U', 'U']);
+
+    const first = renderArchive();
+    await first.findByTestId('archive-list');
+    await vi.waitFor(() => expect(routeUploads).toHaveLength(1));
+
+    cleanup();
+    routeUploadStatus = 200;
+    const second = renderArchive();
+    await second.findByTestId('archive-list');
+    await vi.waitFor(() => expect(routeUploads).toHaveLength(2));
+
+    expect(routeUploads[1]!.routes).toEqual([{ date: YESTERDAY, directions: ['U', 'U'] }]);
   });
 
   it('AE7/R22: when every local route is already marked present, no request is issued', async () => {

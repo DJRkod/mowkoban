@@ -1589,11 +1589,18 @@ describe('the own-route absence hint (R14-R16, R21)', () => {
   async function recapWithNoRoute(
     date: string,
     nowMs: number,
-    opts: { signedIn?: boolean | undefined } = {},
+    opts: { signedIn?: boolean | undefined; late?: boolean } = {},
   ) {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(nowMs));
-    resultResponse = { date, moves: 2, optimalMoves: 2, wasted: 0, timeMs: 70000, late: false };
+    resultResponse = {
+      date,
+      moves: 2,
+      optimalMoves: 2,
+      wasted: 0,
+      timeMs: 70000,
+      late: opts.late ?? false,
+    };
     solutionResponse = ['R', 'R'];
     const r = render(() => (
       <AttemptFlow date={date} signedIn={'signedIn' in opts ? opts.signedIn : true} />
@@ -1672,6 +1679,42 @@ describe('the own-route absence hint (R14-R16, R21)', () => {
     // Not the closed-window wording for a later date, which names the device.
     expect(r.getByTestId('own-route-hint').textContent).not.toBe(HINT_STRANDED);
     expect(r.getByTestId('own-route-hint').textContent).not.toMatch(/device/i);
+    expectOptimalToggleAlone(r);
+  });
+
+  /* The floor is a fact about WHEN THE RESULT WAS RECORDED, and the board's
+     date is not that. The two agree for an on-time result -- recorded inside
+     its own window by definition -- and diverge for a LATE one, which is an
+     archive run played on some later day that may be well after local route
+     storage shipped.
+
+     Both floor cases above seed `late: false`, so a check keyed on the date
+     alone passed every cell of the matrix while telling a whole class of
+     players their route was never saved -- with the route sitting in the
+     localStorage of the browser they were asking from. This is the cell that
+     distinguishes the two readings, and the asymmetry is why it matters: the
+     recoverable wording costs a wrong reader one look at another device, while
+     this wording tells them to stop looking for something they still have. */
+  it('AE16: a LATE pre-floor result is an archive run, so the floor does not claim it', async () => {
+    const r = await recapWithNoRoute(DATE, releaseInstantMs('2026-08-15') + 60_000, {
+      late: true,
+    });
+    expect(isRouteRecoveryOpen(currentPuzzleDate()), 'precondition: the window is open').toBe(true);
+
+    const hint = r.getByTestId('own-route-hint').textContent;
+    expect(hint).not.toBe(HINT_NEVER_STORED);
+    expect(hint).toBe(HINT_RECOVERABLE);
+    expectOptimalToggleAlone(r);
+  });
+
+  it('AE16: an ON-TIME pre-floor result still gets the floor wording', async () => {
+    // The control for the case above: same date, same instant, lateness the
+    // only difference -- so a fix that simply retired the floor would fail here.
+    const r = await recapWithNoRoute(DATE, releaseInstantMs('2026-08-15') + 60_000, {
+      late: false,
+    });
+
+    expect(r.getByTestId('own-route-hint').textContent).toBe(HINT_NEVER_STORED);
     expectOptimalToggleAlone(r);
   });
 

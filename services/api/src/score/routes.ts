@@ -951,9 +951,24 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
         );
       } catch (err) {
         if (!isConditionalCheckFailed(err)) throw err;
-        // The row went away, or a route landed, between the read and the
-        // write. Either way nothing was attached by THIS request.
-        return 'skipped';
+        /* The row went away, or a route landed, between the read and the
+         * write.
+         *
+         * `attached` counts the offered dates that CARRY the offered route
+         * once the request finishes (see RouteUploadResponse) — an end state,
+         * not a record of which request did the writing. So the losing side of
+         * a two-tab race that landed the SAME route has to answer the way the
+         * non-racing branch above answers it, or the documented per-date
+         * idempotency silently holds only when nothing raced.
+         *
+         * CONSISTENT, because this read decides a count against a write that
+         * just happened: an eventually-consistent replica can still be showing
+         * the pre-race absence, which would report the opposite of the truth.
+         * One extra read on the rare conditional-failure path — the submit
+         * path already pays exactly this cost for exactly this reason. */
+        const landed = await loadResult(ctx, identityId, offer.date, { consistent: true });
+        if (!landed?.route) return 'skipped';
+        return sameRoute(landed.route, offer.directions) ? 'accepted' : 'skipped';
       }
       return 'accepted';
     };

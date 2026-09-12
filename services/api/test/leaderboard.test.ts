@@ -38,6 +38,55 @@ function order(body: { entries: { displayName: string }[] }): string[] {
   return body.entries.map((e) => e.displayName);
 }
 
+describe('GET /leaderboard payload cost', () => {
+  /* A result row now carries the player's own route, and this board reads one
+   * row PER FRIEND every time it opens — so an unprojected Get multiplies a
+   * whole move sequence by the size of the board. `deriveStreak` and
+   * GET /results were given projections for exactly this reason; this read is
+   * their sibling and was missed.
+   *
+   * Asserted on the Get INPUT rather than on the returned entries, because the
+   * entries look identical either way: the route never reaches the response,
+   * it just rides the wire to get discarded. An assertion on output cannot
+   * fail when the projection is deleted, which makes it not a guard at all.
+   * See docs/solutions/best-practices/falsifiable-verification-guards.md. */
+  it('projects each per-friend result read to the fields the board rule uses', async () => {
+    const h = makeHarness();
+    const c = await friends(h, ['sub-b', 'Bo']);
+    seedResult(h.ddb, 'sub-a', TODAY, { moves: 12 });
+    seedResult(h.ddb, 'sub-b', TODAY, { moves: 10 });
+
+    const gets: Record<string, unknown>[] = [];
+    h.ddb.onOp((op) => {
+      if (op.type === 'get' && op.table === 'results') gets.push(op.input);
+    });
+    const res = await board(h, c['sub-a']!);
+    expect(res.status).toBe(200);
+
+    /* One projected read per board member -- the viewer included, since the
+       viewer is an entry too.
+       Counted rather than asserted over every `results` get, because the
+       route's gate read (score/holdsLiveResult.ts) hits this same table on the
+       same request and is a DIFFERENT call site: it also pulls a whole row to
+       answer a boolean, but projecting it is not this change -- a GetItem
+       projection matching none of an existing row's attributes can come back
+       with no Item at all, which would turn that gate into a permanent "no
+       result". So this pins the reads the board rule owns and leaves the gate
+       visibly unprojected rather than quietly sweeping it in. */
+    const projected = gets.filter((input) => input.ProjectionExpression !== undefined);
+    expect(projected).toHaveLength(res.body.entries.length);
+    for (const input of projected) {
+      const projection = String(input.ProjectionExpression);
+      expect(projection).toContain('moves');
+      expect(projection).toContain('optimalMoves');
+      expect(projection).toContain('timeMs');
+      expect(projection).toContain('late');
+      expect(projection).toContain('expiresAt');
+      expect(projection).not.toContain('route');
+    }
+  });
+});
+
 describe('GET /leaderboard ordering', () => {
   it('ranks by moves ascending with the viewer among them (AE1)', async () => {
     const h = makeHarness();

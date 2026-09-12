@@ -69,20 +69,32 @@ interface Fixture {
 async function fixture(): Promise<Fixture> {
   const logs: Record<string, unknown>[] = [];
   const h = makeHarness({ log: createLogger({ write: (line) => logs.push(line) }) });
-  for (const date of DATES) {
-    h.ddb.seed('bank', {
-      date,
-      kind: 'day',
-      level: gen.level,
-      solution: { cells: gen.solution.cells, directions: SOLUTION },
-      moves: gen.optimalMoves,
-      optimalMoves: gen.optimalMoves,
-    });
-  }
+  for (const date of DATES) seedBankDay(h, date);
   const cookie = await signIn(h, CREDENTIAL);
   const ops: FakeOp[] = [];
   h.ddb.onOp((op) => ops.push(op));
   return { h, cookie, logs, ops };
+}
+
+/** A bank day for `date` — the level every offer in this file replays against. */
+function seedBankDay(h: Harness, date: string): void {
+  h.ddb.seed('bank', {
+    date,
+    kind: 'day',
+    level: gen.level,
+    solution: { cells: gen.solution.cells, directions: SOLUTION },
+    moves: gen.optimalMoves,
+    optimalMoves: gen.optimalMoves,
+  });
+}
+
+/** `count` consecutive dates ending 2026-08-10 — deliberately clear of DATES,
+ * so a caller can seed its own span without colliding with the fixture's. */
+function spanOfDates(count: number): string[] {
+  const end = Date.parse('2026-08-10T00:00:00Z');
+  return Array.from({ length: count }, (_, i) =>
+    new Date(end - (count - 1 - i) * 86_400_000).toISOString().slice(0, 10),
+  );
 }
 
 /** Seed the identity's result row so SOLUTION is the route that produced it. */
@@ -305,6 +317,56 @@ describe('POST /routes: the referee refuses, and leaves the row alone', () => {
     expect(tally(logs)).toMatchObject({ offered: 1, accepted: 0, skipped: 1, rejected: 0 });
   });
 
+  /* The other side of that race, and the one the skip answer gets wrong.
+   *
+   * `attached` is defined (RouteUploadResponse) as the number of offered dates
+   * that CARRY the offered route once the request finishes — an END STATE, not
+   * a record of which request did the writing. The non-racing branch already
+   * honours that: an offer identical to what is stored counts as attached, so
+   * re-sending an accepted payload returns the same number. A conditional
+   * failure caused by an IDENTICAL concurrent route reaches the same end state
+   * by a different road, so it has to answer the same way — otherwise the
+   * documented per-date idempotency quietly holds only when nothing raced,
+   * which is exactly the condition nobody tests under.
+   *
+   * The sibling test above (a DIFFERENT route lands) must stay a skip. Both
+   * are here because one number cannot distinguish them without the re-read. */
+  it('counts an attach when the route that won the race is the one offered', async () => {
+    const { h, cookie, logs, ops } = await fixture();
+    seedMatching(h, D1);
+    const before = rowFor(h, D1)!;
+
+    // Same hook point as the sibling: the bank read is the window between the
+    // handler's results read and its conditional write.
+    let raced = false;
+    h.ddb.onOp((op) => {
+      if (raced || op.type !== 'get' || op.table !== 'bank') return;
+      if ((op.input.Key as { date?: string }).date !== D1) return;
+      raced = true;
+      h.ddb.seed('results', { ...before, route: SOLUTION });
+    });
+
+    const res = await upload(h, cookie, [{ date: D1, directions: SOLUTION }]);
+
+    expect(raced).toBe(true);
+    expect(res.body).toEqual({ attached: 1 });
+    // R7: the winner's route stands; this request wrote nothing.
+    expect(rowFor(h, D1)).toEqual({ ...before, route: SOLUTION });
+    expect(tally(logs)).toMatchObject({ offered: 1, accepted: 1, skipped: 0, rejected: 0 });
+    // The verdict comes from a CONSISTENT re-read, not from the stale first
+    // one — a replica still showing the pre-race absence would answer the
+    // opposite of the truth here.
+    expect(
+      ops.some(
+        (op) =>
+          op.type === 'get' &&
+          op.table === 'results' &&
+          op.input.ConsistentRead === true &&
+          (op.input.Key as { date?: string }).date === D1,
+      ),
+    ).toBe(true);
+  });
+
   it('skips a date the identity holds no result for, indistinguishably from a rejection', async () => {
     const { h, cookie, logs } = await fixture();
     seedMatching(h, D1, { wasted: SOLVED.wasted + 1 });
@@ -366,6 +428,72 @@ describe('POST /routes: bounds (R20)', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ attached: 1 });
     expect(ops.filter((op) => op.type === 'update' && op.table === 'results')).toHaveLength(1);
+  });
+
+  /* The chunk loop, which is the only part of this handler that is not
+   * straight-line.
+   *
+   * ROUTE_UPLOAD_CHUNK is 20 and offers run in slices of that size, with the
+   * counts accumulated across slices. Every other test here offers a handful
+   * of dates, and the cap test directly above offers 150 copies of ONE date,
+   * which the dedupe collapses to a single offer — so before this test the
+   * loop never reached a second iteration anywhere in the suite, and replacing
+   * the whole thing with a bare `await Promise.all(queue.map(attach))` left
+   * every assertion in the file green. A loop added to bound a Lambda's
+   * round-trip depth deserves better than a guard that cannot fail.
+   *
+   * 25 is the smallest payload that crosses the boundary AND leaves a partial
+   * second slice, which is where an off-by-one in the slice arithmetic drops
+   * or double-counts a date. */
+  it('attaches every date across more than one chunk', async () => {
+    const { h, cookie, logs, ops } = await fixture();
+    const dates = spanOfDates(25);
+    for (const date of dates) {
+      seedBankDay(h, date);
+      seedMatching(h, date);
+    }
+
+    const res = await upload(h, cookie, dates.map((date) => ({ date, directions: SOLUTION })));
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ attached: dates.length });
+    // Per-date, not just the total: a slice silently skipped would still leave
+    // a plausible-looking count if another slice double-counted.
+    for (const date of dates) expect(rowFor(h, date)!.route).toEqual(SOLUTION);
+    expect(ops.filter((op) => op.type === 'update' && op.table === 'results')).toHaveLength(
+      dates.length,
+    );
+    expect(tally(logs)).toMatchObject({
+      offered: dates.length,
+      accepted: dates.length,
+      skipped: 0,
+      rejected: 0,
+      over_cap: 0,
+    });
+
+    /* And the work was actually CHUNKED, not merely correct.
+     *
+     * Every assertion above would also pass against a bare
+     * `await Promise.all(queue.map(attach))` — same count, same rows, same
+     * tally — so on its own this test would still not defend the bound the
+     * loop exists to enforce. Each attach runs results-get -> bank-get ->
+     * update in sequence, so a slice of N issues N results-gets before its
+     * first bank-get. Unchunked, all 25 would go out before any bank read;
+     * chunked, the first slice closes at the chunk size and its bank reads
+     * begin while the remaining dates have not been touched.
+     *
+     * ROUTE_UPLOAD_CHUNK is module-private, so this asserts the property
+     * rather than the number: some results read happens AFTER a bank read,
+     * which is only possible if the queue was cut. */
+    const firstBankGet = ops.findIndex((op) => op.type === 'get' && op.table === 'bank');
+    const resultsGetsBefore = ops
+      .slice(0, firstBankGet)
+      .filter((op) => op.type === 'get' && op.table === 'results').length;
+    expect(firstBankGet).toBeGreaterThan(0);
+    expect(
+      resultsGetsBefore,
+      'every date was read before any replay: the queue was not chunked',
+    ).toBeLessThan(dates.length);
   });
 
   it('rejects an entry whose directions exceed the per-route bound', async () => {

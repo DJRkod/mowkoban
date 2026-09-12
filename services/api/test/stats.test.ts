@@ -347,6 +347,47 @@ describe('GET /streak', () => {
 });
 
 describe('GET /stats', () => {
+  /* The full-history walk is the HEAVIEST reader of the results table: it
+   * pages every official row for the identity rather than stopping at the
+   * first gap the way deriveStreak does. A result row now also carries the
+   * player's own route, so an unprojected walk drags a move sequence per row
+   * across the wire for the five fields HistoryRow declares.
+   *
+   * deriveStreak was given a projection for exactly this reason (see the
+   * sibling assertion above). This one is its heavier twin and was left
+   * behind. Asserted on the query INPUT, because the aggregates come out
+   * identical either way -- an output assertion here could never go red. */
+  it('projects the full-history walk, with the reserved word aliased', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    seedResult(h.ddb, 'sub-1', '2026-09-13', { moves: 10, optimalMoves: 10 });
+    seedResult(h.ddb, 'sub-1', '2026-09-14', { moves: 11, optimalMoves: 10 });
+
+    const inputs: Record<string, unknown>[] = [];
+    h.ddb.onQuery((table, input) => {
+      if (table === 'results') inputs.push(input);
+    });
+    const res = await call(h.app, 'GET', '/stats', { cookie });
+    expect(res.status).toBe(200);
+
+    // The streak derivation queries this table too; every one of them must be
+    // projected, so this asserts across all of them rather than picking one.
+    expect(inputs.length).toBeGreaterThan(0);
+    for (const input of inputs) {
+      expect(input.ExpressionAttributeNames).toMatchObject({ '#date': 'date' });
+      const projection = String(input.ProjectionExpression);
+      expect(projection).toContain('#date');
+      expect(projection).toContain('late');
+      expect(projection).toContain('expiresAt');
+      expect(projection).not.toContain('route');
+      // The alias exists to keep the bare reserved word off the wire.
+      expect(projection).not.toMatch(/(^|[\s,])date([\s,]|$)/);
+    }
+    // And the walk really did read the fields it aggregates on.
+    const history = inputs.find((i) => i.Limit === undefined);
+    expect(String(history?.ProjectionExpression)).toContain('optimalMoves');
+  });
+
   it('aggregates official results only: distribution buckets exact for a fixture history', async () => {
     const h = makeHarness();
     const cookie = await signIn(h);
