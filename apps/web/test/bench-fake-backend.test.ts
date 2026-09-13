@@ -183,29 +183,87 @@ describe('the own route', () => {
     expect(list.find((r: { date: string }) => r.date === PLAYED).hasRoute).toBe(false);
   });
 
-  it('attaches an offered route only to a date that already holds a result', async () => {
+  it('refuses an offer when nobody is signed in', async () => {
+    /* Server parity (KTD9): POST /routes requires a SESSION, never an anon id
+       -- an anonymous identity has no account for a route to follow, so there
+       is nothing an upload could attach to. The bench was the one backend that
+       accepted the offer anyway, which meant this branch had never been seen
+       on the screen an Owner vets changes against. */
     install({ size: 6, played: false, signedIn: false, archive: false });
     await submit(['U', 'D', 'L']);
 
     const res = await fetch(`${API_PREFIX}/routes`, {
       method: 'POST',
+      body: JSON.stringify({ routes: [{ date: PLAYED, directions: ['U', 'D', 'L'] }] }),
+    });
+
+    expect(res.status).toBe(401);
+    const solution = await (await fetch(`${API_PREFIX}/solution?date=${PLAYED}`)).json();
+    expect(solution.ownRoute).toBeUndefined();
+  });
+
+  it('attaches an offered route only to a date that already holds a result', async () => {
+    /* Signed in, against the SEEDED archive: those dates hold a result and no
+       route, which is the only state in which a fresh attach can happen -- a
+       signed-in submit stores its own route on the way past. */
+    install({ size: 6, played: false, signedIn: true, archive: true });
+    const list = (await (await fetch(`${API_PREFIX}/results`)).json()) as {
+      date: string;
+      moves: number;
+      hasRoute: boolean;
+    }[];
+    const target = list.find((r) => !r.hasRoute)!;
+    expect(target, 'fixture: the archive seed should hold a route-less result').toBeDefined();
+
+    // Length must equal the recorded move count or the referee refuses it.
+    const directions = Array.from({ length: target.moves }, () => 'U');
+    const res = await fetch(`${API_PREFIX}/routes`, {
+      method: 'POST',
       body: JSON.stringify({
         routes: [
-          { date: PLAYED, directions: ['U', 'D', 'L'] },
-          { date: '2026-08-29', directions: ['R'] }, // never played here
+          { date: target.date, directions },
+          { date: '2026-08-01', directions: ['R'] }, // never played here
         ],
       }),
     });
     expect(await res.json()).toEqual({ attached: 1 });
 
-    const solution = await (await fetch(`${API_PREFIX}/solution?date=${PLAYED}`)).json();
-    expect(solution.ownRoute).toEqual(['U', 'D', 'L']);
+    const solution = await (
+      await fetch(`${API_PREFIX}/solution?date=${target.date}`)
+    ).json();
+    expect(solution.ownRoute).toEqual(directions);
+
     // KTD4: re-sending the identical payload returns the identical count.
     const again = await fetch(`${API_PREFIX}/routes`, {
       method: 'POST',
-      body: JSON.stringify({ routes: [{ date: PLAYED, directions: ['U', 'D', 'L'] }] }),
+      body: JSON.stringify({ routes: [{ date: target.date, directions }] }),
     });
     expect(await again.json()).toEqual({ attached: 1 });
+  });
+
+  it('refuses an offer whose length disagrees with the recorded result', async () => {
+    /* The cheap half of the referee (R6). Without it the mock attached
+       whatever it was handed, so no bench run could ever show a refusal. */
+    install({ size: 6, played: false, signedIn: true, archive: true });
+    const list = (await (await fetch(`${API_PREFIX}/results`)).json()) as {
+      date: string;
+      moves: number;
+      hasRoute: boolean;
+    }[];
+    const target = list.find((r) => !r.hasRoute)!;
+
+    const res = await fetch(`${API_PREFIX}/routes`, {
+      method: 'POST',
+      body: JSON.stringify({
+        routes: [{ date: target.date, directions: Array.from({ length: target.moves + 1 }, () => 'U') }],
+      }),
+    });
+
+    expect(await res.json()).toEqual({ attached: 0 });
+    const solution = await (
+      await fetch(`${API_PREFIX}/solution?date=${target.date}`)
+    ).json();
+    expect(solution.ownRoute).toBeUndefined();
   });
 
   it('leaves the seeded archive days route-less, so the archived board renders unchanged', async () => {

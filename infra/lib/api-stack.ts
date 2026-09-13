@@ -5,6 +5,7 @@ import type * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as ssm from "aws-cdk-lib/aws-ssm";
 import type { Construct } from "constructs";
 import path from "node:path";
+import * as logs from "aws-cdk-lib/aws-logs";
 import { makeNodejsFunction, packageDir } from "./stub-fn";
 
 export interface ApiTables {
@@ -33,6 +34,10 @@ export interface ApiStackProps extends StackProps {
  */
 export class ApiStack extends Stack {
   readonly httpApi: apigwv2.HttpApi;
+  /** The API Lambda's log group, exposed so the jobs stack can put a metric
+   * filter on it. The alarm lives there because that is where the confirmed
+   * SNS action chain is; this stack only owns the logs. */
+  readonly apiLogGroup: logs.ILogGroup;
 
   constructor(scope: Construct, id: string, props: ApiStackProps) {
     super(scope, id, props);
@@ -109,6 +114,7 @@ export class ApiStack extends Stack {
         TABLE_COUNTERS: tables.counters.tableName,
       },
     });
+    this.apiLogGroup = apiFn.logGroup;
 
     // Least privilege: the API mutates six tables (grantReadWriteData also
     // covers the sessions byUserId GSI queries) but only ever GETs from the

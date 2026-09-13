@@ -161,8 +161,29 @@ export function mockApi(): Plugin {
             }
             let attached = 0;
             for (const offer of offered) {
-              if (!submitted.has(offer.date)) continue;
-              if (!serverRoutes.has(offer.date)) serverRoutes.set(offer.date, offer.directions);
+              const row = submitted.get(offer.date) as { moves?: number } | undefined;
+              if (!row) continue;
+        /* The referee, as far as a mock can go without replaying the level:
+         * the real endpoint accepts an offer only when it replays legally,
+         * completes the board, and yields exactly the recorded move AND wasted
+         * counts (R6). The move count is held here already, so the cheap half
+         * costs nothing; the wasted half would need the level and a replay, so
+         * an offer of the right length but the wrong path still attaches here
+         * where the server would refuse it.
+         *
+         * A mock that attaches whatever it is handed can never return a
+         * refusal, so no test built on it has ever seen one. */
+              if (offer.directions.length !== row.moves) continue;
+              const held = serverRoutes.get(offer.date);
+              if (held) {
+                // An existing route stands (R7). It counts as attached only
+                // when it IS the offer -- that is the per-date idempotency
+                // KTD4 asks for. A DIFFERENT stored route is a skip, or a
+                // resend would inflate the count the real server holds flat.
+                if (held.join('') === offer.directions.join('')) attached += 1;
+                continue;
+              }
+              serverRoutes.set(offer.date, offer.directions);
               attached += 1;
             }
             send(200, { attached } satisfies RouteUploadResponse);

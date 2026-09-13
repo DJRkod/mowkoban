@@ -258,28 +258,13 @@ export class FakeDdb {
 
     const names = input.ExpressionAttributeNames as Record<string, string> | undefined;
     const narrowed = this.narrowItem({ ...item }, this.parseProjection(expr, names));
-    if (Object.keys(narrowed).length === 0) {
-      /* THE CONTESTED CASE, DELIBERATELY NOT GUESSED.
-       *
-       * When a projection matches none of an existing row's attributes, real
-       * GetItem either returns an empty `Item` or omits `Item` altogether, and
-       * the two answers are not interchangeable: `holdsLiveResult` reads the
-       * presence of `Item` as "this identity holds a result", so the first
-       * keeps that gate working and the second silently closes it for every
-       * signed-in row.
-       *
-       * Nothing in this repo reaches here today -- every projection includes
-       * an attribute its rows always carry. Modelling a guess would hand that
-       * guess the authority of a passing test, which is exactly backwards for
-       * the one behaviour nobody has verified. So it fails loudly instead:
-       * settle the semantics against real DynamoDB, then encode the answer. */
-      throw new Error(
-        `FakeDdb: ProjectionExpression "${expr}" matched no attribute of an existing ` +
-          `row in "${table}". Real GetItem's behaviour here (empty Item vs no Item) is ` +
-          `unverified and load-bearing for holdsLiveResult -- verify it against DynamoDB ` +
-          `and encode the answer here before relying on a projection this narrow.`,
-      );
-    }
+    /* An existing row that matches none of the projected attributes still
+     * returns `Item`, empty -- it is the KEY not matching that omits `Item`
+     * ("If any of the requested attributes are not found, they do not appear
+     * in the result", GetItem API reference). The distinction is load-bearing:
+     * score/holdsLiveResult.ts reads the presence of `Item` as "this identity
+     * holds a result", so a fake that omitted `Item` here would report that
+     * gate as broken when it is not. */
     return Promise.resolve({ Item: narrowed });
   }
 

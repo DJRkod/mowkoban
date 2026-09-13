@@ -5,6 +5,7 @@ import type * as dynamodb from "aws-cdk-lib/aws-dynamodb";
 import * as events from "aws-cdk-lib/aws-events";
 import * as eventTargets from "aws-cdk-lib/aws-events-targets";
 import * as iam from "aws-cdk-lib/aws-iam";
+import * as logs from "aws-cdk-lib/aws-logs";
 import type * as s3 from "aws-cdk-lib/aws-s3";
 import * as sns from "aws-cdk-lib/aws-sns";
 import * as snsSubscriptions from "aws-cdk-lib/aws-sns-subscriptions";
@@ -17,6 +18,10 @@ export interface JobsStackProps extends StackProps {
   readonly bankTable: dynamodb.ITable;
   /** Puzzles bucket the publish job uploads puzzles/YYYY-MM-DD.json into. */
   readonly puzzlesBucket: s3.IBucket;
+  /** The API Lambda's log group. The route-upload alarm below reads its
+   * metric out of this log group, and the alarm lives in THIS stack because
+   * this is where the confirmed SNS action chain is. */
+  readonly apiLogGroup: logs.ILogGroup;
 }
 
 /**
@@ -174,6 +179,64 @@ export class JobsStack extends Stack {
       evaluationPeriods: 1,
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
       alarmDescription: "Estimated AWS charges exceeded the expected ceiling",
+    }));
+
+    /* Route-upload volume, watched for COST rather than correctness.
+     *
+     * POST /routes lets one signed-in caller ask the server to check up to 150
+     * dates, at roughly three DynamoDB operations each -- about 450 operations
+     * per request -- and there is no per-identity limit in front of it. Nothing
+     * is exposed (a caller can only touch their own rows), so the exposure is
+     * spend and contention, and the decision taken was to watch rather than
+     * throttle.
+     *
+     * All three legs, per the go-live lesson that produced a fully deployed,
+     * fully green, fully useless alarm set
+     * (docs/solutions/integration-issues/cloudwatch-alarms-no-actions-and-unemitted-metric.md):
+     *
+     *   (a) ACTION CHAIN -- notify() adds both alarm and OK actions to the same
+     *       topic every other alarm here uses, whose subscription was confirmed
+     *       by a human during go-live. Nothing new to verify.
+     *   (b) AN EMITTED METRIC -- a log metric filter, deliberately, rather than
+     *       a custom PutMetricData call. The `routes-uploaded` line already
+     *       exists, is already asserted by services/api/test/route-recovery
+     *       .test.ts, and CloudWatch derives the metric from the log data, so
+     *       there is no emitter to forget to call and no IAM grant to scope. A
+     *       filter on a line nothing writes yields no datapoints, which is why
+     *       (c) matters.
+     *   (c) MISSING DATA -- NOT_BREACHING, on purpose and in the opposite
+     *       direction from the depth alarms. Silence here is the HEALTHY state:
+     *       recovery is a bounded one-off, every device is meant to stop
+     *       offering, and the whole mechanism is deleted when the window
+     *       closes. An alarm that fired on "nobody is uploading" would page
+     *       about the feature working as designed.
+     *
+     * The threshold is a cost ceiling, not a behavioural one. One device makes
+     * at most a handful of requests per page load and stops once its dates are
+     * judged, so a sustained 300 requests in five minutes is either a client
+     * loop or someone leaning on the endpoint -- about 135,000 table
+     * operations in that window, which is where spend starts being worth an
+     * email. */
+    const routeUploads = new logs.MetricFilter(this, "RouteUploadFilter", {
+      logGroup: props.apiLogGroup,
+      metricNamespace: "Mowkoban",
+      metricName: "RouteUploadRequests",
+      // The API logs one JSON line per handled request; this matches the
+      // tally emitted by POST /routes and nothing else.
+      filterPattern: logs.FilterPattern.stringValue("$.event", "=", "routes-uploaded"),
+      metricValue: "1",
+    });
+    notify(new cloudwatch.Alarm(this, "RouteUploadVolumeAlarm", {
+      metric: routeUploads.metric({
+        statistic: "Sum",
+        period: Duration.minutes(5),
+      }),
+      threshold: 300,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      alarmDescription:
+        "Route-upload requests exceeded the expected ceiling; POST /routes has no per-identity limit",
     }));
 
     // Per-bucket spare-pool alarms: Monday–Saturday each serve one fixed

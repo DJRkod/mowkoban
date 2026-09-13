@@ -238,7 +238,16 @@ export async function installMocks(
          * offer of the right length but the wrong path still attaches here
          * where the server would refuse it. */
         if (offer.directions.length !== row.moves) continue;
-        if (!serverRoutes.has(offer.date)) serverRoutes.set(offer.date, offer.directions);
+        const held = serverRoutes.get(offer.date);
+        if (held) {
+          // Counts as attached only when the stored route IS the offer --
+          // KTD4's per-date idempotency. A DIFFERENT stored route is a skip on
+          // the real endpoint, so counting it here would let a resend inflate
+          // a number the server holds flat.
+          if (held.join('') === offer.directions.join('')) attached += 1;
+          continue;
+        }
+        serverRoutes.set(offer.date, offer.directions);
         attached += 1;
       }
       return route.fulfill({ json: { attached } satisfies RouteUploadResponse });

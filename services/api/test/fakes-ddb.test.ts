@@ -84,20 +84,15 @@ describe('FakeDdb: GetItem projections', () => {
     expect(res.Item).toBeUndefined();
   });
 
-  /* The case nobody has verified against real DynamoDB: an existing row that
-   * carries none of the projected attributes. Real GetItem either returns an
-   * empty `Item` or omits `Item`, and holdsLiveResult reads Item's PRESENCE as
-   * "this identity holds a result" — so the two answers are the difference
-   * between that gate working and silently closing for every signed-in player.
-   *
-   * The fake refuses to pick one. Modelling a guess would give the guess the
-   * authority of a passing test, which is backwards for the one behaviour that
-   * has never been checked. Nothing in the repo reaches this today; it is a
-   * tripwire for the change that would. */
-  it('refuses to guess when a projection matches nothing on an existing row', async () => {
-    await expect(get(seeded(), { ProjectionExpression: 'expiresAt' })).rejects.toThrow(
-      /matched no attribute/i,
-    );
+  /* The case that decides whether a projection can safely be used on a gate
+   * that reads Item's PRESENCE rather than its contents (score/holdsLiveResult
+   * .ts). Per the GetItem API reference, only a non-matching KEY omits `Item`;
+   * an existing row whose projected attributes are all absent still returns
+   * one, empty. Pinned here because the whole gate rests on it. */
+  it('returns an empty Item for an existing row that matches no projected attribute', async () => {
+    const res = await get(seeded(), { ProjectionExpression: 'expiresAt' });
+    expect(res.Item).toBeDefined();
+    expect(res.Item).toEqual({});
   });
 
   it('rejects a projection token it does not model rather than passing it through', async () => {

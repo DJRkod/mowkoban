@@ -63,29 +63,36 @@ describe('GET /leaderboard payload cost', () => {
     const res = await board(h, c['sub-a']!);
     expect(res.status).toBe(200);
 
-    /* One projected read per board member -- the viewer included, since the
-       viewer is an entry too.
-       Counted rather than asserted over every `results` get, because the
-       route's gate read (score/holdsLiveResult.ts) hits this same table on the
-       same request and is a DIFFERENT call site: it also pulls a whole row to
-       answer a boolean, and it is deliberately left unprojected. See the note
-       on that function for why, and for what is not known. This assertion pins
-       the reads the board rule owns and leaves the gate visibly out rather
-       than quietly sweeping it in. */
-    const projected = gets.filter((input) => input.ProjectionExpression !== undefined);
-    expect(projected).toHaveLength(res.body.entries.length);
-    for (const input of projected) {
-      /* The exact attribute SET, not substrings. `toContain('moves')` is
-         satisfied by the `moves` inside `optimalMoves`, so the obvious form of
-         this assertion survives deleting `moves` from the projection -- a
-         guard that cannot fail for the field most likely to be dropped.
-         Equality also subsumes a separate not.toContain('route'). */
-      expect(
-        String(input.ProjectionExpression)
-          .split(',')
-          .map((token) => token.trim())
-          .sort(),
-      ).toEqual(['expiresAt', 'late', 'moves', 'optimalMoves', 'timeMs']);
+    /* EVERY read of the results table on this request is projected -- there is
+       no longer an unprojected one to exclude. Two shapes reach this table:
+       the board rule's per-member read (score/boardResult.ts), and the route
+       reveal gate (score/holdsLiveResult.ts), which asks a boolean and now
+       names `createdAt` purely so its reply can never be empty.
+
+       Asserted as exact attribute SETS, not substrings. `toContain('moves')`
+       is satisfied by the `moves` inside `optimalMoves`, so the obvious form
+       of this assertion survives deleting `moves` from the projection -- a
+       guard that cannot fail for the field most likely to be dropped.
+       Equality also subsumes a separate not.toContain('route'). */
+    const attrsOf = (input: Record<string, unknown>): string[] =>
+      String(input.ProjectionExpression)
+        .split(',')
+        .map((token) => token.trim())
+        .sort();
+
+    expect(gets.every((input) => input.ProjectionExpression !== undefined)).toBe(true);
+
+    const boardReads = gets.filter((input) => attrsOf(input).includes('timeMs'));
+    expect(boardReads).toHaveLength(res.body.entries.length);
+    for (const input of boardReads) {
+      expect(attrsOf(input)).toEqual(['expiresAt', 'late', 'moves', 'optimalMoves', 'timeMs']);
+    }
+
+    // The gate read: a boolean's worth of row, and never the route.
+    const gateReads = gets.filter((input) => !attrsOf(input).includes('timeMs'));
+    expect(gateReads.length).toBeGreaterThan(0);
+    for (const input of gateReads) {
+      expect(attrsOf(input)).toEqual(['createdAt', 'expiresAt']);
     }
   });
 

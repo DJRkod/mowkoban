@@ -412,6 +412,16 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
          * request that escaped to the live API. Acceptance mirrors the real
          * rule: only a date already holding a result takes a route, an
          * existing route stands (R7), and the reply is a bare count. */
+        // Server parity: the endpoint requires a SESSION (KTD9), never an
+        // anon id -- an anonymous identity has no account for a route to
+        // follow. Without this the bench was the one backend that would
+        // accept an offer nobody was signed in to make.
+        if (!scenario.signedIn) {
+          return json(
+            { code: 'unauthenticated', message: 'sign-in required', retryable: false },
+            401,
+          );
+        }
         const body = JSON.parse(String(init?.body ?? '{}')) as RouteUploadRequest;
         const offered = Array.isArray(body.routes) ? body.routes : [];
         if (offered.length > MAX_ROUTE_UPLOAD_ENTRIES) {
@@ -422,8 +432,27 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
         }
         let attached = 0;
         for (const offer of offered) {
-          if (!submitted.has(offer.date)) continue;
-          if (!serverRoutes.has(offer.date)) serverRoutes.set(offer.date, offer.directions);
+          const row = submitted.get(offer.date);
+        /* The referee, as far as a mock can go without replaying the level:
+         * the real endpoint accepts an offer only when it replays legally,
+         * completes the board, and yields exactly the recorded move AND wasted
+         * counts (R6). The move count is held here already, so the cheap half
+         * costs nothing; the wasted half would need the level and a replay, so
+         * an offer of the right length but the wrong path still attaches here
+         * where the server would refuse it.
+         *
+         * A mock that attaches whatever it is handed can never return a
+         * refusal, so no test built on it has ever seen one. */
+          if (!row || offer.directions.length !== row.moves) continue;
+          const held = serverRoutes.get(offer.date);
+          if (held) {
+            // An existing route stands (R7), and counts as attached only when
+            // it IS the offer (KTD4's per-date idempotency). A different
+            // stored route is a skip.
+            if (held.join('') === offer.directions.join('')) attached += 1;
+            continue;
+          }
+          serverRoutes.set(offer.date, offer.directions);
           attached += 1;
         }
         return json({ attached } satisfies RouteUploadResponse);
