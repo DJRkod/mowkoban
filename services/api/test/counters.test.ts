@@ -234,6 +234,45 @@ describe('POST /beacon kind visit (server-side day-2 detection)', () => {
     expect(counter(h, `day2#${TODAY}`)?.['count']).toBe(1); // marker blocked the repeat
   });
 
+  /* A result row carries the move sequence that produced it, and this walk
+     reads two fields to answer one yes/no. The row it lands on is the OLDEST
+     the identity holds -- exactly the row route recovery backfills a route
+     onto -- so an unprojected read here gets heavier as recovery succeeds.
+
+     Two halves, both needed. The INPUT assertion is what goes red if the
+     projection is dropped: the beacon's behaviour is identical either way, so
+     an output assertion could never catch it. The BEHAVIOUR assertion is what
+     goes red if the projection omits a field the walk reads -- a real guard
+     only because the fake narrows Query results rather than returning whole
+     rows. */
+  it('reads the first-result probe without its stored route', async () => {
+    const h = makeHarness();
+    seedResult(h.ddb, ANON, YESTERDAY, { route: ['U', 'R', 'D'] });
+
+    const inputs: Record<string, unknown>[] = [];
+    h.ddb.onQuery((table, input) => {
+      if (table === 'results') inputs.push(input);
+    });
+    const res = await call(h.app, 'POST', '/beacon', {
+      body: { kind: 'visit' },
+      headers: { 'x-anon-id': ANON },
+    });
+
+    // The day-2 decision still lands correctly on the narrowed row.
+    expect(res.status).toBe(200);
+    expect(counter(h, `day2#${TODAY}`)?.['count']).toBe(1);
+
+    expect(inputs).toHaveLength(1);
+    const projection = String(inputs[0]!.ProjectionExpression);
+    expect(inputs[0]!.ProjectionExpression, 'the probe must project the row').toBeDefined();
+    expect(inputs[0]!.ExpressionAttributeNames).toMatchObject({ '#date': 'date' });
+    expect(projection.split(',').map((t) => t.trim()).sort()).toEqual(['#date', 'expiresAt']);
+    // The row really did carry a route for the projection to leave behind.
+    expect(
+      h.ddb.items('results').find((r) => r.date === YESTERDAY)!.route,
+    ).toEqual(['U', 'R', 'D']);
+  });
+
   it('works for a signed-in identity via the session cookie', async () => {
     const h = makeHarness();
     const cookie = await signIn(h, 'ok:sub-1:Mo Ward');

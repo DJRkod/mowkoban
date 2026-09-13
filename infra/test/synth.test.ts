@@ -494,7 +494,28 @@ describe("jobs stack", () => {
   it("derives the route-upload metric from the API log group", () => {
     templates.jobs.resourceCountIs("AWS::Logs::MetricFilter", 1);
     templates.jobs.hasResourceProperties("AWS::Logs::MetricFilter", {
-      FilterPattern: '{ $.event = "routes-uploaded" }',
+      /* A TERM pattern, and the assertion says so on purpose.
+       *
+       * The first version of this filter used `{ $.event = "routes-uploaded" }`
+       * and could never match: a JSON filter pattern requires the STORED log
+       * event to be valid JSON, and the Node runtime's default Text format
+       * prefixes every console line with `<timestamp>	<requestId>	INFO	`.
+       * Pinning the literal string here means a well-meaning "improvement"
+       * back to a JSON selector fails this test instead of silently retiring
+       * the alarm. See the comment on the filter itself in jobs-stack.ts. */
+      FilterPattern: '"routes-uploaded"',
+      /* WHICH log group, not just that a filter exists. Without this the
+       * filter could be attached to either of the jobs stack's OWN log groups
+       * -- the publish and recalibrate functions both have one -- and every
+       * other assertion here would still pass while the alarm watched a
+       * stream that never carries a route upload.
+       *
+       * An Fn::ImportValue naming both the API stack and ApiFn's log group is
+       * the shape a cross-stack reference to the right group takes; a
+       * same-stack mistake would render as a plain Ref and fail here. */
+      LogGroupName: Match.objectLike({
+        "Fn::ImportValue": Match.stringLikeRegexp("MowkobanApi.*ApiFnLogs"),
+      }),
       MetricTransformations: [
         Match.objectLike({
           MetricNamespace: "Mowkoban",

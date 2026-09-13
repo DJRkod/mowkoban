@@ -221,9 +221,35 @@ export class JobsStack extends Stack {
       logGroup: props.apiLogGroup,
       metricNamespace: "Mowkoban",
       metricName: "RouteUploadRequests",
-      // The API logs one JSON line per handled request; this matches the
-      // tally emitted by POST /routes and nothing else.
-      filterPattern: logs.FilterPattern.stringValue("$.event", "=", "routes-uploaded"),
+      /* A TERM match, not a JSON one -- and this is the whole reason the first
+       * version of this alarm could never fire.
+       *
+       * The API does log one JSON object per request (lib/log.ts writes
+       * `console.log(JSON.stringify(line))`), so `{ $.event = "routes-uploaded" }`
+       * looks obviously right. It is not. A JSON filter pattern applies only
+       * when the STORED LOG EVENT is itself valid JSON, and under the Node
+       * runtime's default Text log format the event CloudWatch stores is
+       *
+       *     <timestamp>	<requestId>	INFO	{"level":"info","event":"routes-uploaded",...}
+       *
+       * -- the runtime's own prefix, wrapped around our JSON. That is not
+       * parseable as JSON, so `$.event` never resolves and the filter matches
+       * nothing, forever, silently. Switching the function to JSON log format
+       * does not rescue the selector either: Lambda then nests the
+       * already-stringified line under `message` as a STRING, so `$.event`
+       * still does not exist at the top level.
+       *
+       * A quoted term matches the substring anywhere in the event text, so it
+       * survives any prefix the runtime adds. `routes-uploaded` is an event
+       * name that appears nowhere else in the API's output, which is what
+       * makes the cheap form precise enough. It deliberately matches BOTH
+       * emission sites -- the post-loop tally and the over-cap rejection --
+       * because both are route-upload requests and this is a volume alarm.
+       *
+       * Verify before trusting, rather than reasoning about it twice:
+       *   aws logs test-metric-filter --filter-pattern '"routes-uploaded"'        *     --log-event-messages '<a real prefixed line>'
+       * A non-empty `matches` array is the proof; an empty one is the bug. */
+      filterPattern: logs.FilterPattern.literal('"routes-uploaded"'),
       metricValue: "1",
     });
     notify(new cloudwatch.Alarm(this, "RouteUploadVolumeAlarm", {
