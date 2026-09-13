@@ -5,6 +5,19 @@ import { render, cleanup, fireEvent } from '@solidjs/testing-library';
 import type { MeResponse } from '@mowkoban/api-contract';
 import { AccountView } from '../src/account/AccountView';
 import { ANON_KEY as ANON_ID_STORAGE_KEY } from '../src/attempt/storage';
+import { clearJudgedRoutes } from '../src/attempt/routeRecovery';
+
+/* Own-route recovery keeps a page-lifetime set of dates the server has already
+   judged, keyed by DATE alone -- local route keys are device-wide, so the set
+   says nothing about which account filled it. Sign-out refreshes rather than
+   reloading, so the module survives an account switch and would silently
+   suppress the next account's offers. These tests pin the wiring, not the
+   mechanism: the clear itself is exercised by the recovery suites. */
+vi.mock('../src/attempt/routeRecovery', () => ({
+  clearJudgedRoutes: vi.fn(),
+  recoverOwnRoutes: vi.fn(),
+}));
+const clearJudged = vi.mocked(clearJudgedRoutes);
 
 type FetchCall = { url: string; init?: RequestInit };
 
@@ -344,6 +357,27 @@ describe('AccountView signed in', () => {
     await findByTestId('gis-button'); // back to signed-out state
     const call = fetchCalls.find((c) => c.url.endsWith('/auth/logout'))!;
     expect(call.init?.method).toBe('POST');
+  });
+
+  it('forgets judged recovery dates on sign-out', async () => {
+    clearJudged.mockClear();
+    const { findByRole, findByTestId } = render(() => <AccountView />);
+    fireEvent.click(await findByRole('button', { name: /sign out/i }));
+    await findByTestId('gis-button');
+
+    expect(clearJudged).toHaveBeenCalled();
+  });
+
+  it('forgets judged recovery dates when a new identity signs in', async () => {
+    clearJudged.mockClear();
+    meResponse = { signedIn: false };
+    const { findByTestId } = render(() => <AccountView />);
+    await findByTestId('gis-button');
+    await vi.waitFor(() => expect(initialize).toHaveBeenCalled());
+    const callback = initialize.mock.calls[0]![0].callback as (r: { credential: string }) => void;
+    callback({ credential: 'tok-abc' });
+
+    await vi.waitFor(() => expect(clearJudged).toHaveBeenCalled());
   });
 
   it('does NOT call the delete endpoint on first activation of Delete account', async () => {

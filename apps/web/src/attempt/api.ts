@@ -94,30 +94,26 @@ export function postAttemptStart(body: AttemptStartRequest): void {
 
 /**
  * Offer this device's local routes for dates the server holds none for
- * (R5, own-route recovery).
+ * (R5, own-route recovery). Never throws, never surfaces.
  *
  * Swallows everything, like the rest of this module — but for a stronger
  * reason than the readers above. The player never asked for this and is never
- * told it happened (R9), so there is nobody to report a failure TO: the offer
- * is simply made again on the next Archive or Leaderboard mount, and stops
- * being made at all once the server reports the routes as held (R22).
+ * told it happened (R9), so there is nobody to report a failure TO.
  *
- * The caller bounds `routes` to MAX_ROUTE_UPLOAD_ENTRIES before calling; this
- * is the transport, not the policy.
- */
-/**
- * Offer the server routes this device holds. Never throws, never surfaces.
- *
- * Resolves TRUE only when the server actually answered — which is not the same
+ * Resolves TRUE only when the server actually ANSWERED, which is not the same
  * as "the routes attached". The response is a bare count that deliberately
  * will not say which dates it refused, so the one thing a caller can learn
  * here is whether a verdict was reached at all. `recoverOwnRoutes` needs
- * exactly that to stop re-offering a route the referee keeps refusing, without
- * also retiring one whose request died on a dead network.
+ * exactly that to stop re-offering a route the referee keeps refusing (R22)
+ * without also retiring one whose request died on a dead network — the offer
+ * is simply made again on the next Archive or Leaderboard mount.
  *
  * Same shape as `postAttemptMoves` above, for the same reason: swallowing the
  * error is right, but swallowing the DISTINCTION is what turns a transient
  * failure into a permanent one.
+ *
+ * The caller bounds `routes` to MAX_ROUTE_UPLOAD_ENTRIES before calling; this
+ * is the transport, not the policy.
  */
 export async function uploadOwnRoutes(body: RouteUploadRequest): Promise<boolean> {
   try {

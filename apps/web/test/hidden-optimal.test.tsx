@@ -31,6 +31,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup } from '@solidjs/testing-library';
 import { VIEW_NAMES, type ViewName } from '../src/router';
 import { DEFAULT_VIEWS } from '../src/app';
+import { clearJudgedRoutes } from '../src/attempt/routeRecovery';
 
 /** The date under test. The viewing identity holds NO result for it. */
 const D = '2026-08-14';
@@ -157,6 +158,11 @@ function serialized(container: HTMLElement): string {
 
 beforeEach(() => {
   window.location.hash = '#/';
+  /* This suite mounts LeaderboardView, which fires own-route recovery, and
+     recovery keeps module-level state for the page's lifetime. Without this a
+     date judged by one case would go silently unoffered in a later one -- the
+     same reason archive.test.tsx and leaderboard.test.tsx clear it. */
+  clearJudgedRoutes();
 });
 
 afterEach(() => {

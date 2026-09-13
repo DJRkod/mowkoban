@@ -22,7 +22,7 @@ import { ArchiveView, SIGNED_IN_TIMEOUT_MS } from '../src/archive/ArchiveView';
 import { currentPuzzleDate, isRouteRevealed } from '../src/attempt/date';
 import { archiveDates } from '../src/archive/dates';
 import { resetOverlaysForTest } from '../src/board/overlays';
-import { resetRouteRecoveryForTest } from '../src/attempt/routeRecovery';
+import { clearJudgedRoutes } from '../src/attempt/routeRecovery';
 
 /* Official-era fixture dates (post-launch; the list floors at 2026-08-17). */
 const TODAY = '2026-09-14';
@@ -177,7 +177,7 @@ beforeEach(() => {
   // Same reason, one module over: the judged-offers set lives for a page's
   // life, so without this an early case's offer would silently suppress a
   // later case's.
-  resetRouteRecoveryForTest();
+  clearJudgedRoutes();
   window.location.hash = '#/archive';
   listEntries = [];
   failListOnce = false;
@@ -1203,6 +1203,34 @@ describe('own-route recovery (U5: R5, R9, R17, R19, R20, R22)', () => {
     await second.findByTestId('archive-list');
     await vi.waitFor(() => expect(routeUploads).toHaveLength(2));
 
+    expect(routeUploads[1]!.routes).toEqual([{ date: YESTERDAY, directions: ['U', 'U'] }]);
+  });
+
+  /* The mechanism behind the identity-boundary clear that AccountView wires up
+     (account.test.tsx pins the wiring). The judged set is keyed by date alone,
+     so it says nothing about WHICH account filled it -- clearing it has to put
+     the device back to offering, or a second account on the same page would be
+     silently skipped for every date the first one sent. */
+  it('R22: clearing the judged set puts a date back in the offer', async () => {
+    signedIn = true;
+    listEntries = [playedEntry(YESTERDAY, false, 2)];
+    storeRoute(YESTERDAY, ['U', 'U']);
+
+    const first = renderArchive();
+    await first.findByTestId('archive-list');
+    await vi.waitFor(() => expect(routeUploads).toHaveLength(1));
+
+    cleanup();
+    const second = renderArchive();
+    await second.findByTestId('archive-list');
+    await settle();
+    expect(routeUploads, 'precondition: the date is retired').toHaveLength(1);
+
+    cleanup();
+    clearJudgedRoutes();
+    const third = renderArchive();
+    await third.findByTestId('archive-list');
+    await vi.waitFor(() => expect(routeUploads).toHaveLength(2));
     expect(routeUploads[1]!.routes).toEqual([{ date: YESTERDAY, directions: ['U', 'U'] }]);
   });
 

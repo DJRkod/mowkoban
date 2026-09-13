@@ -19,13 +19,15 @@
  *   2. signed in, because an anonymous player's routes stay on their device
  *      (KTD5) and the endpoint requires a session anyway (KTD9).
  *   3. the local scan, which ends the whole path when this device holds none.
- *   4. the results list, which ends it when every local route is either
+ *   4. `judgedThisSession`, for the one futile case the list below cannot see:
+ *      a right-length route the referee refuses. Above the list because the
+ *      list costs a paginated round trip and this costs a lookup. In memory,
+ *      so nothing is stored here either, and cleared at every identity
+ *      boundary — see `clearJudgedRoutes`.
+ *   5. the results list, which ends it when every local route is either
  *      already held server-side or attached to no result the identity holds —
  *      that is R22, the per-device step-down, and it needs no stored state
  *      because the answer is recomputed from data the view fetched anyway.
- *   5. `judgedThisSession`, which ends it for the one futile case the list
- *      cannot see: a right-length route the referee refuses. See that set's
- *      own comment; it is in memory, so nothing is stored here either.
  */
 import { MAX_ROUTE_UPLOAD_ENTRIES, isRouteRecoveryOpen } from '@mowkoban/api-contract';
 import type { ResultListEntry } from '@mowkoban/api-contract';
@@ -59,15 +61,22 @@ import { scanOwnRoutes } from './storage';
 const judgedThisSession = new Set<string>();
 
 /**
- * Clear the judged set between tests, the way `resetOverlaysForTest` clears
- * its own module state (board/overlays.ts).
+ * Forget every judged date. Call this at an IDENTITY BOUNDARY — sign-in,
+ * sign-out, account deletion — and in tests between cases.
  *
- * A page gets one of these sets for its lifetime, which is the point; a test
- * FILE would otherwise get one for all of its cases, and a date offered by an
- * early case would go silently unoffered in a later one. That is a test
- * leaking into its neighbour, not a behaviour worth asserting.
+ * Not a test hook. The set is keyed by date alone, because the offer filter
+ * only ever asks "has this date been judged", and dates are device-wide:
+ * `scanOwnRoutes` enumerates the same `mowkoban:route:` keys whoever is signed
+ * in. So without this, one account's judged dates silently suppress the next
+ * account's offers for the rest of the page's life — sign-out calls `refresh`,
+ * not a reload, so the module never re-initialises.
+ *
+ * The test suites call it for the narrower reason `resetOverlaysForTest` does
+ * (board/overlays.ts): a test FILE would otherwise share one set across all of
+ * its cases. Same function, because a production clear and a test clear that
+ * can drift apart is two bugs waiting rather than one.
  */
-export function resetRouteRecoveryForTest(): void {
+export function clearJudgedRoutes(): void {
   judgedThisSession.clear();
 }
 
@@ -98,7 +107,13 @@ export function recoverOwnRoutes(options: RouteRecoveryOptions): void {
 
   void (async () => {
     try {
-      const local = scanOwnRoutes();
+      /* The judged filter runs HERE, above the results fetch, not inside the
+       * offer filter below. `fetchResults` is a full paginated read of the
+       * identity's history, and the Leaderboard passes no list of its own — so
+       * asking it first meant a round trip on every mount even when this page
+       * had already had every date it holds judged. The cheapest guard goes
+       * first, exactly as the window check sits above the storage read. */
+      const local = scanOwnRoutes().filter((route) => !judgedThisSession.has(route.date));
       if (local.length === 0) return;
 
       /* `fetchResults` THROWS by design (archive/api.ts) so the Archive can
@@ -143,7 +158,6 @@ export function recoverOwnRoutes(options: RouteRecoveryOptions): void {
          board this path has no other reason to load. */
       const offer = local
         .filter((route) => {
-          if (judgedThisSession.has(route.date)) return false;
           const entry = byDate.get(route.date);
           return entry !== undefined && !entry.hasRoute && route.directions.length === entry.moves;
         })

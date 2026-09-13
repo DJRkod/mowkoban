@@ -10,7 +10,7 @@ import type {
   RouteUploadRequest,
 } from '@mowkoban/api-contract';
 import { LeaderboardView } from '../src/leaderboard/LeaderboardView';
-import { resetRouteRecoveryForTest } from '../src/attempt/routeRecovery';
+import { clearJudgedRoutes } from '../src/attempt/routeRecovery';
 import { LeaderboardRow } from '../src/leaderboard/LeaderboardRow';
 
 type FetchCall = { url: string; init?: RequestInit };
@@ -84,7 +84,7 @@ beforeEach(() => {
   // case must not become the next one's offer. The judged-offers set is module
   // state rather than storage, so clearing storage alone would not reach it.
   localStorage.clear();
-  resetRouteRecoveryForTest();
+  clearJudgedRoutes();
   window.location.hash = '#/friends';
   meResponse = { signedIn: true, user: { displayName: 'Mo Ward' } };
   boardResponse = { date: '2026-08-14', viewerPlayed: true, entries: [] };
@@ -761,6 +761,36 @@ describe('LeaderboardView own-route recovery (U5: R5, R9, R17)', () => {
     await vi.waitFor(() => expect(routeUploads).toHaveLength(1));
 
     expect(routeUploads[0]!.routes).toEqual([{ date: '2026-09-12', directions: ['R', 'R'] }]);
+  });
+
+  /* R22's cost half, and it only bites HERE. The Archive hands recovery the
+     results list it already fetched to render; the Leaderboard has no use for
+     that list and makes recovery fetch it -- a full paginated read on every
+     mount. So the judged set has to be consulted BEFORE that fetch, not inside
+     the offer filter after it.
+
+     Asserted on /results calls, not on uploads: the upload already stops once
+     a date is judged, which is exactly why the wasted round trip went
+     unnoticed. (An earlier version of this test sat in the Archive suite,
+     where recovery never calls fetchResults at all, and so could not fail.) */
+  it('R22: a second mount with every date judged fetches no results list', async () => {
+    listEntries = [{ date: '2026-09-12', moves: 2, optimalMoves: 2, late: false, hasRoute: false }];
+    storeRoute('2026-09-12', ['R', 'R']);
+
+    const first = render(() => <LeaderboardView />);
+    await first.findByTestId('invite-link');
+    await vi.waitFor(() => expect(routeUploads).toHaveLength(1));
+    const before = calls('/results').length;
+    expect(before).toBeGreaterThan(0);
+
+    cleanup();
+    const second = render(() => <LeaderboardView />);
+    await second.findByTestId('invite-link');
+    await settle();
+
+    // Nothing left to offer, so nothing to look up: no second round trip.
+    expect(calls('/results').length).toBe(before);
+    expect(routeUploads).toHaveLength(1);
   });
 
   it('R17: with the window closed, mounting the Leaderboard issues no offer', async () => {

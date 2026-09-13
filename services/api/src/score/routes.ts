@@ -198,13 +198,33 @@ async function loadResult(
    * recovery path). Ordinary display reads stay eventually consistent — they
    * only render what is already recorded, so a replica lagging by milliseconds
    * changes nothing a player can observe. */
-  opts: { consistent?: boolean } = {},
+  opts: { consistent?: boolean; excludeRoute?: boolean } = {},
 ): Promise<ResultItem | undefined> {
   const res = await ctx.ddb.send(
     new GetCommand({
       TableName: ctx.config.tables.results,
       Key: { identityId, date },
       ...(opts.consistent ? { ConsistentRead: true } : {}),
+      /* `excludeRoute` for the callers that read a result to DESCRIBE it. A
+       * row now carries the move sequence that produced it, and a recap load
+       * drags the whole thing across the wire to build a response that never
+       * mentions it -- the same waste `deriveStreak`, `GET /results` and the
+       * board read were each given a projection to avoid.
+       *
+       * Stated as every field EXCEPT `route` rather than as the fields each
+       * caller happens to read, because this helper is shared: a caller that
+       * later reads one more field would otherwise get `undefined` at a
+       * distance, with no type error. Only `route` is ever worth omitting, and
+       * only the two POST /routes call sites need it.
+       *
+       * `date` is a DynamoDB reserved word and travels aliased. */
+      ...(opts.excludeRoute
+        ? {
+            ProjectionExpression:
+              'identityId, #date, moves, optimalMoves, wasted, timeMs, late, flagged, attemptId, createdAt, expiresAt',
+            ExpressionAttributeNames: { '#date': 'date' },
+          }
+        : {}),
     }),
   );
   return liveItem(res.Item as ResultItem | undefined, ctx.now());
@@ -593,7 +613,10 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
       // caused this conditional-check failure — and a stale "absent" answer
       // sends the loser down the replacement path, re-running bumpAggregate and
       // double-counting one human into the floor's denominator.
-      const stored = await loadResult(ctx, identityId, date, { consistent: true });
+      const stored = await loadResult(ctx, identityId, date, {
+        consistent: true,
+        excludeRoute: true,
+      });
       if (stored) {
         if (stored.attemptId === attemptId) {
           // Idempotent resubmission after a lost response: same score, no
@@ -772,7 +795,9 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
     // Anonymous identity travels in the x-anon-id header (documented in the
     // contract); ignored when a session is present (KTD10).
     const identityId = await resolveIdentity(ctx);
-    const stored = identityId ? await loadResult(ctx, identityId, date) : undefined;
+    const stored = identityId
+      ? await loadResult(ctx, identityId, date, { excludeRoute: true })
+      : undefined;
     if (!stored) throw new ApiFailure(404, 'not-found', 'no result for that date', false);
     // U13: the recap screen reads the streak straight off this response —
     // except for beta results, which make no streak claim (KTD3).

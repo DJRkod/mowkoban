@@ -68,22 +68,53 @@ describe('GET /leaderboard payload cost', () => {
        Counted rather than asserted over every `results` get, because the
        route's gate read (score/holdsLiveResult.ts) hits this same table on the
        same request and is a DIFFERENT call site: it also pulls a whole row to
-       answer a boolean, but projecting it is not this change -- a GetItem
-       projection matching none of an existing row's attributes can come back
-       with no Item at all, which would turn that gate into a permanent "no
-       result". So this pins the reads the board rule owns and leaves the gate
-       visibly unprojected rather than quietly sweeping it in. */
+       answer a boolean, and it is deliberately left unprojected. See the note
+       on that function for why, and for what is not known. This assertion pins
+       the reads the board rule owns and leaves the gate visibly out rather
+       than quietly sweeping it in. */
     const projected = gets.filter((input) => input.ProjectionExpression !== undefined);
     expect(projected).toHaveLength(res.body.entries.length);
     for (const input of projected) {
-      const projection = String(input.ProjectionExpression);
-      expect(projection).toContain('moves');
-      expect(projection).toContain('optimalMoves');
-      expect(projection).toContain('timeMs');
-      expect(projection).toContain('late');
-      expect(projection).toContain('expiresAt');
-      expect(projection).not.toContain('route');
+      /* The exact attribute SET, not substrings. `toContain('moves')` is
+         satisfied by the `moves` inside `optimalMoves`, so the obvious form of
+         this assertion survives deleting `moves` from the projection -- a
+         guard that cannot fail for the field most likely to be dropped.
+         Equality also subsumes a separate not.toContain('route'). */
+      expect(
+        String(input.ProjectionExpression)
+          .split(',')
+          .map((token) => token.trim())
+          .sort(),
+      ).toEqual(['expiresAt', 'late', 'moves', 'optimalMoves', 'timeMs']);
     }
+  });
+
+  /* The other half, and the one the request-shape assertion above cannot make:
+     that the projected row still satisfies the board rule. This is only a real
+     guard now that the fake applies ProjectionExpression on Get -- before, it
+     returned the whole row regardless and a projection missing `timeMs` would
+     have rendered a correct board in every test and an empty one in
+     production. */
+  it('renders a full board entry from the projected row alone', async () => {
+    const h = makeHarness();
+    const c = await friends(h, ['sub-b', 'Bo']);
+    seedResult(h.ddb, 'sub-a', TODAY, { moves: 12, optimalMoves: 10, timeMs: 61_000 });
+    seedResult(h.ddb, 'sub-b', TODAY, {
+      moves: 10,
+      optimalMoves: 10,
+      timeMs: 42_000,
+      // The attribute the projection exists to leave behind.
+      route: ['U', 'R', 'D'],
+    });
+
+    const res = await board(h, c['sub-a']!);
+    expect(res.status).toBe(200);
+
+    const bo = res.body.entries.find((e: { displayName: string }) => e.displayName === 'Bo');
+    expect(bo.result).toEqual({ moves: 10, optimalMoves: 10, timeMs: 42_000 });
+    expect(bo.late).toBe(false);
+    expect('route' in bo).toBe(false);
+    expect(JSON.stringify(res.body)).not.toContain('"U"');
   });
 });
 

@@ -804,6 +804,48 @@ describe('GET /result', () => {
     expect(res.body).not.toHaveProperty('solution');
   });
 
+  /* A result row carries the move sequence that produced it, and this handler
+     builds a response that never mentions it -- so an unprojected read drags a
+     whole route across the wire on every recap load. deriveStreak, GET /results
+     and the friends board each got a projection for exactly this; this reader
+     was the one left behind.
+
+     Two halves, and both are needed. The INPUT assertion is what goes red if
+     the projection is dropped (the response is built field by field and looks
+     identical either way). The RESPONSE assertion is what goes red if the
+     projection omits a field the handler reads -- a real guard only because
+     the fake now narrows Get results rather than returning the whole row. */
+  it('reads the result row without its stored route', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+
+    const gets: Record<string, unknown>[] = [];
+    h.ddb.onOp((op) => {
+      if (op.type === 'get' && op.table === 'results') gets.push(op.input);
+    });
+    const res = await call(h.app, 'GET', '/result', { query: { date: TODAY }, cookie });
+
+    expect(res.status).toBe(200);
+    // Every field the handler puts on the wire survived the narrowing.
+    expect(res.body).toMatchObject({
+      date: TODAY,
+      moves: SOLUTION.length,
+      optimalMoves: gen.optimalMoves,
+      wasted: 0,
+      late: false,
+    });
+    expect(JSON.stringify(res.body)).not.toContain('"U"');
+
+    expect(gets).toHaveLength(1);
+    const projection = String(gets[0]!.ProjectionExpression);
+    expect(projection).not.toContain('route');
+    expect(gets[0]!.ExpressionAttributeNames).toMatchObject({ '#date': 'date' });
+    // The submit path stored one, so the row really does have a route to omit.
+    const row = h.ddb.items('results').find((r) => r.date === TODAY);
+    expect(row!.route).toEqual(SOLUTION);
+  });
+
   it('resolves an anonymous identity via the x-anon-id header', async () => {
     const h = makeHarness();
     const submit = await call(h.app, 'POST', '/score/submit', { body: submitBody() });

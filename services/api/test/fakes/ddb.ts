@@ -245,7 +245,77 @@ export class FakeDdb {
     this.maybeFail({ type: 'get', table, input });
     const t = this.mustTable(table);
     const item = t.rows.get(this.keyOf(t.def, input.Key as Item));
-    return Promise.resolve(item ? { Item: { ...item } } : {});
+    if (!item) return Promise.resolve({});
+
+    /* Get applies ProjectionExpression too, and for the same reason Query
+     * does: a fake that honours a projection on one command and ignores it on
+     * the other agrees with production on half the call sites. Before this,
+     * the only GetItem projection in the repo (score/boardResult.ts) was
+     * pinned solely by asserting the request string, so a projection that
+     * dropped a field its caller reads would have passed every test. */
+    const expr = input.ProjectionExpression as string | undefined;
+    if (expr === undefined) return Promise.resolve({ Item: { ...item } });
+
+    const names = input.ExpressionAttributeNames as Record<string, string> | undefined;
+    const narrowed = this.narrowItem({ ...item }, this.parseProjection(expr, names));
+    if (Object.keys(narrowed).length === 0) {
+      /* THE CONTESTED CASE, DELIBERATELY NOT GUESSED.
+       *
+       * When a projection matches none of an existing row's attributes, real
+       * GetItem either returns an empty `Item` or omits `Item` altogether, and
+       * the two answers are not interchangeable: `holdsLiveResult` reads the
+       * presence of `Item` as "this identity holds a result", so the first
+       * keeps that gate working and the second silently closes it for every
+       * signed-in row.
+       *
+       * Nothing in this repo reaches here today -- every projection includes
+       * an attribute its rows always carry. Modelling a guess would hand that
+       * guess the authority of a passing test, which is exactly backwards for
+       * the one behaviour nobody has verified. So it fails loudly instead:
+       * settle the semantics against real DynamoDB, then encode the answer. */
+      throw new Error(
+        `FakeDdb: ProjectionExpression "${expr}" matched no attribute of an existing ` +
+          `row in "${table}". Real GetItem's behaviour here (empty Item vs no Item) is ` +
+          `unverified and load-bearing for holdsLiveResult -- verify it against DynamoDB ` +
+          `and encode the answer here before relying on a projection this narrow.`,
+      );
+    }
+    return Promise.resolve({ Item: narrowed });
+  }
+
+  /** Parse a ProjectionExpression into the attributes (and optional single
+   * list index) it asks for. Shared by Query and Get so the two cannot drift. */
+  private parseProjection(
+    expr: string,
+    names: Record<string, string> | undefined,
+  ): { attr: string; index?: number }[] {
+    return expr.split(',').map((raw) => {
+      const token = raw.trim();
+      const m = /^([#\w]+)(?:\[(\d+)\])?$/.exec(token);
+      if (!m) {
+        throw new Error(`FakeDdb: unsupported ProjectionExpression token: ${token}`);
+      }
+      const attr = resolveName(m[1]!, names);
+      return m[2] === undefined ? { attr } : { attr, index: Number(m[2]) };
+    });
+  }
+
+  /** Narrow one item to a parsed projection. An index past the end of a list
+   * (or a non-list) omits the attribute entirely, which is the presence
+   * convention `route[0]` relies on. */
+  private narrowItem(item: Item, wanted: { attr: string; index?: number }[]): Item {
+    const narrowed: Item = {};
+    for (const { attr, index } of wanted) {
+      const value = item[attr];
+      if (value === undefined) continue;
+      if (index === undefined) {
+        narrowed[attr] = value;
+      } else if (Array.isArray(value) && index < value.length) {
+        // One element comes back, still under the attribute's own name.
+        narrowed[attr] = [value[index]];
+      }
+    }
+    return narrowed;
   }
 
   private doPut(input: Record<string, unknown>) {
@@ -417,18 +487,8 @@ export class FakeDdb {
      * keys are unaffected by a projection that omits them, exactly as in real
      * DynamoDB. */
     const projectionExpr = input.ProjectionExpression as string | undefined;
-    let wantedAttrs: { attr: string; index?: number }[] | undefined;
-    if (projectionExpr !== undefined) {
-      wantedAttrs = projectionExpr.split(',').map((raw) => {
-        const token = raw.trim();
-        const m = /^([#\w]+)(?:\[(\d+)\])?$/.exec(token);
-        if (!m) {
-          throw new Error(`FakeDdb: unsupported ProjectionExpression token: ${token}`);
-        }
-        const attr = resolveName(m[1]!, names);
-        return m[2] === undefined ? { attr } : { attr, index: Number(m[2]) };
-      });
-    }
+    const wantedAttrs =
+      projectionExpr === undefined ? undefined : this.parseProjection(projectionExpr, names);
 
     const projected = matches.map((i) => {
       const out: Item = {};
@@ -438,19 +498,7 @@ export class FakeDdb {
         for (const a of keyAttrs) if (i[a] !== undefined) out[a] = i[a];
       }
       if (wantedAttrs === undefined) return out;
-      const narrowed: Item = {};
-      for (const { attr, index } of wantedAttrs) {
-        const value = out[attr];
-        if (value === undefined) continue;
-        if (index === undefined) {
-          narrowed[attr] = value;
-        } else if (Array.isArray(value) && index < value.length) {
-          // One element comes back, still under the attribute's own name.
-          narrowed[attr] = [value[index]];
-        }
-        // An index past the end (or a non-list) omits the attribute entirely.
-      }
-      return narrowed;
+      return this.narrowItem(out, wantedAttrs);
     });
     for (const l of this.queryListeners) l(table, input, projected.length);
     return Promise.resolve({
