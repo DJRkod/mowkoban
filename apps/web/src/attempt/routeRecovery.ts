@@ -81,8 +81,9 @@ export function clearJudgedRoutes(): void {
 }
 
 export interface RouteRecoveryOptions {
-  /** Whether a session exists. Both callers have already resolved this
-   * through `fetchSignedIn`, so recovery adds no round trip of its own. */
+  /** Whether a session exists. Every caller has already resolved this
+   * through `fetchSignedIn` -- the Archive list, the Archive day view and the
+   * Leaderboard -- so recovery adds no round trip of its own. */
   signedIn: boolean;
   /**
    * The identity's results, when the caller already holds them — the Archive

@@ -37,6 +37,19 @@ const SITE_ORIGIN = 'https://mowkoban.test';
 const NOW = Date.parse('2026-09-14T12:00:00Z');
 const TODAY = '2026-09-14';
 
+/** A ProjectionExpression as the exact attribute set it asks for.
+ *
+ * Projections are asserted as SETS rather than with `toContain`, because
+ * substring matching cannot tell a term from a sibling that contains it:
+ * `toContain('moves')` is satisfied by `optimalMoves`, so that form survives
+ * deleting the very field it names. Same helper shape as stats.test.ts.
+ */
+const attrsOf = (projection: string): string[] =>
+  projection
+    .split(',')
+    .map((token) => token.trim())
+    .sort();
+
 /** The deploy-configured suppression boundary these tests run against.
  *
  * A test-local value, NOT imported from the source — the production value now
@@ -1033,11 +1046,19 @@ describe('GET /results (U14 archive listing)', () => {
     const input = inputs[0]!;
     expect(input.ExpressionAttributeNames).toMatchObject({ '#date': 'date' });
     const projection = String(input.ProjectionExpression);
-    expect(projection).toContain('#date');
-    expect(projection).toContain('moves');
-    expect(projection).toContain('optimalMoves');
-    expect(projection).toContain('late');
-    expect(projection).toContain('expiresAt'); // liveItem's TTL check
+    /* An exact attribute SET, not a bag of substrings. `toContain('moves')` is
+       satisfied by the `moves` inside `optimalMoves`, so the obvious form of
+       this assertion stays green with `moves` deleted from the projection --
+       a guard that cannot fail for the field most likely to be dropped.
+       `expiresAt` is liveItem's TTL check. Mirrors leaderboard.test.ts. */
+    expect(attrsOf(projection)).toEqual([
+      '#date',
+      'expiresAt',
+      'late',
+      'moves',
+      'optimalMoves',
+      'route[0]',
+    ]);
     // Presence, not payload: the indexed path, never the bare attribute.
     expect(projection).toContain('route[0]');
     expect(projection).not.toMatch(/(^|[\s,])route([\s,]|$)/);

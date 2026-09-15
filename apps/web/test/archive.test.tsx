@@ -1271,9 +1271,10 @@ describe('own-route recovery (U5: R5, R9, R17, R19, R20, R22)', () => {
    * player owned showed nothing, with no way to trigger the transfer from the
    * screen they were staring at.
    *
-   * Every other case in this describe reaches the day through the list, so the
-   * list had always mounted first and this gap was invisible. Opening the hash
-   * BEFORE render is the whole point of the test. */
+   * Every other case in this describe mounts the list branch and stops there
+   * -- none of them opens a day at all -- so the trigger always fired and this
+   * gap was invisible. Opening the hash BEFORE render is the whole point of
+   * the test. */
   it('R5: an archive day opened directly still offers this device its routes', async () => {
     signedIn = true;
     listEntries = [playedEntry(YESTERDAY, false, 2)];

@@ -763,6 +763,39 @@ describe('LeaderboardView own-route recovery (U5: R5, R9, R17)', () => {
     expect(routeUploads[0]!.routes).toEqual([{ date: '2026-09-12', directions: ['R', 'R'] }]);
   });
 
+  /* The invite landing is deliberately NOT a trigger -- it is a confirmation
+     step, not the board, and the reasoning is written at the call site in
+     LeaderboardView.tsx. This case exists to make that a decision rather than
+     an omission.
+
+     LeaderboardView is the same shape that produced the PR #48 defect: one
+     route, two mutually exclusive components, and the only recovery trigger
+     inside one of them. There the asymmetry was an accident and nothing failed
+     when it was missed, because every test navigated in through the sibling
+     that carried the trigger. Until now nothing distinguished this exclusion
+     from that one. An invite link is by definition a URL opened cold on
+     whatever device read the message, which makes it the likeliest direct
+     entry in the app -- so if the exclusion is ever revisited, it should be
+     because someone changed this assertion, not because nobody noticed.
+
+     Falsified by adding recoverOwnRoutes to InviteLanding's onMount: this
+     turns red, the sibling case above stays green. */
+  it('R5/KTD5: the invite landing deliberately offers nothing', async () => {
+    listEntries = [{ date: '2026-09-12', moves: 2, optimalMoves: 2, late: false, hasRoute: false }];
+    storeRoute('2026-09-12', ['R', 'R']);
+    window.location.hash = `#/friends/invite/${TOKEN}`;
+
+    const r = render(() => <LeaderboardView />);
+    await r.findByText('Alice');
+    await settle();
+
+    expect(routeUploads).toHaveLength(0);
+    // And the offer really was available to make -- otherwise this passes for
+    // the wrong reason on any tree where the window is shut or the fixture is
+    // empty, which is the failure mode this whole file is about.
+    expect(localStorage.getItem('mowkoban:route:2026-09-12')).not.toBeNull();
+  });
+
   /* R22's cost half, and it only bites HERE. The Archive hands recovery the
      results list it already fetched to render; the Leaderboard has no use for
      that list and makes recovery fetch it -- a full paginated read on every
