@@ -27,6 +27,19 @@ const SITE_ORIGIN = 'https://mowkoban.test';
 const NOW = Date.parse('2026-09-14T12:00:00Z');
 const TODAY = '2026-09-14';
 
+/** A ProjectionExpression as the exact attribute set it asks for.
+ *
+ * Projections are asserted as SETS rather than with `toContain`, because
+ * substring matching cannot tell a term from a sibling that contains it:
+ * `toContain('moves')` is satisfied by `optimalMoves`, so that form survives
+ * deleting the very field it names. Same helper shape as leaderboard.test.ts.
+ */
+const attrsOf = (projection: string): string[] =>
+  projection
+    .split(',')
+    .map((token) => token.trim())
+    .sort();
+
 const config: ApiConfig = {
   googleClientId: 'test-client-id.apps.googleusercontent.com',
   siteOrigins: [SITE_ORIGIN],
@@ -261,9 +274,7 @@ describe('streak derivation', () => {
     const input = inputs[0]!;
     expect(input.ExpressionAttributeNames).toMatchObject({ '#date': 'date' });
     const projection = String(input.ProjectionExpression);
-    expect(projection).toContain('#date');
-    expect(projection).toContain('late');
-    expect(projection).toContain('expiresAt');
+    expect(attrsOf(projection)).toEqual(['#date', 'expiresAt', 'late']);
     // The alias exists to keep the bare reserved word off the wire.
     expect(projection).not.toMatch(/(^|[\s,])date([\s,]|$)/);
   });
@@ -376,16 +387,24 @@ describe('GET /stats', () => {
     for (const input of inputs) {
       expect(input.ExpressionAttributeNames).toMatchObject({ '#date': 'date' });
       const projection = String(input.ProjectionExpression);
-      expect(projection).toContain('#date');
-      expect(projection).toContain('late');
-      expect(projection).toContain('expiresAt');
-      expect(projection).not.toContain('route');
+      /* Two different projections reach this table on one /stats call: the
+         history walk (no Limit) reads the fields it aggregates on, the streak
+         derivation (paged, so Limit is set) reads only what it needs to find
+         the gap. Asserted exactly, per branch -- a shared subset would be
+         satisfied by either one and pin neither. */
+      expect(attrsOf(projection)).toEqual(
+        input.Limit === undefined
+          ? ['#date', 'expiresAt', 'late', 'moves', 'optimalMoves']
+          : ['#date', 'expiresAt', 'late'],
+      );
+      expect(attrsOf(projection)).not.toContain('route');
       // The alias exists to keep the bare reserved word off the wire.
       expect(projection).not.toMatch(/(^|[\s,])date([\s,]|$)/);
     }
-    // And the walk really did read the fields it aggregates on.
-    const history = inputs.find((i) => i.Limit === undefined);
-    expect(String(history?.ProjectionExpression)).toContain('optimalMoves');
+    /* The history branch above only runs if a history query happened at all;
+       without this, a /stats that somehow issued only streak queries would
+       satisfy every assertion in the loop. */
+    expect(inputs.some((i) => i.Limit === undefined)).toBe(true);
   });
 
   it('aggregates official results only: distribution buckets exact for a fixture history', async () => {

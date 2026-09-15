@@ -221,34 +221,50 @@ export class JobsStack extends Stack {
       logGroup: props.apiLogGroup,
       metricNamespace: "Mowkoban",
       metricName: "RouteUploadRequests",
-      /* A TERM match, not a JSON one -- and this is the whole reason the first
-       * version of this alarm could never fire.
+      /* A TERM match, not a JSON one -- and the reason is not the one this
+       * comment used to give.
        *
-       * The API does log one JSON object per request (lib/log.ts writes
-       * `console.log(JSON.stringify(line))`), so `{ $.event = "routes-uploaded" }`
-       * looks obviously right. It is not. A JSON filter pattern applies only
-       * when the STORED LOG EVENT is itself valid JSON, and under the Node
-       * runtime's default Text log format the event CloudWatch stores is
+       * The first version of this filter used `{ $.event = "routes-uploaded" }`.
+       * Three reviewers flagged it as unable to ever match, three cleared it,
+       * and the tie was broken toward the flaggers on a mechanism that sounded
+       * airtight: a JSON filter pattern applies only when the STORED log event
+       * is valid JSON, and under the Node runtime's default Text format the
+       * event CloudWatch stores is the runtime's own prefix wrapped around our
+       * line:
        *
        *     <timestamp>	<requestId>	INFO	{"level":"info","event":"routes-uploaded",...}
        *
-       * -- the runtime's own prefix, wrapped around our JSON. That is not
-       * parseable as JSON, so `$.event` never resolves and the filter matches
-       * nothing, forever, silently. Switching the function to JSON log format
-       * does not rescue the selector either: Lambda then nests the
-       * already-stringified line under `message` as a STRING, so `$.event`
-       * still does not exist at the top level.
+       * That mechanism was never observed, only reasoned about. When it finally
+       * was, against a realistically prefixed line with a control line that had
+       * to NOT match, the JSON pattern matched fine. The explanation this
+       * comment carried for three weeks was false. See
+       * docs/solutions/workflow-issues/reviewer-agreement-is-not-evidence-about-an-external-system.md.
        *
-       * A quoted term matches the substring anywhere in the event text, so it
-       * survives any prefix the runtime adds. `routes-uploaded` is an event
-       * name that appears nowhere else in the API's output, which is what
-       * makes the cheap form precise enough. It deliberately matches BOTH
-       * emission sites -- the post-loop tally and the over-cap rejection --
-       * because both are route-upload requests and this is a volume alarm.
+       * The term form stays, on the grounds that actually hold: it is correct
+       * under BOTH readings of the question above, it survives any prefix the
+       * runtime adds, and `routes-uploaded` appears nowhere else in the API's
+       * output, which is what makes the cheap form precise enough. It
+       * deliberately matches both emission sites -- the post-loop tally and the
+       * over-cap rejection -- because both are route-upload requests and this
+       * is a volume alarm. Leg (b) is also proven live now rather than by
+       * inference: RouteUploadRequests carried real datapoints during the
+       * 2026-09-15 incident.
        *
-       * Verify before trusting, rather than reasoning about it twice:
-       *   aws logs test-metric-filter --filter-pattern '"routes-uploaded"'        *     --log-event-messages '<a real prefixed line>'
-       * A non-empty `matches` array is the proof; an empty one is the bug. */
+       * Note what leg (b) does NOT establish for a log-derived metric. The
+       * emitter always exists -- it is the log line -- so "something emits it"
+       * is satisfied by construction and proves nothing. The live question is
+       * whether the PATTERN matches what the emitter writes, and only one thing
+       * answers that:
+       *
+       *   aws logs test-metric-filter --filter-pattern '"routes-uploaded"' --log-event-messages '<a real prefixed line>' '<a line that must NOT match>'
+       *
+       * One line on purpose -- the previous version of this command wrapped with
+       * backslash continuations and got flattened into something unrunnable, so
+       * the instruction to verify shipped in a form that could not be pasted.
+       *
+       * Pull a real line from the log group first; a string you invented tests
+       * your model of the input, not the filter. The control is what separates
+       * "it matched" from "it matches everything". */
       filterPattern: logs.FilterPattern.literal('"routes-uploaded"'),
       metricValue: "1",
     });

@@ -496,13 +496,15 @@ describe("jobs stack", () => {
     templates.jobs.hasResourceProperties("AWS::Logs::MetricFilter", {
       /* A TERM pattern, and the assertion says so on purpose.
        *
-       * The first version of this filter used `{ $.event = "routes-uploaded" }`
-       * and could never match: a JSON filter pattern requires the STORED log
-       * event to be valid JSON, and the Node runtime's default Text format
-       * prefixes every console line with `<timestamp>	<requestId>	INFO	`.
-       * Pinning the literal string here means a well-meaning "improvement"
-       * back to a JSON selector fails this test instead of silently retiring
-       * the alarm. See the comment on the filter itself in jobs-stack.ts. */
+       * Not because the JSON form `{ $.event = "routes-uploaded" }` cannot
+       * match -- that was the stated reason here for three weeks and it is
+       * false, as `aws logs test-metric-filter` against a real prefixed line
+       * eventually showed. The term form is pinned because it is correct under
+       * both readings of that question, survives any prefix the runtime adds,
+       * and is the form proven live. Pinning the literal string means a
+       * well-meaning "improvement" to a JSON selector fails here instead of
+       * silently changing what the alarm watches on an argument nobody has
+       * tested. See the comment on the filter itself in jobs-stack.ts. */
       FilterPattern: '"routes-uploaded"',
       /* WHICH log group, not just that a filter exists. Without this the
        * filter could be attached to either of the jobs stack's OWN log groups
