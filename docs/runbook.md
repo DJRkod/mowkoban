@@ -207,8 +207,22 @@ Run in order; every step is idempotent.
 6. **Verify alarms are armed** (`infra/lib/jobs-stack.ts`): `BankDepthAlarm`
    (fewer than 180 validated future days, KTD13 — treats missing data as
    breaching), `PublishFailureAlarm` (publish Lambda errors), `BillingAlarm`
-   (estimated-charges anomaly). Confirm each alarm's action reaches the
-   owner's email and send a test notification.
+   (estimated-charges anomaly), eleven `PoolSpareAlarm{0..10}` (per size
+   bucket), and `RouteUploadVolumeAlarm` (route-upload requests above 300 in
+   five minutes). Confirm each alarm's action reaches the owner's email and
+   send a test notification. **15 alarms total**; a count that disagrees with
+   `infra/test/synth.test.ts` means one was added without its existence proof.
+
+   `RouteUploadVolumeAlarm` is the one alarm here whose missing-data setting is
+   `notBreaching`, and deliberately so: `POST /routes` is a bounded one-off
+   every device is meant to stop calling, so silence is the healthy state and
+   `breaching` would page about the feature working as designed. It reads a
+   **log metric filter** rather than a custom metric — the filter matches the
+   term `"routes-uploaded"` in the API log group. It is a term match and not a
+   JSON selector on purpose; see the comment on the filter before "improving"
+   it, and re-prove any change with
+   `aws logs test-metric-filter --filter-pattern ... --log-event-messages ...`
+   against a REAL prefixed line rather than reasoning about the log format.
 
 7. **DNS cutover to mowkoban.com** happens ONLY after the deployed-stage
    checklist below is fully green — the owner's explicit go decision. The art
@@ -800,6 +814,70 @@ served CSS; the served bundle's client id matches the Lambda's; site 200,
 site bucket and the test bucket are different buckets, the test bucket still
 held its 29 objects afterwards, and `/test` kept serving. The acceptance example
 that had only ever been reasoned about has now been observed.
+
+### Account-linked own route — LIVE 2026-09-15 (PR #48 merged as `3e0bb03`)
+
+**DEPLOYED 2026-09-15 ~03:21Z (stacks) and ~03:22Z (web).** A player's own
+route became account data, so it follows them across devices instead of living
+in one browser. `MowkobanApi` and `MowkobanJobs` deployed; the web bundle
+synced. `MowkobanData` and `MowkobanEdge` deliberately untouched.
+
+**Both stacks were deployed `--exclusively`, and that mattered.** `MowkobanJobs`
+now consumes `MowkobanApi`'s log group, so an unscoped `cdk deploy MowkobanJobs`
+pulls in Api **and** Edge. Edge had pending changes nobody caused: two
+CloudFront functions whose deployed code differs from `main` in comments only,
+with the sources last edited the day *before* Edge was last deployed. Deploying
+it would have pushed a CloudFront function update onto every live request for
+no behavioural gain. Scoping avoided that. **The drift is still there** — worth
+a look, but it is not this feature's business.
+
+**Context recovery ran first, and the diff proved it.** All four values
+(`googleClientId`, `siteOrigin`, `alarmEmails`, `allPlayersAverageStartDate`)
+recovered from live infrastructure; `cdk diff` then showed **zero environment
+changes and zero destroys**. The one `replace` was a `Lambda::Permission`
+re-tokenizing — the same CDK artifact the 2026-09-04 entry records. Alarm
+subscribers were confirmed still attached (2) after the jobs deploy, since
+that loss is silent and what you lose is the notification that something else
+broke.
+
+**Verified against the live system, not the deploy log.** `POST /api/v1/routes`
+returns 401 while a made-up endpoint returns 404 — the control is what makes the
+401 mean "the route exists" rather than "the gate swallows everything". The
+served bundle was byte-identical to the local build by SHA-256, and the client
+id in the artifact matched the deployed Lambda (compared, never printed).
+
+**A DynamoDB semantic was settled here that three review rounds could not.**
+`GetItem` with a `ProjectionExpression` matching none of an existing row's
+attributes returns `"Item": {}` — present but empty. Only a non-matching KEY
+omits `Item`. Six reviewers had split 4-2 on it; one `aws dynamodb get-item`
+ended the argument. `score/holdsLiveResult.ts` depends on this and now says so.
+
+### Archive day recovery trigger — LIVE 2026-09-15 (PR #49 merged as `8a903dd`)
+
+**DEPLOYED 2026-09-15 ~04:07Z. Web bundle only — no stack was touched.**
+Reported from production hours after PR #48: a route visible on the phone that
+opened the puzzle, absent on the desktop, same account and date.
+
+**The Archive is two components behind one route and `Show` renders exactly
+one** — `ArchiveList` for `#/archive`, `ArchiveDay` for `#/archive/<date>`.
+Recovery was called only from the list's load, so a day opened directly (a
+bookmark, a shared link, a reload with a day open, a browser restoring the last
+URL) never offered anything. The view a player opens TO SEE their route was the
+only view that could not go and fetch it.
+
+**The logs held the answer the whole time:** a `/me` and a `/solution` with no
+`/results` — a day open, the list never mounted. Across the window every
+Leaderboard visit uploaded while eight Archive loads produced one upload
+between them. Five plausible causes were ruled out with measurements first
+(server error, the gate narrowed the day before, a stale client, a cold Lambda
+against the 5s sign-in timeout, a mid-session sign-in); each cost a query, and
+none of them was it.
+
+**`RouteUploadVolumeAlarm` produced its first real datapoints during this
+incident** — Sum 1 at 03:28Z and Sum 2 across 03:38–03:42Z, matching three
+genuine uploads. That is leg (b) of the alarm proven with live data rather than
+inference, which is the proof the go-live learning asks for and the one thing a
+synth test can never supply.
 
 ## 3. Art-swap procedure
 
