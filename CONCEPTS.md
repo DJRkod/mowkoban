@@ -28,12 +28,18 @@ The known-minimal move count for a level, guaranteed by construction at generati
 The optimal count is hidden until a recorded result exists for that identity and date: no pre-result payload or UI may reveal it. The rule is scoped to dated puzzles — an undated board such as the Tutorial's carries no result to spoil and may show its optimal freely. The optimal route itself (not just the count) may be revealed on a completed board once the date's successor has been Released and the viewing identity holds a result for it. Those are the same instant the date leaves the current-puzzle slot and enters the Archive, so an archived date with a recorded result always has its route: there is no waiting state, by construction rather than by two constants agreeing.
 
 ### Own route
-The move sequence of the run that produced a player's recorded result for a date, kept so a Recap can draw it beside the Optimal route. It is stored on the device that played, at the moment the server records the result and not at the moment the lawn is completed — a completed run whose submission is refused never becomes that date's result, and its route would then sit beside a score it did not produce.
+The move sequence of the run that produced a player's recorded result for a date, kept so a Recap can draw it beside the Optimal route. It is recorded at the moment the server records the result and not at the moment the lawn is completed — a completed run whose submission is refused never becomes that date's result, and its route would then sit beside a score it did not produce.
 
-Device-local and forward-only, by consequence rather than by intent: a result recorded in another browser, or before this was introduced, has no own route, and the interface offers nothing for it rather than an affordance that cannot work. A stored route whose length disagrees with the recorded move count is treated as absent for the same reason.
+It follows the account, not the browser. A signed-in player's route is stored server-side against their identity and date, and lives and dies with the result it belongs to: it transfers when an anonymous identity is claimed and goes when the account is deleted. The device that played also keeps its own copy, which is the only copy an anonymous player has and the fallback when the server holds none. Where both exist the server's wins, so signing in on a new device draws the route the player actually walked rather than nothing.
+
+Routes played before the change are carried across by the recovery window: for a bounded run of days after launch, a signed-in player opening the Archive or the Leaderboard has that browser offer the server the routes it holds for dates the account already finished, unprompted and unannounced, and the server keeps only the ones that replay to the result it recorded. It is temporary by design — the window has a fixed end date, after which nothing scans the device and nothing is offered — so the absence hint's instruction to go and open the Archive on the other device disappears with it.
+
+Which source answered is decided once per view and then fixed, like the lawn under it — a route must not change under a player already reading it. A route whose length disagrees with the recorded move count is treated as absent whichever source supplied it, since a line of one length beside a score of another is a contradiction, not a hint.
+
+Absence is still reachable, and it is stated rather than hinted at with a dead control: the toggle is absent, never disabled, and a signed-in player gets one line saying where routes come from — naming the device that played only when a route could actually still be there, and saying nothing at all to an anonymous player. Routes recorded before storage began on any device are the one absence no instruction can help with, and the line says so.
 
 Both annotations are independently switchable, and that choice is a viewing preference held per browser rather than per date.
-*Avoid:* player path, my line
+*Avoid:* player path, my line, device-local
 
 ### Replay
 Unscored practice on a date's board after the scored outcome is settled. Undo and restart are allowed, nothing persists, nothing submits, and the board carries no annotations of any kind — route hints stay out even when the archived optimal route is available elsewhere.

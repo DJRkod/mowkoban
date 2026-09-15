@@ -10,6 +10,7 @@ import type { SessionUser } from '@mowkoban/api-contract';
 import { DISPLAY_NAME_MAX_LENGTH } from '@mowkoban/api-contract';
 import { googleClientId } from '../config';
 import { isBetaNow } from '../attempt/date';
+import { clearJudgedRoutes } from '../attempt/routeRecovery';
 import {
   claimAnonHistory,
   deleteAccount,
@@ -79,6 +80,11 @@ export const AccountView: Component<{
         if (claimed && isBetaNow(props.today)) {
           setClaimedDuringBeta(true);
         }
+        /* A new identity: whatever the previous one had already offered for
+           recovery says nothing about this one, and the judged set is keyed by
+           date alone. Leaving it would silently suppress this account's offers
+           for every date the last account happened to send. */
+        clearJudgedRoutes();
         await refresh().catch(() => {});
       })();
     }),
@@ -107,6 +113,9 @@ export const AccountView: Component<{
     } catch {
       /* signed-out either way from the client's perspective */
     }
+    // Identity boundary: see the sign-in path above. Sign-out refreshes rather
+    // than reloading, so module state outlives it unless it is cleared here.
+    clearJudgedRoutes();
     await refresh();
   }
 
@@ -114,6 +123,7 @@ export const AccountView: Component<{
     if (confirmText() !== 'DELETE') return;
     try {
       await deleteAccount();
+      clearJudgedRoutes();
       await refresh();
     } catch {
       setError('Deletion did not complete. It is safe to try again.');

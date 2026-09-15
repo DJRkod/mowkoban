@@ -10,6 +10,7 @@
  * fence-crossing rejection.
  */
 import { describe, expect, it } from 'vitest';
+import { QueryCommand, type QueryCommandInput } from '@aws-sdk/lib-dynamodb';
 import { API_PREFIX } from '@mowkoban/api-contract';
 import { generateLevel } from '@mowkoban/game-core/generate';
 import type { Direction, Level } from '@mowkoban/game-core';
@@ -76,6 +77,11 @@ const fencedLevel: Level = {
   fences: [[{ row: 0, col: 0 }, { row: 1, col: 0 }]],
 };
 const FENCED_SOLUTION: Direction[] = ['R', 'D', 'L'];
+/* A second COMPLETE route over the same 2x2 board: the trailing R re-enters an
+ * already-mowed cell, which replay counts as wasted rather than illegal. U2's
+ * "the stored route does not change" scenarios need a route that differs from
+ * the one already stored, or they assert nothing. */
+const WASTEFUL_FENCED_SOLUTION: Direction[] = [...FENCED_SOLUTION, 'R'];
 
 function dayItem(date: string, level: Level, optimalMoves: number) {
   return {
@@ -364,6 +370,133 @@ describe('POST /score/submit — one result per identity x date', () => {
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ code: 'already-played', retryable: false });
     expect(h.ddb.items('results')).toEqual([stored]);
+  });
+});
+
+/* U2: the route stored beside the result (R1, R2, R18).
+ *
+ * The route is the one field on this row that no response echoes back, so
+ * these assertions are the only place its lifecycle is pinned: written on
+ * account rows, absent on anonymous ones, never written without a result, and
+ * never rewritten once a result stands.
+ */
+describe('POST /score/submit — the stored route', () => {
+  it('persists the submitted directions on a signed-in row (R1)', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(res.status).toBe(200);
+    const row = h.ddb.items('results')[0]!;
+    expect(row.route).toEqual(SOLUTION);
+    // R13's premise: the stored route and the recorded move count come out of
+    // the same replayed run, so a reader may treat a disagreement between them
+    // as corruption rather than as a second legitimate shape.
+    expect(row.moves).toBe(SOLUTION.length);
+  });
+
+  // Covers AE13. The TTL assertion is not decoration: it proves this row took
+  // the anonymous branch of the pair of `anonymous` ternaries, so the missing
+  // route is the gate doing its job and not a row that was never written.
+  it('persists NO route on an anonymous row (AE13 / R18)', async () => {
+    const h = makeHarness();
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody() });
+    expect(res.status).toBe(200);
+    const row = h.ddb.items('results')[0]!;
+    expect(row.identityId).toBe(res.body.anonId);
+    expect(row.expiresAt).toBe(Math.floor(h.clock.now / 1000) + ANON_TTL_SECONDS);
+    expect(row).not.toHaveProperty('route');
+  });
+
+  // R2: a route is only ever written alongside the result the same submission
+  // produced, so a submission that records no result records no route either.
+  it('persists no row, and so no route, for an illegal or an incomplete route', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const illegal = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ date: '2026-09-13', attemptId: 'a-1', directions: ['D', 'R', 'U'] }),
+      cookie,
+    });
+    expect(illegal.status).toBe(422);
+    const incomplete = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ date: '2026-09-13', attemptId: 'a-1', directions: ['R'] }),
+      cookie,
+    });
+    expect(incomplete.status).toBe(422);
+    expect(h.ddb.items('results')).toHaveLength(0);
+
+    // Non-vacuity: the SAME identity and date do store a route the moment the
+    // route replays clean, so the empty table above is the rejection at work
+    // rather than a harness that never writes here at all.
+    const ok = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ date: '2026-09-13', attemptId: 'a-1', directions: FENCED_SOLUTION }),
+      cookie,
+    });
+    expect(ok.status).toBe(200);
+    expect(h.ddb.items('results')[0]!.route).toEqual(FENCED_SOLUTION);
+  });
+
+  it('leaves the stored route untouched on an idempotent resubmission of the same attempt', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const body = submitBody({ date: '2026-09-13', attemptId: 'a-1', directions: FENCED_SOLUTION });
+    const first = await call(h.app, 'POST', '/score/submit', { body, cookie });
+    expect(first.status).toBe(200);
+
+    // Same attemptId, DIFFERENT route. Resending the identical route would
+    // pass whether or not the idempotent branch rewrote the row, which is no
+    // assertion at all; a wasteful variant makes the rewrite visible.
+    const again = await call(h.app, 'POST', '/score/submit', {
+      body: { ...body, directions: WASTEFUL_FENCED_SOLUTION },
+      cookie,
+    });
+    expect(again.status).toBe(200);
+    const rows = h.ddb.items('results');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.route).toEqual(FENCED_SOLUTION);
+    expect(rows[0]!.wasted).toBe(0); // the first run's score, not the resend's
+  });
+
+  it("leaves the first run's route standing when a different attempt is refused with 409", async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const first = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ date: '2026-09-13', attemptId: 'a-1', directions: FENCED_SOLUTION }),
+      cookie,
+    });
+    expect(first.status).toBe(200);
+
+    const res = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ date: '2026-09-13', attemptId: 'a-2', directions: WASTEFUL_FENCED_SOLUTION }),
+      cookie,
+    });
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ code: 'already-played' });
+    const rows = h.ddb.items('results');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.route).toEqual(FENCED_SOLUTION);
+    expect(rows[0]!.attemptId).toBe('a-1');
+  });
+
+  /* The submit response is deliberately NOT widened by U2: the client that
+   * just played already holds the route it sent, and every extra field here is
+   * a field the hidden-optimal rule has to be re-argued about.
+   *
+   * An EXACT key set rather than a subset match, because a subset match is
+   * precisely what a future `...row` spread would slip past unnoticed. */
+  it('returns a submit body whose key set is unchanged', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(res.status).toBe(200);
+    expect(Object.keys(res.body).sort()).toEqual([
+      'beta',
+      'late',
+      'moves',
+      'optimalMoves',
+      'streak',
+      'timeMs',
+      'wasted',
+    ]);
   });
 });
 
@@ -671,6 +804,48 @@ describe('GET /result', () => {
     expect(res.body).not.toHaveProperty('solution');
   });
 
+  /* A result row carries the move sequence that produced it, and this handler
+     builds a response that never mentions it -- so an unprojected read drags a
+     whole route across the wire on every recap load. deriveStreak, GET /results
+     and the friends board each got a projection for exactly this; this reader
+     was the one left behind.
+
+     Two halves, and both are needed. The INPUT assertion is what goes red if
+     the projection is dropped (the response is built field by field and looks
+     identical either way). The RESPONSE assertion is what goes red if the
+     projection omits a field the handler reads -- a real guard only because
+     the fake now narrows Get results rather than returning the whole row. */
+  it('reads the result row without its stored route', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+
+    const gets: Record<string, unknown>[] = [];
+    h.ddb.onOp((op) => {
+      if (op.type === 'get' && op.table === 'results') gets.push(op.input);
+    });
+    const res = await call(h.app, 'GET', '/result', { query: { date: TODAY }, cookie });
+
+    expect(res.status).toBe(200);
+    // Every field the handler puts on the wire survived the narrowing.
+    expect(res.body).toMatchObject({
+      date: TODAY,
+      moves: SOLUTION.length,
+      optimalMoves: gen.optimalMoves,
+      wasted: 0,
+      late: false,
+    });
+    expect(JSON.stringify(res.body)).not.toContain('"U"');
+
+    expect(gets).toHaveLength(1);
+    const projection = String(gets[0]!.ProjectionExpression);
+    expect(projection).not.toContain('route');
+    expect(gets[0]!.ExpressionAttributeNames).toMatchObject({ '#date': 'date' });
+    // The submit path stored one, so the row really does have a route to omit.
+    const row = h.ddb.items('results').find((r) => r.date === TODAY);
+    expect(row!.route).toEqual(SOLUTION);
+  });
+
   it('resolves an anonymous identity via the x-anon-id header', async () => {
     const h = makeHarness();
     const submit = await call(h.app, 'POST', '/score/submit', { body: submitBody() });
@@ -724,7 +899,7 @@ describe('GET /results (U14 archive listing)', () => {
     };
   }
 
-  it('returns the signed-in identity rows descending with only {date, moves, optimalMoves, late, beta}', async () => {
+  it('returns the signed-in identity rows descending with only {date, moves, optimalMoves, late, beta, hasRoute}', async () => {
     const h = makeHarness();
     const cookie = await signIn(h);
     h.ddb.seed('results', resultRow('sub-1', '2026-09-01'));
@@ -734,9 +909,9 @@ describe('GET /results (U14 archive listing)', () => {
     const res = await call(h.app, 'GET', '/results', { cookie });
     expect(res.status).toBe(200);
     expect(res.body).toEqual([
-      { date: '2026-09-10', moves: 15, optimalMoves: 10, late: true, beta: false },
-      { date: '2026-09-05', moves: 12, optimalMoves: 10, late: false, beta: false },
-      { date: '2026-09-01', moves: 12, optimalMoves: 10, late: false, beta: false },
+      { date: '2026-09-10', moves: 15, optimalMoves: 10, late: true, beta: false, hasRoute: false },
+      { date: '2026-09-05', moves: 12, optimalMoves: 10, late: false, beta: false, hasRoute: false },
+      { date: '2026-09-01', moves: 12, optimalMoves: 10, late: false, beta: false, hasRoute: false },
     ]);
   });
 
@@ -785,7 +960,9 @@ describe('GET /results (U14 archive listing)', () => {
     });
     const res = await call(h.app, 'GET', '/results', { headers: { 'x-anon-id': anonId } });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual([{ date: '2026-09-13', moves: 12, optimalMoves: 10, late: false, beta: false }]);
+    expect(res.body).toEqual([
+      { date: '2026-09-13', moves: 12, optimalMoves: 10, late: false, beta: false, hasRoute: false },
+    ]);
   });
 
   it('pages through a history larger than one Query page, still descending', async () => {
@@ -800,6 +977,108 @@ describe('GET /results (U14 archive listing)', () => {
     const res = await call(h.app, 'GET', '/results', { cookie });
     expect(res.status).toBe(200);
     expect(res.body.map((r: { date: string }) => r.date)).toEqual([...dates].reverse());
+  });
+
+  /* U3 / R19. The flag exists so a client can find the dates the server has no
+   * route for without asking about any of them one at a time; the whole value
+   * of routing it through this list instead of GET /solution is that it must
+   * NOT carry route data (KTD2). So the assertion is on the EXACT key set, not
+   * on `hasRoute` alone: `toMatchObject`, or checking the flag and moving on,
+   * would stay green if the route itself were spliced in beside it. */
+  it('reports hasRoute per date and carries no route content in any entry', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    // A distinctive sequence, so a leak is findable in the serialized body
+    // even if it arrived under a key this test never thought to name.
+    const stored: Direction[] = ['U', 'U', 'R', 'R', 'D', 'D', 'L', 'L', 'U', 'R'];
+    h.ddb.seed('results', resultRow('sub-1', '2026-09-05', { route: stored }));
+    h.ddb.seed('results', resultRow('sub-1', '2026-09-01')); // pre-U2 row: no route
+
+    const res = await call(h.app, 'GET', '/results', { cookie });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([
+      { date: '2026-09-05', moves: 12, optimalMoves: 10, late: false, beta: false, hasRoute: true },
+      { date: '2026-09-01', moves: 12, optimalMoves: 10, late: false, beta: false, hasRoute: false },
+    ]);
+    expect(JSON.stringify(res.body)).not.toContain(JSON.stringify(stored));
+    for (const entry of res.body as object[]) {
+      expect(Object.keys(entry)).toEqual(['date', 'moves', 'optimalMoves', 'late', 'beta', 'hasRoute']);
+    }
+  });
+
+  /* The listing reads five fields and route PRESENCE, and shares its rows with
+   * a stored move sequence -- so it must ask for only those. Asserted on the
+   * query INPUT, not on the response body: the body has never carried a route,
+   * so it stays green no matter how much crosses the wire to produce it.
+   *
+   * `date` is a DynamoDB reserved word; a bare token throws ValidationException
+   * in production, so the alias is asserted separately from the field list.
+   *
+   * `route[0]` rather than `route` is the whole point: DynamoDB returns a
+   * one-element list when a route exists and omits the attribute when it does
+   * not, which is exactly what `hasRoute` asks. */
+  it('projects to the fields it reads, aliasing the reserved word and asking route by presence', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    h.ddb.seed('results', resultRow('sub-1', '2026-09-05', { route: ['U', 'R'] }));
+
+    const inputs: Record<string, unknown>[] = [];
+    h.ddb.onQuery((table, input) => {
+      if (table === 'results') inputs.push(input);
+    });
+    const res = await call(h.app, 'GET', '/results', { cookie });
+    expect(res.status).toBe(200);
+
+    expect(inputs).toHaveLength(1);
+    const input = inputs[0]!;
+    expect(input.ExpressionAttributeNames).toMatchObject({ '#date': 'date' });
+    const projection = String(input.ProjectionExpression);
+    expect(projection).toContain('#date');
+    expect(projection).toContain('moves');
+    expect(projection).toContain('optimalMoves');
+    expect(projection).toContain('late');
+    expect(projection).toContain('expiresAt'); // liveItem's TTL check
+    // Presence, not payload: the indexed path, never the bare attribute.
+    expect(projection).toContain('route[0]');
+    expect(projection).not.toMatch(/(^|[\s,])route([\s,]|$)/);
+    // The alias exists to keep the bare reserved word off the wire.
+    expect(projection).not.toMatch(/(^|[\s,])date([\s,]|$)/);
+  });
+
+  /* The projection is only as good as what it actually withholds, so replay the
+   * handler's OWN captured query through the fake and look at what it hands
+   * back. A future change that projects the whole `route` attribute keeps every
+   * body assertion above green -- the route was never in the body -- and turns
+   * this one red, which is the only place that cost is visible. */
+  it('reports hasRoute exactly, and never has more than one route element to read', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    const stored: Direction[] = ['U', 'U', 'R', 'R', 'D', 'D', 'L', 'L', 'U', 'R'];
+    expect(stored.length).toBeGreaterThan(1); // or the assertion below is vacuous
+    h.ddb.seed('results', resultRow('sub-1', '2026-09-05', { route: stored }));
+    h.ddb.seed('results', resultRow('sub-1', '2026-09-01')); // no route
+
+    const inputs: Record<string, unknown>[] = [];
+    h.ddb.onQuery((table, input) => {
+      if (table === 'results') inputs.push(input);
+    });
+    const res = await call(h.app, 'GET', '/results', { cookie });
+    expect(res.status).toBe(200);
+    expect(res.body.map((r: { date: string; hasRoute: boolean }) => [r.date, r.hasRoute])).toEqual([
+      ['2026-09-05', true],
+      ['2026-09-01', false],
+    ]);
+
+    expect(inputs).toHaveLength(1);
+    // The handler's own input, replayed verbatim -- so this reads exactly what
+    // the handler read, not a projection this test invented.
+    const replayed = await h.ddb.send(new QueryCommand(inputs[0]! as QueryCommandInput));
+    const items = (replayed.Items ?? []) as { date: string; route?: unknown }[];
+    expect(items).toHaveLength(2);
+    const withRoute = items.find((i) => i.date === '2026-09-05')!;
+    expect(Array.isArray(withRoute.route)).toBe(true); // still answers hasRoute
+    expect(withRoute.route as unknown[]).toHaveLength(1); // ...on one element, not ten
+    expect(items.find((i) => i.date === '2026-09-01')!.route).toBeUndefined();
   });
 });
 

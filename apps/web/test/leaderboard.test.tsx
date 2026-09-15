@@ -2,8 +2,15 @@
  * fetch is stubbed; the hash drives the route (list vs. invite landing). */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, fireEvent } from '@solidjs/testing-library';
-import type { LeaderboardEntry, LeaderboardResponse, MeResponse } from '@mowkoban/api-contract';
+import type {
+  LeaderboardEntry,
+  LeaderboardResponse,
+  MeResponse,
+  ResultListEntry,
+  RouteUploadRequest,
+} from '@mowkoban/api-contract';
 import { LeaderboardView } from '../src/leaderboard/LeaderboardView';
+import { clearJudgedRoutes } from '../src/attempt/routeRecovery';
 import { LeaderboardRow } from '../src/leaderboard/LeaderboardRow';
 
 type FetchCall = { url: string; init?: RequestInit };
@@ -14,6 +21,12 @@ let fetchCalls: FetchCall[];
 let meResponse: MeResponse;
 let boardResponse: LeaderboardResponse;
 let inviteInfoStatus: number;
+/** GET /results, the own-route presence list (U5). */
+let listEntries: ResultListEntry[];
+/** When set, GET /results rejects — as it does for real, by design. */
+let failResults: boolean;
+/** Bodies of the fire-and-forget POST /routes offers (U5). */
+let routeUploads: RouteUploadRequest[];
 
 function jsonResponse(body: unknown, status = 200): Response {
   return {
@@ -30,6 +43,18 @@ function stubFetch() {
     vi.fn(async (url: string, init?: RequestInit) => {
       fetchCalls.push({ url, ...(init ? { init } : {}) });
       if (url.endsWith('/me')) return jsonResponse(meResponse);
+      /* U5 own-route recovery: the Leaderboard is the second surface that knows
+         the player is signed in, so it makes the same offer the Archive does —
+         reading the presence list itself, having no other use for it. */
+      if (url.endsWith('/routes')) {
+        const body = JSON.parse(String(init?.body)) as RouteUploadRequest;
+        routeUploads.push(body);
+        return jsonResponse({ attached: body.routes.length });
+      }
+      if (url.includes('/results')) {
+        if (failResults) throw new TypeError('network down');
+        return jsonResponse(listEntries);
+      }
       if (url.endsWith('/friends/invite')) return jsonResponse({ token: TOKEN });
       if (url.endsWith('/friends/invite/regenerate')) {
         return jsonResponse({ token: 'cd'.repeat(16) });
@@ -55,10 +80,18 @@ function stubFetch() {
 
 beforeEach(() => {
   stubFetch();
+  // Own-route recovery reads storage on mount, so a route left behind by one
+  // case must not become the next one's offer. The judged-offers set is module
+  // state rather than storage, so clearing storage alone would not reach it.
+  localStorage.clear();
+  clearJudgedRoutes();
   window.location.hash = '#/friends';
   meResponse = { signedIn: true, user: { displayName: 'Mo Ward' } };
   boardResponse = { date: '2026-08-14', viewerPlayed: true, entries: [] };
   inviteInfoStatus = 200;
+  listEntries = [];
+  failResults = false;
+  routeUploads = [];
 });
 
 afterEach(() => {
@@ -682,5 +715,127 @@ describe('LeaderboardRow late marker', () => {
     expect(r.queryByTestId('late-marker')).toBeNull();
     expect(r.container.textContent).not.toMatch(/not played yet/i);
     expect(r.getByTestId('friend-name').textContent).toBe('Alice');
+  });
+});
+
+/* U5 of the account-linked-own-route plan. The Leaderboard is the second of the
+ * two surfaces that already know whether the player is signed in (KTD5), so it
+ * runs the identical recovery — with one difference that matters: it has no
+ * results list of its own, so it reads one, and `fetchResults` throws by design.
+ * That throw lands outside this view's try block, which is why the whole
+ * recovery path carries its own catch. */
+describe('LeaderboardView own-route recovery (U5: R5, R9, R17)', () => {
+  beforeEach(() => {
+    /* Pinned inside the open window so the expiry, not the calendar, decides
+       what this suite asserts. Only Date is faked; Testing Library's async
+       helpers keep real timers. */
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-09-14T12:00:00'));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function storeRoute(date: string, directions: string[] = ['R', 'R']) {
+    localStorage.setItem(`mowkoban:route:${date}`, JSON.stringify(directions));
+  }
+
+  async function settle() {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  it('mounting the Leaderboard offers the local routes the server reports no route for', async () => {
+    /* `moves` matches each stored route's length: the offer filter requires
+       the two to agree (R6/R13), so a mismatched fixture would exclude the
+       candidate for a reason this case is not about. */
+    listEntries = [
+      { date: '2026-09-13', moves: 1, optimalMoves: 1, late: false, hasRoute: true },
+      { date: '2026-09-12', moves: 2, optimalMoves: 2, late: false, hasRoute: false },
+    ];
+    storeRoute('2026-09-13', ['U']);
+    storeRoute('2026-09-12', ['R', 'R']);
+
+    const r = render(() => <LeaderboardView />);
+    await r.findByTestId('invite-link');
+    await vi.waitFor(() => expect(routeUploads).toHaveLength(1));
+
+    expect(routeUploads[0]!.routes).toEqual([{ date: '2026-09-12', directions: ['R', 'R'] }]);
+  });
+
+  /* R22's cost half, and it only bites HERE. The Archive hands recovery the
+     results list it already fetched to render; the Leaderboard has no use for
+     that list and makes recovery fetch it -- a full paginated read on every
+     mount. So the judged set has to be consulted BEFORE that fetch, not inside
+     the offer filter after it.
+
+     Asserted on /results calls, not on uploads: the upload already stops once
+     a date is judged, which is exactly why the wasted round trip went
+     unnoticed. (An earlier version of this test sat in the Archive suite,
+     where recovery never calls fetchResults at all, and so could not fail.) */
+  it('R22: a second mount with every date judged fetches no results list', async () => {
+    listEntries = [{ date: '2026-09-12', moves: 2, optimalMoves: 2, late: false, hasRoute: false }];
+    storeRoute('2026-09-12', ['R', 'R']);
+
+    const first = render(() => <LeaderboardView />);
+    await first.findByTestId('invite-link');
+    await vi.waitFor(() => expect(routeUploads).toHaveLength(1));
+    const before = calls('/results').length;
+    expect(before).toBeGreaterThan(0);
+
+    cleanup();
+    const second = render(() => <LeaderboardView />);
+    await second.findByTestId('invite-link');
+    await settle();
+
+    // Nothing left to offer, so nothing to look up: no second round trip.
+    expect(calls('/results').length).toBe(before);
+    expect(routeUploads).toHaveLength(1);
+  });
+
+  it('R17: with the window closed, mounting the Leaderboard issues no offer', async () => {
+    vi.setSystemTime(new Date('2026-12-20T12:00:00'));
+    storeRoute('2026-12-01');
+
+    const r = render(() => <LeaderboardView />);
+    await r.findByTestId('invite-link');
+    await settle();
+
+    expect(routeUploads).toHaveLength(0);
+    expect(calls('/results')).toHaveLength(0);
+  });
+
+  it('a signed-out visitor offers nothing', async () => {
+    meResponse = { signedIn: false };
+    storeRoute('2026-09-12');
+
+    const r = render(() => <LeaderboardView />);
+    await r.findByText(/sign in/i);
+    await settle();
+
+    expect(routeUploads).toHaveLength(0);
+    expect(calls('/results')).toHaveLength(0);
+  });
+
+  it('R9: the view renders identically when the recovery read of /results fails', async () => {
+    // Control: nothing to offer, so recovery never reads /results at all.
+    const control = render(() => <LeaderboardView />);
+    await control.findByTestId('invite-link');
+    await settle();
+    const controlHtml = control.container.innerHTML;
+    cleanup();
+
+    failResults = true;
+    storeRoute('2026-09-12');
+    const r = render(() => <LeaderboardView />);
+    await r.findByTestId('invite-link');
+    await vi.waitFor(() => expect(calls('/results').length).toBeGreaterThan(0));
+    await settle();
+
+    // The throw that would have taken this view's own handler down is caught
+    // inside recovery: same markup, no error line, no offer.
+    expect(r.container.innerHTML).toBe(controlHtml);
+    expect(r.queryByRole('alert')).toBeNull();
+    expect(routeUploads).toHaveLength(0);
   });
 });

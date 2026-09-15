@@ -111,6 +111,17 @@ export interface ResultListEntry {
   late: boolean;
   /** True for Open Beta puzzle dates — listed and tagged, never counted. */
   beta?: boolean;
+  /**
+   * Whether the server already holds THIS identity's own route for the date
+   * (R19). Presence only: the route itself is served by GET /solution, behind
+   * that route's two gates, and never appears here (KTD2). It lets a client
+   * learn which dates carry a route without a request per date.
+   *
+   * Optional in the same sense as `beta` above — the live server always sends
+   * it. An absent value reads as "no server-side route", which is the safe
+   * direction: the client falls back to the device's own copy (R10).
+   */
+  hasRoute?: boolean;
 }
 
 /** Response for GET /results: the identity's played dates, descending. */

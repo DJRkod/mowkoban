@@ -51,6 +51,7 @@ export function buildStacks(app: App) {
     ...envProps,
     bankTable: data.bank as dynamodb.ITable,
     puzzlesBucket: edge.puzzlesBucket as s3.IBucket,
+    apiLogGroup: api.apiLogGroup,
   });
 
   return { data, api, edge, jobs };

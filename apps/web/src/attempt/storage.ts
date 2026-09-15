@@ -65,18 +65,28 @@ export function loadFinalPose(date: string): FinalPose | null {
  * written in the same handler that calls clearAttempt for the date, so sharing
  * a key would delete what it just wrote.
  *
- * Device-local by design. A result recorded in another browser has no route
- * here, and neither does any result recorded before this shipped — R8 hides the
- * affordance in that case rather than offering an empty one.
+ * This copy belongs to the browser, not to the account: the server's copy is
+ * the one that follows the player (see routeRecovery.ts and CONCEPTS.md's
+ * `Own route`), and this is the fallback when the server holds none, plus the
+ * only copy an anonymous player has. A result recorded in another browser has
+ * no route here, and neither does any result recorded before this shipped —
+ * R14 makes the toggle absent in that case rather than offering an empty one.
  *
  * Keyed by date only, not by identity, following FinalPose above. Two people
  * sharing one browser can therefore see each other's line on a date they both
  * played to the same move count — the length check rejects every other case.
  * Left as-is: the consequence is a cosmetic wrong line rather than any
  * disclosure the sharers could not already make by looking at the screen. */
+const OWN_ROUTE_PREFIX = 'mowkoban:route:';
+
 function ownRouteKey(date: string): string {
-  return `mowkoban:route:${date}`;
+  return `${OWN_ROUTE_PREFIX}${date}`;
 }
+
+/** ISO `YYYY-MM-DD`, checked on the way OUT of storage: the key suffix is
+ * whatever the browser holds, and a date that is not a date can only ever
+ * produce a rejected offer. */
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function saveOwnRoute(date: string, directions: Direction[]): void {
   try {
@@ -104,6 +114,45 @@ export function loadOwnRoute(date: string): Direction[] | null {
   } catch {
     return null;
   }
+}
+
+/** One route this device holds, as the recovery upload offers it. */
+export interface StoredOwnRoute {
+  date: string;
+  directions: Direction[];
+}
+
+/**
+ * Every route this device holds, newest date first (R5).
+ *
+ * Reading a route needs only its date, so nothing until now had to enumerate
+ * them; recovery does, because the whole point is offering routes for dates the
+ * caller has no other reason to name.
+ *
+ * Every candidate goes back through `loadOwnRoute`, so a malformed entry is
+ * rejected here on exactly the terms it is rejected on the drawing path — one
+ * shape rule, one place. A key whose suffix is not an ISO date never gets that
+ * far: it cannot be a date the server holds a result for.
+ *
+ * Newest first so a truncated offer (see MAX_ROUTE_UPLOAD_ENTRIES) keeps the
+ * dates a player is likeliest to open, and so the offer is deterministic rather
+ * than dependent on the browser's key order.
+ */
+export function scanOwnRoutes(): StoredOwnRoute[] {
+  const routes: StoredOwnRoute[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (!key?.startsWith(OWN_ROUTE_PREFIX)) continue;
+      const date = key.slice(OWN_ROUTE_PREFIX.length);
+      if (!ISO_DATE.test(date)) continue;
+      const directions = loadOwnRoute(date);
+      if (directions) routes.push({ date, directions });
+    }
+  } catch {
+    /* storage unavailable: this device simply has nothing to offer */
+  }
+  return routes.sort((a, b) => (a.date < b.date ? 1 : -1));
 }
 
 export function attemptKey(date: string): string {

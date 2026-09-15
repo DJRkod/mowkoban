@@ -87,7 +87,19 @@ export async function fetchBoardResult(
   nowMs: number,
 ): Promise<BoardDisplay> {
   const res = await ddb.send(
-    new GetCommand({ TableName: resultsTable, Key: { identityId, date } }),
+    new GetCommand({
+      TableName: resultsTable,
+      Key: { identityId, date },
+      /* The five fields BoardResultRow declares, and not the player's own
+       * route — which a result row now also carries. This read is per
+       * FRIEND, so an unprojected one multiplies a whole move sequence by
+       * the size of the board every time a panel opens.
+       *
+       * None of these five is a DynamoDB reserved word, so none needs an
+       * alias; `date` is the KEY here rather than a projected attribute, so
+       * it never enters the expression. */
+      ProjectionExpression: 'moves, optimalMoves, timeMs, late, expiresAt',
+    }),
   );
   return displayableResult(res.Item as BoardResultRow | undefined, date, nowMs);
 }

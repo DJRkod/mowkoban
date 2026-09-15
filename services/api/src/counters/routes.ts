@@ -89,6 +89,22 @@ async function recordVisit(ctx: Ctx, today: string): Promise<void> {
       TableName: ctx.config.tables.results,
       KeyConditionExpression: 'identityId = :id',
       ExpressionAttributeValues: { ':id': identityId },
+      /* The two fields the walk below reads, and not the player's own route.
+       *
+       * This asks one question -- "was this identity's first result yesterday"
+       * -- and the row it lands on is the OLDEST one the identity holds, which
+       * is exactly the row route recovery backfills a move sequence onto. So
+       * an unprojected read here gets heavier precisely as recovery succeeds.
+       *
+       * Every other reader of this table is projected (stats/streak.ts,
+       * stats/routes.ts, GET /results, score/boardResult.ts, loadResult's
+       * excludeRoute, holdsLiveResult); this one sat outside that sweep
+       * because the beacon is not part of the recap path anyone was looking at.
+       *
+       * Payload and deserialization only -- DynamoDB still evaluates and bills
+       * the whole item. `date` is a reserved word, so it travels aliased. */
+      ProjectionExpression: '#date, expiresAt',
+      ExpressionAttributeNames: { '#date': 'date' },
       ScanIndexForward: true, // oldest date first
       Limit: 1,
     }),

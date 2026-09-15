@@ -50,6 +50,18 @@ async function loadOfficialHistory(ctx: Ctx, identityId: string): Promise<Histor
         TableName: ctx.config.tables.results,
         KeyConditionExpression: 'identityId = :id',
         ExpressionAttributeValues: { ':id': identityId },
+        /* Ask for only the five fields HistoryRow declares, for the same
+         * reason deriveStreak does (stats/streak.ts) — a result row also
+         * carries the player's own route, and this is the HEAVIEST reader of
+         * the results table: it pages the identity's entire official history
+         * rather than stopping at the first gap.
+         *
+         * Payload, deserialization and latency only. DynamoDB evaluates and
+         * bills the whole item either way.
+         *
+         * `date` is a reserved word, so it travels aliased. */
+        ProjectionExpression: '#date, moves, optimalMoves, late, expiresAt',
+        ExpressionAttributeNames: { '#date': 'date' },
         ...(startKey !== undefined ? { ExclusiveStartKey: startKey } : {}),
       }),
     );

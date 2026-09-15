@@ -30,6 +30,7 @@
 import { Component, For, Match, Show, Switch, createSignal, onMount } from 'solid-js';
 import type { LeaderboardEntry } from '@mowkoban/api-contract';
 import { currentPuzzleDate } from '../attempt/date';
+import { recoverOwnRoutes } from '../attempt/routeRecovery';
 import { useCurrentRoute, viewHref } from '../router';
 import {
   FriendsApiError,
@@ -145,6 +146,13 @@ const FriendsHome: Component = () => {
         return;
       }
       setState('signed-in');
+      /* Own-route recovery (U5), on the second of the two surfaces that know
+         the player is signed in (KTD5). It returns immediately, cannot throw,
+         and does its own `/results` read inside its own catch — so it neither
+         delays the board below nor can trip this handler's error path. The
+         invite landing is deliberately not a trigger: it is a confirmation
+         step, not the board. */
+      recoverOwnRoutes({ signedIn: true });
       try {
         const [invite, board] = await Promise.all([
           fetchInviteLink(),

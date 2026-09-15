@@ -38,6 +38,93 @@ function order(body: { entries: { displayName: string }[] }): string[] {
   return body.entries.map((e) => e.displayName);
 }
 
+describe('GET /leaderboard payload cost', () => {
+  /* A result row now carries the player's own route, and this board reads one
+   * row PER FRIEND every time it opens — so an unprojected Get multiplies a
+   * whole move sequence by the size of the board. `deriveStreak` and
+   * GET /results were given projections for exactly this reason; this read is
+   * their sibling and was missed.
+   *
+   * Asserted on the Get INPUT rather than on the returned entries, because the
+   * entries look identical either way: the route never reaches the response,
+   * it just rides the wire to get discarded. An assertion on output cannot
+   * fail when the projection is deleted, which makes it not a guard at all.
+   * See docs/solutions/best-practices/falsifiable-verification-guards.md. */
+  it('projects each per-friend result read to the fields the board rule uses', async () => {
+    const h = makeHarness();
+    const c = await friends(h, ['sub-b', 'Bo']);
+    seedResult(h.ddb, 'sub-a', TODAY, { moves: 12 });
+    seedResult(h.ddb, 'sub-b', TODAY, { moves: 10 });
+
+    const gets: Record<string, unknown>[] = [];
+    h.ddb.onOp((op) => {
+      if (op.type === 'get' && op.table === 'results') gets.push(op.input);
+    });
+    const res = await board(h, c['sub-a']!);
+    expect(res.status).toBe(200);
+
+    /* EVERY read of the results table on this request is projected -- there is
+       no longer an unprojected one to exclude. Two shapes reach this table:
+       the board rule's per-member read (score/boardResult.ts), and the route
+       reveal gate (score/holdsLiveResult.ts), which asks a boolean and now
+       names `createdAt` purely so its reply can never be empty.
+
+       Asserted as exact attribute SETS, not substrings. `toContain('moves')`
+       is satisfied by the `moves` inside `optimalMoves`, so the obvious form
+       of this assertion survives deleting `moves` from the projection -- a
+       guard that cannot fail for the field most likely to be dropped.
+       Equality also subsumes a separate not.toContain('route'). */
+    const attrsOf = (input: Record<string, unknown>): string[] =>
+      String(input.ProjectionExpression)
+        .split(',')
+        .map((token) => token.trim())
+        .sort();
+
+    expect(gets.every((input) => input.ProjectionExpression !== undefined)).toBe(true);
+
+    const boardReads = gets.filter((input) => attrsOf(input).includes('timeMs'));
+    expect(boardReads).toHaveLength(res.body.entries.length);
+    for (const input of boardReads) {
+      expect(attrsOf(input)).toEqual(['expiresAt', 'late', 'moves', 'optimalMoves', 'timeMs']);
+    }
+
+    // The gate read: a boolean's worth of row, and never the route.
+    const gateReads = gets.filter((input) => !attrsOf(input).includes('timeMs'));
+    expect(gateReads.length).toBeGreaterThan(0);
+    for (const input of gateReads) {
+      expect(attrsOf(input)).toEqual(['createdAt', 'expiresAt']);
+    }
+  });
+
+  /* The other half, and the one the request-shape assertion above cannot make:
+     that the projected row still satisfies the board rule. This is only a real
+     guard now that the fake applies ProjectionExpression on Get -- before, it
+     returned the whole row regardless and a projection missing `timeMs` would
+     have rendered a correct board in every test and an empty one in
+     production. */
+  it('renders a full board entry from the projected row alone', async () => {
+    const h = makeHarness();
+    const c = await friends(h, ['sub-b', 'Bo']);
+    seedResult(h.ddb, 'sub-a', TODAY, { moves: 12, optimalMoves: 10, timeMs: 61_000 });
+    seedResult(h.ddb, 'sub-b', TODAY, {
+      moves: 10,
+      optimalMoves: 10,
+      timeMs: 42_000,
+      // The attribute the projection exists to leave behind.
+      route: ['U', 'R', 'D'],
+    });
+
+    const res = await board(h, c['sub-a']!);
+    expect(res.status).toBe(200);
+
+    const bo = res.body.entries.find((e: { displayName: string }) => e.displayName === 'Bo');
+    expect(bo.result).toEqual({ moves: 10, optimalMoves: 10, timeMs: 42_000 });
+    expect(bo.late).toBe(false);
+    expect('route' in bo).toBe(false);
+    expect(JSON.stringify(res.body)).not.toContain('"U"');
+  });
+});
+
 describe('GET /leaderboard ordering', () => {
   it('ranks by moves ascending with the viewer among them (AE1)', async () => {
     const h = makeHarness();
@@ -166,6 +253,29 @@ describe('GET /leaderboard gating and shape', () => {
 
     const res = await board(h, c['sub-a']!);
     expect(res.rawBody).not.toContain('streak');
+  });
+
+  /* A guard, not a live bug. `displayableResult` (src/score/boardResult.ts)
+   * builds `{ moves, optimalMoves, timeMs }` field by field, so a stored route
+   * (U2 / R1) cannot reach the wire today. It is pinned here because this is
+   * the only surface that serves ANOTHER identity's result row, and its own
+   * docstrings record this leak class happening once already: the exact key
+   * set is what a future `...row` would have to get past. */
+  it("keeps an entry's exact key set for a row carrying a route (U2 / R18)", async () => {
+    const h = makeHarness();
+    const c = await friends(h, ['sub-b', 'Bo']);
+    seedResult(h.ddb, 'sub-a', TODAY, { moves: 12 });
+    seedResult(h.ddb, 'sub-b', TODAY, { moves: 10, route: ['U', 'R', 'R', 'D'] });
+
+    const res = await board(h, c['sub-a']!);
+    expect(res.status).toBe(200);
+    const bo = res.body.entries.find((e: { displayName: string }) => e.displayName === 'Bo');
+    // Non-vacuous: Bo's row DISPLAYS, so the entry below was built from the
+    // route-carrying row rather than emptied out by the per-identity gate.
+    expect(bo.result).toEqual({ moves: 10, optimalMoves: 10, timeMs: 60_000 });
+    expect(Object.keys(bo.result).sort()).toEqual(['moves', 'optimalMoves', 'timeMs']);
+    expect(Object.keys(bo).sort()).toEqual(['displayName', 'friendId', 'late', 'result', 'you']);
+    expect(res.rawBody).not.toContain('route');
   });
 
   /* The TTL branch of the per-identity gate.

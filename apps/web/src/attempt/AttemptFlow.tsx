@@ -42,7 +42,13 @@ import {
   type IllegalReason,
   type Level,
 } from '@mowkoban/game-core/engine';
-import { isBetaDate, type ScoreSubmitRequest, type ScoreSubmitResponse } from '@mowkoban/api-contract';
+import {
+  isBeforeLocalRouteStorage,
+  isBetaDate,
+  isRouteRecoveryOpen,
+  type ScoreSubmitRequest,
+  type ScoreSubmitResponse,
+} from '@mowkoban/api-contract';
 import { Board } from '../board/Board';
 import { DIRECTION_WORD, REJECT_WORD } from '../board/announce';
 import { legendRow } from '../board/legend';
@@ -55,7 +61,13 @@ import {
   postAttemptStart,
   submitScore,
 } from './api';
-import { isBetaNow, isCurrentPuzzle, isRouteRevealed, releaseInstantMs } from './date';
+import {
+  currentPuzzleDate,
+  isBetaNow,
+  isCurrentPuzzle,
+  isRouteRevealed,
+  releaseInstantMs,
+} from './date';
 import { ClosingSoonNotice, NextPuzzleCountdown, useNowTick } from './NextPuzzle';
 import { RoutePath } from '../board/RoutePath';
 import {
@@ -104,6 +116,24 @@ const RETRY_CAP_MS = 30000;
 const NEAR_RELEASE_MS = 60_000;
 const PUZZLE_RETRY_MS = 3000;
 
+/* R15: the line that stands where the own-route toggle would, for a signed-in
+ * player with no route to draw. Three states, because they differ in what the
+ * player can DO about it — the only reason there is more than one.
+ *
+ * Below LOCAL_ROUTE_STORAGE_START no device anywhere holds a route for the
+ * date, so any instruction would send the player hunting for something that
+ * cannot exist. Above the floor the route may still be sitting on the browser
+ * that played it, so while recovery is open they are told exactly how to bring
+ * it across. Once R17 has switched recovery off, that same instruction would
+ * be advice that does nothing, so it goes and the plain fact stays.
+ *
+ * Named module constants rather than inline JSX so the three read side by
+ * side: what distinguishes them is one clause, and that is easy to lose. */
+const OWN_ROUTE_HINT_NEVER_STORED = "Routes weren't saved yet when you played this one.";
+const OWN_ROUTE_HINT_RECOVERABLE =
+  'Your route is saved on the device you played on. Open the Archive there while signed in to bring it across.';
+const OWN_ROUTE_HINT_STRANDED = 'Your route is saved on the device you played on.';
+
 /** Fields the result screens display; streak arrives once U13 exists. */
 interface DisplayResult {
   moves: number;
@@ -133,6 +163,29 @@ export interface AttemptFlowProps {
    * during one: a player mid-move would lose the board to the next puzzle's
    * Ready screen. The parent uses this to hold the swap until the run ends. */
   onBusyChange?: (busy: boolean) => void;
+  /**
+   * Whether a session exists — `undefined` while the caller is still finding
+   * out (R21).
+   *
+   * Three states, not two, and the third is load-bearing. A signed-in
+   * player's own route can arrive from the server, so the answer is not
+   * settled until that round trip is; an anonymous player's can only come
+   * from this device, so it is settled at once. Defaulting the unknown to
+   * `false` would paint the anonymous answer and then flip it the moment the
+   * session resolved, which is exactly the defect R21 exists to prevent — so
+   * the unknown holds the own-route toggle instead.
+   *
+   * Optional because TodayView deliberately never passes it, and must not
+   * start. Every route control — the toggles and U7's absence hint alike —
+   * renders only under `finishedRevealed()`, and a date's route reveals only
+   * once its SUCCESSOR releases, at which point the date is no longer current.
+   * TodayView always mounts with `currentPuzzleDate()`, so that gate is false
+   * for its whole life and nothing downstream of this prop can ever paint.
+   * Adding a `/me` call there would buy a cold-start round trip for a surface
+   * that cannot show the thing it answers about. The archive day branch
+   * resolves it instead, where the controls actually render.
+   */
+  signedIn?: boolean | undefined;
 }
 
 export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
@@ -168,6 +221,16 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
   // the archive with a result and a withheld route, so there is no waiting
   // state to render — and no guaranteed-404 request to make.
   const [solution, setSolution] = createSignal<Direction[] | null>(null);
+  /* The server's copy of THIS identity's own route for the date, when it holds
+   * one (R10). It rides back on the same response as the optimal route, so it
+   * costs no request of its own — and arrives on the same schedule, which is
+   * why the toggle needs the settled gate below. */
+  const [serverOwnRoute, setServerOwnRoute] = createSignal<Direction[] | null>(null);
+  /* R21: has the server-sourced half of the own-route answer come back — by
+   * ANY road, including a dead one? Set once the fetch resolves, never unset;
+   * see ownRouteSettled for why "resolved or failed" is the condition and
+   * "resolved with a route" is not. */
+  const [solutionSettled, setSolutionSettled] = createSignal(false);
   let solutionRequested = false;
   /* Driven by a ticking signal, not a bare Date.now(): the effect's only other
    * dependencies are phase and props.date, so without this a recap held across
@@ -208,13 +271,30 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     const ph = phase();
     if ((ph === 'result' || ph === 'recap') && revealed() && !solutionRequested) {
       solutionRequested = true;
-      void fetchSolution(props.date).then((dirs) => {
+      void fetchSolution(props.date).then((routes) => {
         if (disposed) return;
-        if (dirs) setSolution(dirs);
+        if (routes) {
+          setSolution(routes.directions);
+          if (routes.ownRoute) setServerOwnRoute(routes.ownRoute);
+        }
         // A null means the server disagreed that this date is revealed, which
         // a client clock running fast can produce. Un-latch so the next tick
         // retries instead of leaving the route missing for this whole mount.
         else solutionRequested = false;
+        /* Settled LAST, and on both roads out of the branch.
+         *
+         * Last, because these writes are not batched: each setter runs its
+         * subscribers synchronously, and this one is what opens the gate that
+         * makes ownRoute decide and latch. Announcing "settled" before writing
+         * the route it settles would have the memo read a serverOwnRoute that
+         * is still null, latch the device's copy, and ignore the server's
+         * answer for the rest of the mount. Three tests fail on that ordering.
+         *
+         * Both roads, because the gate asks whether the round trip is OVER,
+         * not whether it worked (R21). Setting this only in the success arm
+         * would hold the toggle for the whole life of a mount whose network is
+         * down, hiding a local route that needs no network at all. */
+        setSolutionSettled(true);
       });
     }
   });
@@ -269,26 +349,161 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
   /** The facing to show on a completed board: the final move's direction. */
   const finishedFacing = (): Direction => storedPose()?.facing ?? 'D';
 
-  /* R8/KTD2: the player's own route for this date, or null when there is
+  /* R21: can the own-route answer still change?
+   *
+   * `ownRoute` below had ONE input while routes lived only on this device: a
+   * synchronous localStorage read that was already correct the first time the
+   * memo ran. Nothing could arrive later, so nothing needed to wait. Two of
+   * its three inputs are now asynchronous, and the branch that was safe
+   * because it could not be wrong before the data landed is the one this gate
+   * exists to hold shut.
+   *
+   * Settled when:
+   *   - the sign-in state is KNOWN. `undefined` is not "anonymous"; it is the
+   *     caller still asking. Reading it as anonymous paints the device answer
+   *     and flips it a moment later, and R21 is precisely about not doing
+   *     that.
+   *   - and, for a signed-in viewer only, the solution request is OVER.
+   *     An anonymous viewer's answer cannot come from the server, so waiting
+   *     on the network would make a purely local route hostage to a round
+   *     trip it does not need.
+   *
+   * "Over" means resolved OR failed, and the distinction is the whole point.
+   * fetchSolution folds network error, non-2xx and a bodyless 200 into one
+   * null (api.ts), and the effect above deliberately un-latches on null so the
+   * next tick retries — so a gate that waited for a non-null solution would
+   * NEVER open on a failing network, and would hide a perfectly good local
+   * route behind it. That is strictly worse than the behaviour this replaces,
+   * which read localStorage and never touched the network at all.
+   *
+   * Latched, in the manner of sampledRevealed above and for the same reason:
+   * settled is a one-way door. A later sign-out, or a retry that comes back
+   * empty, must not pull a toggle back off a board the player is looking at. */
+  let sampledSettled = false;
+  const ownRouteSettled = createMemo((): boolean => {
+    if (sampledSettled) return true;
+    const signedIn = props.signedIn;
+    if (signedIn === undefined) return false;
+    if (signedIn && !solutionSettled()) return false;
+    sampledSettled = true;
+    return true;
+  });
+
+  /* R10/R13/KTD2: the player's own route for this date, or null when there is
    * nothing trustworthy to draw.
    *
-   * The length check is the guard, not a formality. A stored route whose move
-   * count disagrees with the recorded result did not produce that result, so
-   * drawing it would put a line of one length beside a score of another. That
-   * covers routes written by an older format, a half-written entry, and any
-   * path KTD1 did not foresee. A presence check would render all of them.
+   * The server's copy wins when there is one, so a player who signs in on a
+   * new phone sees the route they actually walked rather than nothing (R10).
+   * The device's copy is the fallback, and remains the ONLY source for an
+   * anonymous player and for every date recorded before routes followed
+   * accounts. Reading it is not recovery, so R17's window does not reach it:
+   * this keeps working after recovery has closed forever.
    *
-   * Null is also the honest answer for every result recorded before this
-   * shipped, and for one recorded in another browser. R8 hides the toggle in
-   * that case rather than offering one that does nothing. */
+   * The length check is the guard, not a formality, and it applies to
+   * whichever source supplied the route (R13) — a server copy is no more
+   * trustworthy here than a local one, since both are claims about a run this
+   * screen is displaying a score for. A route whose move count disagrees with
+   * the recorded result did not produce that result, so drawing it would put a
+   * line of one length beside a score of another. That covers routes written
+   * by an older format, a half-written entry, and any path KTD1 did not
+   * foresee. A presence check would render all of them. The check runs AFTER
+   * the source is chosen rather than as part of choosing: a server route that
+   * fails it is a contradiction to be shown nothing about, not an invitation
+   * to go looking for a second opinion on the same run.
+   *
+   * Null is also the honest answer for a result recorded in another browser
+   * and never uploaded. R8 hides the toggle in that case rather than offering
+   * one that does nothing.
+   *
+   * DECIDED ONCE, then latched for the life of the mount — the same rule the
+   * lawn under it follows, and for the same reason. CONCEPTS.md's Recap entry:
+   * "Deciding at first paint rather than tracking the reveal instant live is
+   * what keeps a recap stable: a view already on screen when its date reveals
+   * keeps the board it opened with, along with its annotations and their
+   * controls, until the next puzzle replaces it. So the tiles never change
+   * under a player who is already looking at them." A drawn route IS one of
+   * those annotations, so it is covered by that sentence and not merely by
+   * R21 — which catches only the flip that happens before anything is drawn.
+   *
+   * The late flip this closes is real: the effect above un-latches on a failed
+   * fetch and retries, so a mount that settled on the device's copy over a
+   * dead network would swap in the server's the moment the network returned —
+   * after the player has had time to start reading the line, which is worse
+   * than flipping at paint, not better. The two sources disagree only where a
+   * shared browser holds a route the server attributes elsewhere, which this
+   * plan already accepts as residue; a reload gets the server's answer. A
+   * stable view is worth more than a rare late correction.
+   *
+   * Latched by wrapper object, not by the route itself: a decided "no route"
+   * has to stick too, or the toggle (and U7's hint beside it) would appear
+   * mid-view on the same retry. Nothing is latched until every input is
+   * present — this memo runs eagerly at setup, where displayResult is still
+   * null, and latching THAT would leave the board permanently bare. */
+  let sampledOwnRoute: { route: Direction[] | null } | undefined;
   const ownRoute = createMemo((): Direction[] | null => {
+    if (sampledOwnRoute) return sampledOwnRoute.route;
     if (!finishedRevealed()) return null;
+    if (!ownRouteSettled()) return null;
     const result = displayResult();
     if (!result) return null;
-    const stored = loadOwnRoute(props.date);
-    if (!stored || stored.length !== result.moves) return null;
-    return stored;
+    const stored = serverOwnRoute() ?? loadOwnRoute(props.date);
+    const decided = !stored || stored.length !== result.moves ? null : stored;
+    sampledOwnRoute = { route: decided };
+    return decided;
   });
+
+  /* R14/R15/R16/R21: which absence line to show, or none.
+   *
+   * NOT latched, and deliberately so — it needs no latch of its own. Every
+   * input that could change late is `ownRoute`'s, and that memo is already
+   * sampled once per mount including its decided "no route". So this reads a
+   * frozen answer and cannot flip behind the toggle's back; a second latch
+   * here would be a second thing to keep in step with the first.
+   *
+   * Reading `ownRoute()` is what forces that decision and freezes it, so the
+   * order below matters: the settled gate is checked FIRST, or an unsettled
+   * mount would latch a "no route" the moment this ran.
+   *
+   * `props.signedIn !== true`, not `!props.signedIn`: `undefined` is the
+   * caller still asking (R21) and false is anonymous (R16). Neither shows a
+   * line, but they are not the same state and the gate above already turns
+   * `undefined` away, so this is the anonymous case alone.
+   *
+   * The window is read from `currentPuzzleDate()` — the same clock and the
+   * same helper recovery itself uses (routeRecovery.ts) — so the sentence
+   * offering the Archive route cannot appear on a day the scan would refuse
+   * to run. Read once, non-reactively, like the rest of this view's decisions:
+   * a mount held across the window's final midnight keeps the words it opened
+   * with rather than rewriting them under the reader. */
+  const ownRouteHint = (): string | undefined => {
+    if (!finishedRevealed()) return undefined;
+    if (!ownRouteSettled()) return undefined;
+    if (props.signedIn !== true) return undefined;
+    if (!displayResult()) return undefined;
+    if (ownRoute()) return undefined;
+    /* The floor is a fact about WHEN THE RESULT WAS RECORDED; `props.date` is
+     * the puzzle's own date, which is a different thing. They agree for an
+     * on-time result — one recorded inside its own window, by definition —
+     * and part company for a LATE one, which is an archive run made on some
+     * later day that may well be after local route storage shipped. Keyed on
+     * the date alone, a pre-floor archive replay is told its route was never
+     * saved while the route sits on the device that is asking.
+     *
+     * The two possible errors are not symmetric. Reading RECOVERABLE when the
+     * route truly never existed costs the player one look at another device.
+     * Reading NEVER_STORED when it does exist tells them to stop looking for
+     * something they still have, and nothing later corrects it.
+     *
+     * So the floor now applies only where it can be trusted. A genuine
+     * day-after late submission made before the floor falls through to the
+     * recoverable wording, which is the smaller and self-correcting mistake. */
+    if (isBeforeLocalRouteStorage(props.date) && !displayResult()!.late) {
+      return OWN_ROUTE_HINT_NEVER_STORED;
+    }
+    return isRouteRecoveryOpen(currentPuzzleDate())
+      ? OWN_ROUTE_HINT_RECOVERABLE
+      : OWN_ROUTE_HINT_STRANDED;
+  };
 
   // Non-reactive attempt bookkeeping.
   let moves: Direction[] = [];
@@ -959,6 +1174,18 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
                           />
                           Your route
                         </label>
+                      </Show>
+                      {/* R15: in the toggle's own slot, inside the same row, so
+                          the controls region keeps its shape whether the route
+                          is there or not. Never both: this renders only when
+                          ownRoute() is null, which is exactly when the toggle
+                          above does not. */}
+                      <Show when={ownRouteHint()}>
+                        {(text) => (
+                          <p class="attempt__routehint" data-testid="own-route-hint">
+                            {text()}
+                          </p>
+                        )}
                       </Show>
                     </div>
                     {/* R4: "one optimal route", not "the". A level can have

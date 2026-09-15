@@ -32,8 +32,11 @@ async function failWith(res: Response): Promise<never> {
   throw new FriendsApiError(res.status, code);
 }
 
-async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(`${apiPrefix}${path}`, { credentials: 'same-origin' });
+async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(`${apiPrefix}${path}`, {
+    credentials: 'same-origin',
+    ...(signal ? { signal } : {}),
+  });
   if (!res.ok) return failWith(res);
   return (await res.json()) as T;
 }
@@ -49,10 +52,18 @@ async function postJson<T>(path: string, body?: unknown): Promise<T> {
   return (await res.json()) as T;
 }
 
-/** Whether a live session exists; any failure renders as signed-out. */
-export async function fetchSignedIn(): Promise<boolean> {
+/** Whether a live session exists; any failure renders as signed-out.
+ *
+ * `signal` is optional and exists for callers that must bound the wait rather
+ * than merely survive a failure. Swallowing failures answers every way this
+ * call can FAIL but not the way it can fail to FINISH: a stalled connection
+ * never rejects, so a caller that holds UI shut until this resolves would hold
+ * it shut for the whole visit. An abort rejects the fetch, which the catch
+ * below already maps to `false` — the same answer, on the same contract, with
+ * no extra branch and no way to fall through. */
+export async function fetchSignedIn(signal?: AbortSignal): Promise<boolean> {
   try {
-    const me = await getJson<MeResponse>('/me');
+    const me = await getJson<MeResponse>('/me', signal);
     return me.signedIn === true;
   } catch {
     return false;

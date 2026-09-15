@@ -27,8 +27,12 @@ import {
   type LeaderboardResponse,
   type MeResponse,
   type RemoveFriendResponse,
+  MAX_ROUTE_UPLOAD_ENTRIES,
+  type MoveDirection,
   type ResultListEntry,
   type ResultResponse,
+  type RouteUploadRequest,
+  type RouteUploadResponse,
   type StatsResponse,
 } from '@mowkoban/api-contract';
 /* The archive list's own date source, imported rather than reimplemented. The
@@ -143,6 +147,19 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
 
   /** Results this session has recorded, keyed by date. */
   const submitted = new Map<string, ResultResponse>();
+
+  /* The routes the SERVER holds, keyed by date — behind /solution's `ownRoute`
+   * and /results' `hasRoute`.
+   *
+   * Only a submit made THROUGH the bench fills it, and only when the scenario
+   * is signed in (the real submit path stores no route on an anonymous row,
+   * score/routes.ts). The dates `seedArchive` invents are deliberately left
+   * out: their results were never played here, so a route for them would be
+   * fabricated, and its length would have to be kept in step with the wasted
+   * moves the seed chose or the recap would silently refuse to draw it. What
+   * the Owner sees on a seeded archived day is therefore unchanged — the
+   * optimal route, and U7's absence hint beside it. */
+  const serverRoutes = new Map<string, MoveDirection[]>();
 
   /** Whether the `played` scenario still owes a recap. See the /result case. */
   let pendingPlayed = scenario.played;
@@ -314,14 +331,23 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
           return result ? json(result) : notFound('no result');
         }
         case '/results':
-          return json([...submitted.values()].map(toListEntry) satisfies ResultListEntry[]);
-        case '/solution':
+          return json(
+            [...submitted.values()].map((result) =>
+              toListEntry(result, serverRoutes.has(result.date)),
+            ) satisfies ResultListEntry[],
+          );
+        case '/solution': {
           /* The same two gates the real API applies: the date's successor must
            * have been released AND this identity must hold a result for it. */
           if (!isRouteRevealed(date, now()) || !submitted.has(date)) {
             return notFound('no solution');
           }
-          return json({ date, directions: board.directions });
+          /* `ownRoute` rides along when one is held (R10), and the key is
+           * OMITTED otherwise rather than sent as null or [] — absence must
+           * look the same as never-recorded. */
+          const ownRoute = serverRoutes.get(date);
+          return json({ date, directions: board.directions, ...(ownRoute ? { ownRoute } : {}) });
+        }
         case '/stats':
           return json(statsFrom([...submitted.values()]));
         case '/friends/invite-info':
@@ -375,7 +401,61 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
           clientElapsedMs: number;
         };
         const result = recordResult(body.date, body.directions.length, body.clientElapsedMs);
+        // Server parity: the winning route is stored on a SIGNED-IN row only.
+        if (scenario.signedIn) serverRoutes.set(body.date, body.directions as MoveDirection[]);
         return json({ ...result, anonId: 'ab'.repeat(16) });
+      }
+      if (endpoint === '/routes') {
+        /* Own-route recovery (R5). The Archive and the Leaderboard both offer
+         * on mount, so the bench meets this endpoint on the way to any screen
+         * the Owner is actually vetting; without it the offer would be the one
+         * request that escaped to the live API. Acceptance mirrors the real
+         * rule: only a date already holding a result takes a route, an
+         * existing route stands (R7), and the reply is a bare count. */
+        // Server parity: the endpoint requires a SESSION (KTD9), never an
+        // anon id -- an anonymous identity has no account for a route to
+        // follow. Without this the bench was the one backend that would
+        // accept an offer nobody was signed in to make.
+        if (!scenario.signedIn) {
+          return json(
+            { code: 'unauthenticated', message: 'sign-in required', retryable: false },
+            401,
+          );
+        }
+        const body = JSON.parse(String(init?.body ?? '{}')) as RouteUploadRequest;
+        const offered = Array.isArray(body.routes) ? body.routes : [];
+        if (offered.length > MAX_ROUTE_UPLOAD_ENTRIES) {
+          return json(
+            { code: 'bad-request', message: 'too many routes', retryable: false },
+            400,
+          );
+        }
+        let attached = 0;
+        for (const offer of offered) {
+          const row = submitted.get(offer.date);
+        /* The referee, as far as a mock can go without replaying the level:
+         * the real endpoint accepts an offer only when it replays legally,
+         * completes the board, and yields exactly the recorded move AND wasted
+         * counts (R6). The move count is held here already, so the cheap half
+         * costs nothing; the wasted half would need the level and a replay, so
+         * an offer of the right length but the wrong path still attaches here
+         * where the server would refuse it.
+         *
+         * A mock that attaches whatever it is handed can never return a
+         * refusal, so no test built on it has ever seen one. */
+          if (!row || offer.directions.length !== row.moves) continue;
+          const held = serverRoutes.get(offer.date);
+          if (held) {
+            // An existing route stands (R7), and counts as attached only when
+            // it IS the offer (KTD4's per-date idempotency). A different
+            // stored route is a skip.
+            if (held.join('') === offer.directions.join('')) attached += 1;
+            continue;
+          }
+          serverRoutes.set(offer.date, offer.directions);
+          attached += 1;
+        }
+        return json({ attached } satisfies RouteUploadResponse);
       }
       if (endpoint === '/auth/logout') return json({ signedOut: true });
       if (endpoint === '/account/name') return json({ user: { displayName: 'Bench Owner' } });
@@ -429,13 +509,18 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
   };
 }
 
-function toListEntry(result: ResultResponse): ResultListEntry {
+function toListEntry(result: ResultResponse, hasRoute: boolean): ResultListEntry {
   return {
     date: result.date,
     moves: result.moves,
     optimalMoves: result.optimalMoves,
     late: result.late,
     ...(result.beta === undefined ? {} : { beta: result.beta }),
+    /* Presence only, never the route itself (R19/KTD2) — and ALWAYS present,
+     * unlike `beta` above, because the real list always sends it and a client
+     * reading absence as "no server route" would re-offer a route the bench
+     * already holds on every Archive mount. */
+    hasRoute,
   };
 }
 

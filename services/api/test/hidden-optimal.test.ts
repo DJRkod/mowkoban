@@ -92,6 +92,13 @@ const VIEWER_TIME_MS = 271_000;
  * contain a specific date's optimal, so sweeping it was coverage theatre. The
  * view half reached the same conclusion about the stats view; the two halves
  * now agree.
+ *
+ * U3 widened two of these bodies and changed neither classification. Each
+ * entry now carries `hasRoute`, a boolean over the VIEWER's own row (R19), and
+ * `GET /solution` may carry `ownRoute`, a move sequence. Both are route data,
+ * not move counts, so neither can carry a date's optimal — but both are new
+ * board-adjacent fields on already-swept routes, which is precisely the case
+ * this sweep exists to keep watching rather than to re-argue per field.
  */
 const SWEPT = [
   'GET /result',
@@ -112,9 +119,12 @@ const SWEPT = [
  * archive date. It used to be unreachable — D was the current puzzle, so
  * `isRouteRevealed` was false and it 404'd in both directions. Now it is
  * revealed and returns 200 for a viewer who played. It still cannot be a
- * reveal control, but on new grounds: its body is `{ date, directions }` and
- * carries no move count at all, so there is no optimal in it to reveal. It
- * stays SWEPT — it must not start leaking one.
+ * reveal control, but on new grounds: its body is
+ * `{ date, directions, ownRoute? }` since U3 and carries no move count at all,
+ * so there is still no optimal in it to reveal — `ownRoute` is the viewer's
+ * own move SEQUENCE, behind the same two gates as `directions`, and its length
+ * is the viewer's own recorded `moves`, never the date's optimal. It stays
+ * SWEPT — it must not start leaking one.
  */
 const REVEALS_WHEN_PLAYED = [
   'GET /result',
@@ -154,6 +164,11 @@ const EXEMPT: Record<string, string> = {
   'POST /account/name': 'display name write',
   'POST /account/delete': 'account teardown',
   'POST /claim': 're-keys existing rows; returns counts, not board data',
+  'POST /routes':
+    'attaches client-supplied routes to rows that already exist; the body is a ' +
+    "bare { attached } count and every rejection is the shared envelope. It reads " +
+    "the bank day for its LEVEL only -- the optimal count on that item is never " +
+    'read and never emitted, on any path',
   'POST /beacon': 'fire-and-forget counter; returns { ok: true }',
   'POST /attempt/start': 'returns { ok: true }',
   'POST /attempt/moves': 'returns { ok: true }',

@@ -381,6 +381,30 @@ describe('POST /account/delete', () => {
     expect(me.body).toEqual({ signedIn: false });
   });
 
+  /* R3: a stored route lives and dies with its result. There is no separate
+   * route cleanup to forget because deletion is row-scoped — which is exactly
+   * the property worth pinning, since the cheap way to add a route later is a
+   * side table that this sweep would not know about. */
+  it('removes the stored route along with the row that carries it (U2 / R3)', async () => {
+    const h = makeHarness();
+    const { cookie } = await signIn(h); // sub-1
+    const route = ['U', 'R', 'D'];
+    h.ddb.seed('results', { identityId: 'sub-1', date: '2026-09-10', moves: 3, route });
+    h.ddb.seed('results', { identityId: 'other-user', date: '2026-09-10', moves: 3, route });
+    // Non-vacuity: both routes are really in the table before the sweep runs.
+    expect(h.ddb.items('results').filter((i) => 'route' in i)).toHaveLength(2);
+
+    const res = await call(h.app, 'POST', '/account/delete', { cookie });
+    expect(res.status).toBe(200);
+
+    const remaining = h.ddb.items('results');
+    expect(remaining.filter((i) => i.identityId === 'sub-1')).toHaveLength(0);
+    // The bystander keeps theirs, so the sweep is scoped to the identity and
+    // not to the attribute — a route-blind delete-everything would pass the
+    // assertion above and fail this one.
+    expect(remaining.find((i) => i.identityId === 'other-user')!.route).toEqual(route);
+  });
+
   it('deletes sessions FIRST and the user row LAST', async () => {
     const h = makeHarness();
     const { cookie } = await signIn(h);

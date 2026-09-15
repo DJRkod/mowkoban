@@ -150,6 +150,140 @@ describe('result lifecycle', () => {
   });
 });
 
+/* U8: the own-route shapes, which have to match the other three fakes or the
+ * bench renders a board the live app cannot produce. */
+describe('the own route', () => {
+  const PLAYED = '2026-08-30'; // archived relative to the pinned 2026-09-01
+  const submit = async (directions: string[]) =>
+    fetch(`${API_PREFIX}/score/submit`, {
+      method: 'POST',
+      body: JSON.stringify({ date: PLAYED, directions, clientElapsedMs: 1000 }),
+    });
+
+  it('serves the route a signed-in submit recorded, and says the date carries one', async () => {
+    install({ size: 6, played: false, signedIn: true, archive: false });
+    await submit(['U', 'D', 'L']);
+
+    const solution = await (await fetch(`${API_PREFIX}/solution?date=${PLAYED}`)).json();
+    expect(solution.ownRoute).toEqual(['U', 'D', 'L']);
+    const list = await (await fetch(`${API_PREFIX}/results`)).json();
+    expect(list.find((r: { date: string }) => r.date === PLAYED).hasRoute).toBe(true);
+  });
+
+  it('stores nothing for an anonymous submit, and OMITS the key rather than sending an empty one', async () => {
+    // Server parity (score/routes.ts): an anonymous row carries no route, so
+    // the bench must not invent one — the signed-out own-route behaviour is
+    // exactly what an Owner would be vetting here.
+    install({ size: 6, played: false, signedIn: false, archive: false });
+    await submit(['U', 'D', 'L']);
+
+    const solution = await (await fetch(`${API_PREFIX}/solution?date=${PLAYED}`)).json();
+    expect(Object.keys(solution)).toEqual(['date', 'directions']);
+    const list = await (await fetch(`${API_PREFIX}/results`)).json();
+    expect(list.find((r: { date: string }) => r.date === PLAYED).hasRoute).toBe(false);
+  });
+
+  it('refuses an offer when nobody is signed in', async () => {
+    /* Server parity (KTD9): POST /routes requires a SESSION, never an anon id
+       -- an anonymous identity has no account for a route to follow, so there
+       is nothing an upload could attach to. The bench was the one backend that
+       accepted the offer anyway, which meant this branch had never been seen
+       on the screen an Owner vets changes against. */
+    install({ size: 6, played: false, signedIn: false, archive: false });
+    await submit(['U', 'D', 'L']);
+
+    const res = await fetch(`${API_PREFIX}/routes`, {
+      method: 'POST',
+      body: JSON.stringify({ routes: [{ date: PLAYED, directions: ['U', 'D', 'L'] }] }),
+    });
+
+    expect(res.status).toBe(401);
+    const solution = await (await fetch(`${API_PREFIX}/solution?date=${PLAYED}`)).json();
+    expect(solution.ownRoute).toBeUndefined();
+  });
+
+  it('attaches an offered route only to a date that already holds a result', async () => {
+    /* Signed in, against the SEEDED archive: those dates hold a result and no
+       route, which is the only state in which a fresh attach can happen -- a
+       signed-in submit stores its own route on the way past. */
+    install({ size: 6, played: false, signedIn: true, archive: true });
+    const list = (await (await fetch(`${API_PREFIX}/results`)).json()) as {
+      date: string;
+      moves: number;
+      hasRoute: boolean;
+    }[];
+    const target = list.find((r) => !r.hasRoute)!;
+    expect(target, 'fixture: the archive seed should hold a route-less result').toBeDefined();
+
+    // Length must equal the recorded move count or the referee refuses it.
+    const directions = Array.from({ length: target.moves }, () => 'U');
+    const res = await fetch(`${API_PREFIX}/routes`, {
+      method: 'POST',
+      body: JSON.stringify({
+        routes: [
+          { date: target.date, directions },
+          { date: '2026-08-01', directions: ['R'] }, // never played here
+        ],
+      }),
+    });
+    expect(await res.json()).toEqual({ attached: 1 });
+
+    const solution = await (
+      await fetch(`${API_PREFIX}/solution?date=${target.date}`)
+    ).json();
+    expect(solution.ownRoute).toEqual(directions);
+
+    // KTD4: re-sending the identical payload returns the identical count.
+    const again = await fetch(`${API_PREFIX}/routes`, {
+      method: 'POST',
+      body: JSON.stringify({ routes: [{ date: target.date, directions }] }),
+    });
+    expect(await again.json()).toEqual({ attached: 1 });
+  });
+
+  it('refuses an offer whose length disagrees with the recorded result', async () => {
+    /* The cheap half of the referee (R6). Without it the mock attached
+       whatever it was handed, so no bench run could ever show a refusal. */
+    install({ size: 6, played: false, signedIn: true, archive: true });
+    const list = (await (await fetch(`${API_PREFIX}/results`)).json()) as {
+      date: string;
+      moves: number;
+      hasRoute: boolean;
+    }[];
+    const target = list.find((r) => !r.hasRoute)!;
+
+    const res = await fetch(`${API_PREFIX}/routes`, {
+      method: 'POST',
+      body: JSON.stringify({
+        routes: [{ date: target.date, directions: Array.from({ length: target.moves + 1 }, () => 'U') }],
+      }),
+    });
+
+    expect(await res.json()).toEqual({ attached: 0 });
+    const solution = await (
+      await fetch(`${API_PREFIX}/solution?date=${target.date}`)
+    ).json();
+    expect(solution.ownRoute).toBeUndefined();
+  });
+
+  it('leaves the seeded archive days route-less, so the archived board renders unchanged', async () => {
+    // The seeded results were never played here, so any route for them would
+    // be fabricated — and its length would have to track the wasted moves the
+    // seed chose, or the recap would silently refuse to draw it.
+    install({ size: 6, played: false, signedIn: true, archive: true });
+    const list = (await (await fetch(`${API_PREFIX}/results`)).json()) as {
+      date: string;
+      hasRoute: boolean;
+    }[];
+    expect(list.length).toBeGreaterThan(0);
+    expect(list.every((entry) => entry.hasRoute === false)).toBe(true);
+    for (const entry of list) {
+      const solution = await (await fetch(`${API_PREFIX}/solution?date=${entry.date}`)).json();
+      expect(solution).not.toHaveProperty('ownRoute');
+    }
+  });
+});
+
 describe('the archive scenario', () => {
   const CURRENT = '2026-09-01';
   const archived = { size: 6, played: false, signedIn: true, archive: true };
@@ -289,6 +423,13 @@ describe('what reaches the network', () => {
     await fetch(`${API_PREFIX}/score/submit`, {
       method: 'POST',
       body: JSON.stringify({ date: '2026-09-01', directions: ['U'], clientElapsedMs: 1 }),
+    });
+    /* Own-route recovery offers on every Archive and Leaderboard mount, so
+     * this is a request the bench meets on the way to screens the Owner is
+     * vetting. Unhandled, it would be the one call that escaped. */
+    await fetch(`${API_PREFIX}/routes`, {
+      method: 'POST',
+      body: JSON.stringify({ routes: [{ date: '2026-09-01', directions: ['U'] }] }),
     });
     // R10, stated as one assertion: the live API and its data are untouched.
     expect(escaped).not.toHaveBeenCalled();

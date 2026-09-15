@@ -8,6 +8,7 @@ import type {
   AttemptMovesRequest,
   AttemptStartRequest,
   ResultResponse,
+  RouteUploadRequest,
   ScoreSubmitRequest,
   ScoreSubmitResponse,
 } from '@mowkoban/api-contract';
@@ -36,11 +37,29 @@ export async function fetchResult(date: string): Promise<ResultResponse | null> 
   }
 }
 
-/** The optimal route for an ARCHIVED completed date, or null. The server
- * only reveals a solution once the date can no longer receive an official
+/** What a revealed date's `/solution` carries back to the board. */
+export interface SolutionRoutes {
+  /** One optimal route for the date (R4: one of possibly several). */
+  directions: Direction[];
+  /**
+   * The REQUESTING IDENTITY's own route, when the server holds one (R10).
+   * Absent means the server has none to give — never that the device has
+   * none; the caller falls back to its local copy.
+   */
+  ownRoute?: Direction[];
+}
+
+/** The routes for an ARCHIVED completed date, or null. The server only
+ * reveals a solution once the date can no longer receive an official
  * submission and this identity holds a result for it — pre-archival dates
- * always 404 (the hidden-optimal rule). */
-export async function fetchSolution(date: string): Promise<Direction[] | null> {
+ * always 404 (the hidden-optimal rule).
+ *
+ * The single null is deliberately three answers at once — network failure,
+ * non-2xx, and a body without directions — because nothing here can tell them
+ * apart and the caller retries on all three. It is therefore NOT a settled
+ * "there is no own route": a caller that gates rendering on the own route must
+ * treat this resolving at all as the answer, however it resolved (R21). */
+export async function fetchSolution(date: string): Promise<SolutionRoutes | null> {
   try {
     const anonId = storedAnonId();
     const res = await fetch(`${apiPrefix}/solution?date=${date}`, {
@@ -48,8 +67,12 @@ export async function fetchSolution(date: string): Promise<Direction[] | null> {
       headers: anonId ? { 'x-anon-id': anonId } : {},
     });
     if (!res.ok) return null;
-    const body = (await res.json()) as { directions?: Direction[] };
-    return Array.isArray(body.directions) ? body.directions : null;
+    const body = (await res.json()) as { directions?: Direction[]; ownRoute?: Direction[] };
+    if (!Array.isArray(body.directions)) return null;
+    return {
+      directions: body.directions,
+      ...(Array.isArray(body.ownRoute) ? { ownRoute: body.ownRoute } : {}),
+    };
   } catch {
     return null;
   }
@@ -67,6 +90,39 @@ async function post(path: string, body: unknown): Promise<Response> {
 /** Fire-and-forget attempt start (server persists for signed-in, no-op otherwise). */
 export function postAttemptStart(body: AttemptStartRequest): void {
   void post('/attempt/start', body).catch(() => {});
+}
+
+/**
+ * Offer this device's local routes for dates the server holds none for
+ * (R5, own-route recovery). Never throws, never surfaces.
+ *
+ * Swallows everything, like the rest of this module — but for a stronger
+ * reason than the readers above. The player never asked for this and is never
+ * told it happened (R9), so there is nobody to report a failure TO.
+ *
+ * Resolves TRUE only when the server actually ANSWERED, which is not the same
+ * as "the routes attached". The response is a bare count that deliberately
+ * will not say which dates it refused, so the one thing a caller can learn
+ * here is whether a verdict was reached at all. `recoverOwnRoutes` needs
+ * exactly that to stop re-offering a route the referee keeps refusing (R22)
+ * without also retiring one whose request died on a dead network — the offer
+ * is simply made again on the next Archive or Leaderboard mount.
+ *
+ * Same shape as `postAttemptMoves` above, for the same reason: swallowing the
+ * error is right, but swallowing the DISTINCTION is what turns a transient
+ * failure into a permanent one.
+ *
+ * The caller bounds `routes` to MAX_ROUTE_UPLOAD_ENTRIES before calling; this
+ * is the transport, not the policy.
+ */
+export async function uploadOwnRoutes(body: RouteUploadRequest): Promise<boolean> {
+  try {
+    const res = await post('/routes', body);
+    return res.ok;
+  } catch {
+    /* invisible by design: nothing on screen depends on this */
+    return false;
+  }
 }
 
 /** Batched move append. Resolves true on ack so the caller can advance its cursor. */

@@ -443,8 +443,8 @@ describe("jobs stack", () => {
     expect(expressions.every((e) => e.startsWith("cron("))).toBe(true);
   });
 
-  it("has bank-depth, publish-failure, billing, and 11 pool-spare alarms", () => {
-    templates.jobs.resourceCountIs("AWS::CloudWatch::Alarm", 14);
+  it("has bank-depth, publish-failure, billing, route-upload, and 11 pool-spare alarms", () => {
+    templates.jobs.resourceCountIs("AWS::CloudWatch::Alarm", 15);
     // One spare-pool alarm per size bucket (0..6 weekdays, 7..10 the extra
     // Sunday sizes 13x13..16x16), <=10 threshold, missing data breaches.
     for (let bucket = 0; bucket < 11; bucket++) {
@@ -470,6 +470,59 @@ describe("jobs stack", () => {
     templates.jobs.hasResourceProperties("AWS::CloudWatch::Alarm", {
       Namespace: "AWS/Billing",
       MetricName: "EstimatedCharges",
+    });
+    /* Route-upload volume. NOT_BREACHING is the assertion that matters and is
+       the opposite of the depth alarms': POST /routes is a bounded one-off
+       that every device is meant to stop calling, so silence is the healthy
+       state and BREACHING here would page about the feature working. */
+    templates.jobs.hasResourceProperties("AWS::CloudWatch::Alarm", {
+      Namespace: "Mowkoban",
+      MetricName: "RouteUploadRequests",
+      Threshold: 300,
+      ComparisonOperator: "GreaterThanThreshold",
+      TreatMissingData: "notBreaching",
+    });
+  });
+
+  /* Leg (b) of the three an alarm needs: something must actually emit the
+     metric. Here that is a log metric filter rather than a PutMetricData call,
+     so the proof is that the filter exists, reads the API's log group, and
+     matches the event name the API really logs -- `routes-uploaded`, asserted
+     end-to-end in services/api/test/route-recovery.test.ts. A filter whose
+     pattern no line matches yields no datapoints and an alarm that can never
+     fire, which is the failure this pins. */
+  it("derives the route-upload metric from the API log group", () => {
+    templates.jobs.resourceCountIs("AWS::Logs::MetricFilter", 1);
+    templates.jobs.hasResourceProperties("AWS::Logs::MetricFilter", {
+      /* A TERM pattern, and the assertion says so on purpose.
+       *
+       * The first version of this filter used `{ $.event = "routes-uploaded" }`
+       * and could never match: a JSON filter pattern requires the STORED log
+       * event to be valid JSON, and the Node runtime's default Text format
+       * prefixes every console line with `<timestamp>	<requestId>	INFO	`.
+       * Pinning the literal string here means a well-meaning "improvement"
+       * back to a JSON selector fails this test instead of silently retiring
+       * the alarm. See the comment on the filter itself in jobs-stack.ts. */
+      FilterPattern: '"routes-uploaded"',
+      /* WHICH log group, not just that a filter exists. Without this the
+       * filter could be attached to either of the jobs stack's OWN log groups
+       * -- the publish and recalibrate functions both have one -- and every
+       * other assertion here would still pass while the alarm watched a
+       * stream that never carries a route upload.
+       *
+       * An Fn::ImportValue naming both the API stack and ApiFn's log group is
+       * the shape a cross-stack reference to the right group takes; a
+       * same-stack mistake would render as a plain Ref and fail here. */
+      LogGroupName: Match.objectLike({
+        "Fn::ImportValue": Match.stringLikeRegexp("MowkobanApi.*ApiFnLogs"),
+      }),
+      MetricTransformations: [
+        Match.objectLike({
+          MetricNamespace: "Mowkoban",
+          MetricName: "RouteUploadRequests",
+          MetricValue: "1",
+        }),
+      ],
     });
   });
 

@@ -75,6 +75,19 @@ export async function deriveStreak(
         TableName: resultsTable,
         KeyConditionExpression: 'identityId = :id',
         ExpressionAttributeValues: { ':id': identityId },
+        /* Ask for only the three fields StreakRow declares. A result row also
+         * carries the player's own route, and this walk runs on the recap's
+         * critical path -- the submit response, GET /result, /streak and
+         * /stats all derive a streak -- so pulling whole rows would drag a
+         * move sequence across the wire per row for three fields.
+         *
+         * This bounds payload, deserialization and latency, NOT read capacity:
+         * DynamoDB evaluates and bills the full item either way.
+         *
+         * `date` is a reserved word, so it travels aliased. A bare token here
+         * throws ValidationException on every one of those paths. */
+        ProjectionExpression: '#date, late, expiresAt',
+        ExpressionAttributeNames: { '#date': 'date' },
         ScanIndexForward: false, // newest date first
         Limit: STREAK_PAGE_SIZE,
         ...(startKey !== undefined ? { ExclusiveStartKey: startKey } : {}),
