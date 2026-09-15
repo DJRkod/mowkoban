@@ -1259,6 +1259,49 @@ describe('own-route recovery (U5: R5, R9, R17, R19, R20, R22)', () => {
     expect(routeUploads[1]!.routes).toEqual([{ date: YESTERDAY, directions: ['U', 'U'] }]);
   });
 
+  /* R5 on the surface a player actually reaches for their route.
+   *
+   * The Archive is two components behind one route: ArchiveList for #/archive
+   * and ArchiveDay for #/archive/<date>, and Show renders exactly one of them.
+   * Recovery has only ever been called from ArchiveList's load, so opening a
+   * day DIRECTLY -- a bookmark, a shared link, a reload while a day is open,
+   * or simply the browser restoring the last URL -- mounted the one view that
+   * shows a player their route while being the one view that could not fetch
+   * it. The device drew its local copy and looked fine; every other device the
+   * player owned showed nothing, with no way to trigger the transfer from the
+   * screen they were staring at.
+   *
+   * Every other case in this describe reaches the day through the list, so the
+   * list had always mounted first and this gap was invisible. Opening the hash
+   * BEFORE render is the whole point of the test. */
+  it('R5: an archive day opened directly still offers this device its routes', async () => {
+    signedIn = true;
+    listEntries = [playedEntry(YESTERDAY, false, 2)];
+    storeRoute(YESTERDAY, ['U', 'U']);
+
+    window.location.hash = `#/archive/${YESTERDAY}`;
+    const r = renderArchive();
+    await r.findByText(/back to archive/i);
+
+    await vi.waitFor(() => expect(routeUploads).toHaveLength(1));
+    expect(routeUploads[0]!.routes).toEqual([{ date: YESTERDAY, directions: ['U', 'U'] }]);
+  });
+
+  it('R17/KTD5: a day opened directly while signed OUT still offers nothing', async () => {
+    // The control. The day view resolves sign-in for itself, so the new
+    // trigger must respect the same gate the list one does.
+    signedIn = false;
+    listEntries = [playedEntry(YESTERDAY, false, 2)];
+    storeRoute(YESTERDAY, ['U', 'U']);
+
+    window.location.hash = `#/archive/${YESTERDAY}`;
+    const r = renderArchive();
+    await r.findByText(/back to archive/i);
+    await settle();
+
+    expect(routeUploads).toHaveLength(0);
+  });
+
   it('AE7/R22: when every local route is already marked present, no request is issued', async () => {
     signedIn = true;
     listEntries = [playedEntry(YESTERDAY, true), playedEntry('2026-09-12', true)];
