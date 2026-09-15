@@ -1,6 +1,7 @@
 ---
 title: "A local rehearsal of a CI gate is not the gate: run the declared root command verbatim"
 date: 2026-08-18
+last_updated: 2026-09-15
 category: best-practices
 module: ci-gates
 problem_type: best_practice
@@ -22,7 +23,7 @@ related_components: [eslint, pnpm, github_actions, monorepo_scripts]
 
 Before a push, an agent session wanted local evidence that CI's lint gate would pass. Instead of running the command CI runs, it ran a command shaped like the repo's other root scripts — a workspace fan-out of the form `pnpm -r --if-present run lint` — saw exit code 0, and reported the lint gate as verified.
 
-CI does not run that command. `.github/workflows/ci.yml:17-20` runs `pnpm install --frozen-lockfile`, then `pnpm typecheck`, `pnpm lint`, `pnpm test` — the root scripts, by name. Root `pnpm lint` is `eslint .` (`package.json:11`), a single tool invocation from the repository root that walks the whole tree under one flat config.
+CI does not run that command. `.github/workflows/ci.yml:17-20` runs `pnpm install --frozen-lockfile`, then `pnpm typecheck`, `pnpm lint`, `pnpm test` — the root scripts, by name — and then, since `ea08e59` (2026-08-31), a Chromium install and `pnpm e2e` at `:24-29`. Root `pnpm lint` is `eslint .` (`package.json:11`), a single tool invocation from the repository root that walks the whole tree under one flat config.
 
 The two commands are not merely different in strictness. They have no overlap at all. Run from the repo root:
 
@@ -130,7 +131,17 @@ $ pnpm lint          # → eslint .
 
 **A hole that closed, and why the closing is the point.** An earlier version of this section named a second hole: `packages/api-contract` defined no `test` script and was silently skipped, which was judged a theoretical exposure because the package was then types-only. Both halves have since changed — the package now carries `release.ts`, `score.ts`, `stats.ts`, `claim.ts`, `beta.ts`, `counters.ts`, and `friends.ts`, and it now defines a bare `vitest run` with a real suite at `packages/api-contract/test/release.test.ts`. Nothing announced either change. That is precisely the failure this doc warns about, observed from the benign side: the inventory moved underneath a fan-out gate, and the only reason it moved the safe way is that whoever added the tests also added the script. Had they added the module and not the script, `pnpm test` would have gone on reporting green over untested contract code, and no output would have said so.
 
-**The adjacent asymmetry, in the other direction.** `AGENTS.md:21` puts `pnpm --filter @mowkoban/web e2e` in the bar, but `.github/workflows/ci.yml:17-20` runs only `typecheck`, `lint`, and `test` — CI never runs e2e or build. That is the mirror image of this doc's failure: here the local bar is stricter than CI, where the lint rehearsal was weaker. Both are gaps between a stated bar and an executed one; only the direction differs. Worth knowing when reading a green CI run as "the bar is met" — it is not, for e2e.
+**An asymmetry that closed, and the correction is the lesson.** This section used to say the opposite of what is now true, and the way it went wrong is the thing worth carrying.
+
+Written on 2026-08-18, it recorded a gap in the other direction: `AGENTS.md` put `pnpm --filter @mowkoban/web e2e` in the bar while CI ran only `typecheck`, `lint` and `test`, so the local bar was stricter than the gate. Thirteen days later `ea08e59` ("ci: run the e2e suite so the layout guards can fail") added a Chromium install and `pnpm e2e` to the workflow. From that commit the paragraph was false, and it stayed false for a fortnight while sitting in a doc whose entire subject is that the workflow file is the source of truth. It was quoted as current in planning on 2026-09-15 and sent a plan's CI reasoning the wrong way before anyone opened `ci.yml`.
+
+That is this doc's own failure mode, one level up. The body warns that a script inventory moves underneath a fan-out gate and no output says so. A *claim about the workflow file* is perishable in exactly the same way, and a learning doc is the worst place for one to rot, because readers treat it as settled rather than as an observation with a date on it.
+
+What CI runs today, verified at `ci.yml:17-29`: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, a Chromium install, and `pnpm e2e`. Root `e2e` (`package.json:13`) is `pnpm --filter @mowkoban/web run e2e`, which chains three Playwright harnesses (`apps/web/package.json:15`). So all four commands in the `AGENTS.md` bar are now gated, and the asymmetry this paragraph named no longer exists.
+
+One residual, stated precisely rather than as "CI never builds": there is no named `build` step, but two of the three harnesses build as their `webServer` — the prod config runs `pnpm run build && vite preview` (`playwright.config.ts:35`) and the bench config runs `pnpm run build:bench` (`playwright.bench.config.ts:33`). A green CI run therefore does prove the app and the bench bundle compile. The dev harness serves Vite directly and builds nothing.
+
+The practice this suggests: when a doc pins the contents of a file that changes on its own schedule, cite the commit or date the observation was made, so a reader can tell a fact from a fossil.
 
 ## Related
 

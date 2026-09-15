@@ -69,6 +69,8 @@ The fix is a two-config split, not a spec-level workaround:
 
    Known residual: `&&` short-circuits, so when the prod suite fails, the dev suite never runs in that invocation. Acceptable today; revisit if dev-only regressions start hiding behind failed prod runs.
 
+   **Since this was written, a third harness joined** (as of 2026-09-15 the script chains `playwright.bench.config.ts` too — `apps/web/package.json:15`). It is the same rule applied a third time: the admin bench is a separate build under a `/test` base, so it needs a config whose `webServer` runs `pnpm run build:bench` rather than the ordinary production build. The mapping is kept in a comment at `apps/web/playwright.config.ts:19-24`, which is the current source of truth for which spec belongs to which harness. The `&&` short-circuit now spans three suites rather than two.
+
 **`satisfies` typing note:** the shared helper functions return plain object literals both configs spread. In this session, annotating their return types directly (`: PlaywrightTestConfig`) produced TS2769, because Playwright's config type wants literal unions (`serviceWorkers: 'block'`, `browserName: 'chromium'`, `reporter: [['list']]`) and a return-type annotation widens those literals to `string`/`string[][]` during inference. `satisfies PlaywrightTestConfig` (and `satisfies NonNullable<PlaywrightTestConfig['webServer']>` for the webServer helper) checks the shape without widening:
 
 ```ts
