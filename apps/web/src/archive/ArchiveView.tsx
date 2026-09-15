@@ -221,7 +221,28 @@ const ArchiveDay: Component<{ date: string }> = (props) => {
     // not leave a live timer behind, and must not abort nothing later.
     onCleanup(() => clearTimeout(timer));
     void fetchSignedIn(controller.signal)
-      .then(setSignedIn)
+      .then((signed) => {
+        setSignedIn(signed);
+        /* Recovery fires HERE too, not only from the list (R5).
+         *
+         * The Archive is two components behind one route and `Show` renders
+         * exactly one: the list for #/archive, this for #/archive/<date>. The
+         * only Archive trigger used to live in the list's load, so a day
+         * opened directly -- a bookmark, a shared link, a reload with a day
+         * already open, a browser restoring the last URL -- never offered
+         * anything. That made the one view a player opens TO SEE THEIR ROUTE
+         * the one view that could not go and get it: this device drew its
+         * local copy and looked correct, while every other device the player
+         * owned showed nothing, with no way to start the transfer from the
+         * screen they were looking at. Reported from production on
+         * 2026-09-15, hours after the feature shipped.
+         *
+         * No `results` is passed, so recovery fetches its own list the way
+         * the Leaderboard does — this view has no list to lend it. That costs
+         * nothing on a device with nothing left to offer, because the judged
+         * set is consulted before the fetch (routeRecovery.ts). */
+        recoverOwnRoutes({ signedIn: signed });
+      })
       .finally(() => clearTimeout(timer));
   });
 
