@@ -9,7 +9,12 @@
  * table, per infra/lib/data-stack.ts). Items are deep-copied on the way in
  * and out so tests can take byte-identical snapshots.
  */
-import { GetCommand, PutCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  GetCommand,
+  PutCommand,
+  TransactWriteCommand,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
 
 type Item = Record<string, unknown>;
 
@@ -164,6 +169,21 @@ export class FakeBankTable {
     }
     if (command instanceof PutCommand) {
       this.applyPut(command.input as PutInput);
+      return {};
+    }
+    /* A standalone conditional Update — the shape publish's `publishedAt`
+     * stamp uses. Modelled with the same condition-then-apply split the
+     * transaction path uses, and raising the same ConditionalCheckFailed
+     * name the real client does, so a caller's failure handling is
+     * exercised rather than assumed. */
+    if (command instanceof UpdateCommand) {
+      const input = command.input as UpdateInput;
+      if (!this.checkUpdate(input)) {
+        const err = new Error('The conditional request failed');
+        err.name = 'ConditionalCheckFailedException';
+        throw err;
+      }
+      this.applyUpdate(input);
       return {};
     }
     if (command instanceof TransactWriteCommand) {

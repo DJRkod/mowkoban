@@ -10,14 +10,16 @@
  * `verify`: confirm all 7 dates exist in S3; callers exit nonzero on gaps.
  */
 import { HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
-import { PutCommand } from '@aws-sdk/lib-dynamodb';
+import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
 
 import { getDayItem } from './bankIo.js';
 import { send, type PipelineDeps } from './deps.js';
 import { addDaysISO, puzzleObjectKey, type DayItem } from './layout.js';
 
 export const HORIZON_DAYS = 7;
-const CACHE_CONTROL = 'public, max-age=31536000, immutable';
+/** Exported so a replacement upload cannot restate the header and drift
+ * from the one publish actually sets. */
+export const CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
 const FORBIDDEN_KEYS = ['solution', 'optimalMoves', 'moves', 'metrics', 'score'] as const;
 const CLIENT_KEYS = ['size', 'grid', 'start', 'fences'] as const;
@@ -83,13 +85,27 @@ export async function runPublish(deps: PipelineDeps, opts: PublishOpts): Promise
         CacheControl: CACHE_CONTROL,
       }),
     );
-    // Stamp publishedAt only if still absent — a published item is frozen.
+    /* Stamp publishedAt only if still absent — a published item is frozen.
+     *
+     * An UPDATE, not a Put of `{ ...day, publishedAt }`. The Put wrote back
+     * the whole snapshot read at the top of this iteration, so anything that
+     * changed the row in between — between the read and this write — was
+     * silently reverted, and because the condition only asks about
+     * `publishedAt` it still held, so there was no failure to react to.
+     *
+     * Nothing wrote a day item inside the publish horizon until placement
+     * existed: the rewrite engine fences the horizon off deliberately. That
+     * is why this never lost anything and why it has to change in the same
+     * unit that introduces the first writer which can race it. */
     await send(
       deps.bank,
-      new PutCommand({
+      new UpdateCommand({
         TableName: deps.tableName,
-        Item: { ...day, publishedAt: new Date().toISOString() },
-        ConditionExpression: 'attribute_not_exists(publishedAt)',
+        Key: { date },
+        UpdateExpression: 'SET #p = :at',
+        ConditionExpression: 'attribute_not_exists(#p)',
+        ExpressionAttributeNames: { '#p': 'publishedAt' },
+        ExpressionAttributeValues: { ':at': new Date().toISOString() },
       }),
     );
     report.published.push(date);
