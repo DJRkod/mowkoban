@@ -58,14 +58,16 @@ describe('assign-calendar candidate retry', () => {
       return realSend(command);
     };
 
-    /* HOW THIS ONE FAILS, stated because it is unusual. Without the guard
-     * the regression is an infinite loop, not a wrong answer: this call
-     * never returns, and the per-test timeout below does not reliably
-     * interrupt it — a mutation run was still going after two minutes. So
-     * the signal is a hung suite rather than a clean red. That is weaker
-     * than a failing assertion and worth knowing before someone assumes a
-     * green run means this path was exercised; it is still enough that the
-     * regression cannot pass silently. */
+    /* HOW THIS ONE FAILS. Removing the per-date guard makes the same board
+     * be offered over and over. The retry is bounded at the bucket's size,
+     * so that surfaces as `cancelled` climbing to the bound and the date
+     * going short — a clean assertion failure naming the count.
+     *
+     * It did not always. Before the bound existed the regression was an
+     * infinite loop against the table, and the per-test timeout did not
+     * reliably interrupt it: a mutation run was still going after two
+     * minutes. Bounding the retry was worth doing on its own merits, and it
+     * turned an unfalsifiable hang into a red test as a side effect. */
     const report = await runAssignCalendar(made.deps, { startDate: START, days: 1 });
 
     // The doomed board was tried exactly once; the guard retired it.

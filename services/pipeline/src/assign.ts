@@ -103,7 +103,20 @@ export async function runAssignCalendar(
      * but it must not be offered to this date again either, or the retry
      * below asks for the same board forever. */
     const attempted = new Set<string>();
-    for (;;) {
+    /* A hard ceiling on retries for one date, independent of `attempted`.
+     *
+     * `attempted` is the correctness fix; this is the containment. An
+     * unbounded retry against a remote table is its own hazard: any future
+     * state where a candidate keeps being offered and keeps failing — a
+     * condition form the selector does not model, a value that does not
+     * round-trip — becomes an infinite loop against DynamoDB rather than a
+     * reported shortage. A bucket cannot offer more boards than it holds, so
+     * exceeding its size means the loop is not making progress. Bounding it
+     * also turns that failure into a clean shortage the suite can assert on,
+     * instead of a hang the test timeout does not reliably interrupt.
+     */
+    const maxAttempts = (index.buckets[String(bucket)] ?? []).length + 1;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const skip = attempted.size === 0 ? consumed : new Set([...consumed, ...attempted]);
       const pool = await selectPoolCandidate(deps, index, bucket, skip);
       if (pool === undefined) break;

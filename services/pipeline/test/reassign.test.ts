@@ -232,12 +232,35 @@ describe('reassign-calendar', () => {
     // it. Comparing the whole object closes that hole: a gate that can
     // drift from the run it authorizes is worse than no gate.
     const { deps, bank } = fx;
+
+    /* A hand-placed board, so the ownership skip is compared with a real
+     * value rather than [] against []. A whole-object comparison covers
+     * every field structurally, but a field that is empty on both sides in
+     * every fixture is compared vacuously — the parity claim would survive
+     * dry-run and real disagreeing about ownership entirely. */
+    const authoredDate = '2026-11-14';
+    const displaced = raw(bank, authoredDate) as unknown as GeneratedDayItem;
+    delete raw(bank, poolKey(displaced.bucket, displaced.signature))['scheduled'];
+    bank.items.set(authoredDate, {
+      date: authoredDate,
+      kind: 'day',
+      assignedAt: displaced.assignedAt,
+      provenance: 'authored',
+      authoredName: 'hollow',
+      level: displaced.level,
+      solution: displaced.solution,
+      moves: displaced.moves,
+      optimalMoves: displaced.optimalMoves,
+    });
+
     const before = bank.snapshot();
     const dry = await runReassignCalendar(deps, { today: TODAY, dryRun: true });
     expect(bank.snapshot()).toBe(before);
     const real = await runReassignCalendar(deps, { today: TODAY });
     expect(dry).toEqual(real);
     expect(dry.scanned).toBeGreaterThan(0);
+    // Non-vacuity: the field this test exists to cover carries a value.
+    expect(dry.skippedNotOurs).toContain(authoredDate);
   });
 
   it('never rewrites a wrong-size date inside the publish horizon, even unpublished', async () => {
