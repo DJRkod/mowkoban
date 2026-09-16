@@ -49,6 +49,14 @@ export interface ReassignReport {
    * effectively published (immutable file at the CDN) with no stamp.
    */
   skippedHorizon: string[];
+  /**
+   * Dates left alone because this command did not place their board.
+   *
+   * Reported rather than merely skipped: a non-empty list is the proof
+   * the walk SAW the authored day. Without it, "the board is untouched"
+   * is equally true of a walk that stopped before reaching it.
+   */
+  skippedNotOurs: string[];
   /** Wrong-size dates whose target size's pool is exhausted. */
   shortages: string[];
 }
@@ -64,6 +72,7 @@ export async function runReassignCalendar(
     alreadyCorrect: 0,
     reassignedBySize: {},
     skippedPublished: [],
+    skippedNotOurs: [],
     skippedHorizon: [],
     shortages: [],
   };
@@ -93,6 +102,9 @@ export async function runReassignCalendar(
           break;
         case 'skippedPublished':
           report.skippedPublished.push(event.date);
+          break;
+        case 'skippedNotOurs':
+          report.skippedNotOurs.push(event.date);
           break;
         case 'rewritten': {
           const size = event.bucket + 6;

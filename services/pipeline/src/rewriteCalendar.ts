@@ -30,7 +30,15 @@ import type { SizeBucket } from '@mowkoban/game-core/difficulty';
 
 import { getDayItem, getPoolIndex, getPoolItem, isConditionFailure } from './bankIo.js';
 import { send, type PipelineDeps } from './deps.js';
-import { addDaysISO, pickBankRecordFields, poolKey, type DayItem, type PoolItem } from './layout.js';
+import {
+  addDaysISO,
+  pickBankRecordFields,
+  poolKey,
+  type DayItem,
+  type GeneratedDayItem,
+  type PoolItem,
+} from './layout.js';
+import { ownedByPool } from './ownership.js';
 import { HORIZON_DAYS } from './publish.js';
 
 const MAX_LOOKAHEAD_DAYS = 4000;
@@ -51,38 +59,55 @@ export function formatDates(dates: string[]): string {
 /** What the walk decided about one date. Exactly one per scanned date. */
 export type RewriteOutcome =
   | 'alreadyCorrect'
+  | 'skippedNotOurs'
   | 'skippedHorizon'
   | 'skippedPublished'
   | 'rewritten'
   | 'shortage';
 
-export interface RewriteEvent {
-  date: string;
-  outcome: RewriteOutcome;
-  /** The day item as read at the start of this date's turn. */
-  day: DayItem;
-  /** The pool bucket the replacement was drawn from. */
-  bucket: SizeBucket;
-  /** The board that replaced it; present only when `rewritten`. */
-  replacement?: PoolItem;
-}
+/**
+ * What the walk decided, with the fields that decision can carry.
+ *
+ * A union rather than one shape with an optional bucket: a board this
+ * command did not place has no bucket, and that is not an absence a caller
+ * should have to guard against case by case. Switching on `outcome` gives
+ * every other arm a `SizeBucket` outright.
+ */
+export type RewriteEvent =
+  | {
+      date: string;
+      outcome: 'skippedNotOurs';
+      /** The day item as read at the start of this date's turn. */
+      day: DayItem;
+    }
+  | {
+      date: string;
+      outcome: Exclude<RewriteOutcome, 'skippedNotOurs'>;
+      /** The day item as read at the start of this date's turn. */
+      day: DayItem;
+      /** The pool bucket the replacement was drawn from. */
+      bucket: SizeBucket;
+      /** The board that replaced it; present only when `rewritten`. */
+      replacement?: PoolItem;
+    };
 
 export interface RewriteSpec {
   /** The walk starts the day AFTER this date (YYYY-MM-DD, UTC calendar). */
   today: string;
   /** Read-only mode: classify and count, write nothing. */
   dryRun?: boolean;
-  /** True when this date is serving the wrong board and should be swapped. */
-  needsRewrite(day: DayItem, date: string): boolean;
+  /** True when this date is serving the wrong board and should be swapped.
+   * Only ever called with a day this command placed. */
+  needsRewrite(day: GeneratedDayItem, date: string): boolean;
   /** Which pool the replacement must come from. */
-  targetBucket(day: DayItem, date: string): SizeBucket;
+  targetBucket(day: GeneratedDayItem, date: string): SizeBucket;
   /** Extra condition on a candidate board, beyond being unscheduled. */
   isEligible?(pool: PoolItem): boolean;
   /**
    * How this date is wrong, as a phrase completing
    * "<date> is published <phrase> - left untouched". Keep it short.
    */
-  describeMismatch(day: DayItem, date: string): string;
+  describeMismatch(day: GeneratedDayItem, date: string): string;
   /** Adjective for the shortage line, e.g. "unscheduled". */
   candidateNoun: string;
   /** Called exactly once per scanned date, on the path shared by dry-run and real runs. */
@@ -112,6 +137,24 @@ export async function rewriteCalendar(deps: PipelineDeps, spec: RewriteSpec): Pr
     const day = await getDayItem(deps, date);
     if (day === undefined) break; // end of the contiguous calendar
     scanned++;
+
+    /* Ownership is asked FIRST, above everything else this loop does.
+     *
+     * It has to be: `targetBucket` used to run before `needsRewrite`, and an
+     * authored day has no bucket to return — so a spec hook could not have
+     * carried this question without the engine resolving a bucket for a
+     * board that has none. Asking here also means the two commands sharing
+     * this engine cannot each forget it separately.
+     *
+     * The walk CONTINUES past a day it does not own. It breaks on a missing
+     * day item (the end of the contiguous calendar), not on a skipped one,
+     * so an authored board mid-calendar does not strand every date behind
+     * it. */
+    if (!ownedByPool(day)) {
+      spec.onEvent({ date, outcome: 'skippedNotOurs', day });
+      deps.log(`${tag}${date} was placed by hand — left untouched`);
+      continue;
+    }
 
     const bucket = spec.targetBucket(day, date);
     if (!spec.needsRewrite(day, date)) {
@@ -209,6 +252,15 @@ export async function rewriteCalendar(deps: PipelineDeps, spec: RewriteSpec): Pr
             const now = await getDayItem(deps, date);
             if (now?.publishedAt !== undefined) {
               spec.onEvent({ date, outcome: 'skippedPublished', day, bucket });
+              abandoned = true;
+              break;
+            }
+            /* The date may have been claimed by a hand-placed board while
+             * this run was mid-flight. Re-asking ownership here rather than
+             * only at the top of the turn is what keeps that board safe from
+             * a transaction already in progress. */
+            if (now !== undefined && !ownedByPool(now)) {
+              spec.onEvent({ date, outcome: 'skippedNotOurs', day: now });
               abandoned = true;
               break;
             }
