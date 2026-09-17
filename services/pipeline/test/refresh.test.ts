@@ -93,7 +93,15 @@ describe('the dry-run pre-flight gate', () => {
   });
 
   it('does not route the ordinary commands there, which do want the fakes', () => {
-    for (const command of ['generate', 'assign-calendar', 'publish', 'verify', 'depth-report', 'all']) {
+    for (const command of [
+      'generate',
+      'assign-calendar',
+      'publish',
+      'verify',
+      'depth-report',
+      'place-authored',
+      'all',
+    ]) {
       expect(REAL_CLIENT_DRY_RUN.has(command), `${command} must keep the fake swap`).toBe(false);
     }
   });
@@ -103,7 +111,42 @@ describe('the dry-run pre-flight gate', () => {
       expect(USAGE, `${command} is missing from the usage note`).toContain(command);
     }
     expect(USAGE).toContain('read-only pass over the REAL table');
-    expect(USAGE).toContain('refresh-calendar|all');
+    expect(USAGE).toContain('refresh-calendar|place-authored|all');
+  });
+
+  /* Every subcommand the CLI dispatches must appear in the usage text.
+   *
+   * The assertion above iterates REAL_CLIENT_DRY_RUN, which holds only the
+   * two rewrite commands — so a command added to the switch and forgotten in
+   * USAGE stayed green. `place-authored` was caught only because it happened
+   * to split a literal another assertion pinned; the next one would not be.
+   */
+  it('names every dispatchable subcommand in the usage text', () => {
+    for (const command of [
+      'generate',
+      'assign-calendar',
+      'publish',
+      'verify',
+      'depth-report',
+      'recalibrate',
+      'reassign-calendar',
+      'refresh-calendar',
+      'place-authored',
+      'all',
+    ]) {
+      expect(USAGE, `${command} is missing from the usage text`).toContain(command);
+    }
+  });
+
+  /* place-authored is deliberately NOT in REAL_CLIENT_DRY_RUN: it has no
+   * --dry-run at all yet. That is a real gap for a command that rewrites
+   * production calendar dates — the design record for the rewrite commands
+   * argues a read-only pass over the real table is what makes such a command
+   * safe to run. Asserted here so the absence is a recorded decision rather
+   * than an oversight nobody notices. */
+  it('records that place-authored has no dry-run pass yet', () => {
+    expect(REAL_CLIENT_DRY_RUN.has('place-authored')).toBe(false);
+    expect(REWRITE_FLAGS).toContain('--dry-run');
   });
 
   it('lists the flags the rewrite commands consume', () => {

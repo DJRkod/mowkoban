@@ -31,6 +31,7 @@ import { runPublish, runVerify } from './publish.js';
 import { REAL_CLIENT_DRY_RUN, REWRITE_FLAGS, USAGE } from './commands.js';
 import { runReassignCalendar } from './reassign.js';
 import { runRefreshCalendar } from './refresh.js';
+import { runAuthoredCalendar } from './authoredCalendar.js';
 import { MIN_RESULTS_DEFAULT, runRecalibrate, type RecalibrateDeps } from './recalibrate/index.js';
 
 interface Flags {
@@ -47,6 +48,10 @@ interface Flags {
   /** generate only: restrict to one square size's profiles (6..16). Not the
    * S3 --bucket override. */
   size: number | undefined;
+  /** place-authored only: the calendar date to act on. */
+  date: string | undefined;
+  /** place-authored only: which corpus board to place. Omit to withdraw. */
+  board: string | undefined;
 }
 
 function parseArgs(argv: string[]): {
@@ -65,6 +70,8 @@ function parseArgs(argv: string[]): {
     minDays: 180,
     minResults: MIN_RESULTS_DEFAULT,
     today: isoDateUTC(new Date()),
+    date: undefined,
+    board: undefined,
     table: undefined,
     bucket: undefined,
     size: undefined,
@@ -87,6 +94,8 @@ function parseArgs(argv: string[]): {
     else if (arg === '--min-days') flags.minDays = Number(next());
     else if (arg === '--min-results') flags.minResults = Number(next());
     else if (arg === '--today') flags.today = next();
+    else if (arg === '--date') flags.date = next();
+    else if (arg === '--board') flags.board = next();
     else if (arg === '--table') flags.table = next();
     else if (arg === '--bucket') flags.bucket = next();
     else if (arg === '--size') flags.size = Number(next());
@@ -238,6 +247,22 @@ async function main(): Promise<number> {
         dryRun: flags.dryRun,
       });
       if (report.shortages.length > 0) failed = true;
+      break;
+    }
+    case 'place-authored': {
+      if (flags.date === undefined) {
+        deps.log('place-authored needs --date YYYY-MM-DD');
+        failed = true;
+        break;
+      }
+      const report = await runAuthoredCalendar(deps, {
+        date: flags.date,
+        ...(flags.board === undefined ? {} : { boardName: flags.board }),
+        action: flags.board === undefined ? 'withdraw' : 'place',
+      });
+      // Every refusal is a real decision the operator needs to see as a
+      // failure, not a line in a log they might skim past.
+      if (report.outcome.startsWith('refused')) failed = true;
       break;
     }
     case 'all': {
