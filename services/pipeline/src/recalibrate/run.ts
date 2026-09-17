@@ -46,9 +46,16 @@ import {
   type SizeBucket,
 } from '@mowkoban/game-core/difficulty';
 
+import { ownedByPool } from '../ownership.js';
 import { getDayItem, getItem, getPoolIndex, getPoolItem, isConditionFailure, putItem } from '../bankIo.js';
 import { send, type CommandSender, type PipelineDeps } from '../deps.js';
-import { addDaysISO, pickBankRecordFields, poolKey, type DayItem } from '../layout.js';
+import {
+  addDaysISO,
+  pickBankRecordFields,
+  poolKey,
+  type DayItem,
+  type GeneratedDayItem,
+} from '../layout.js';
 import { GetCommand } from '@aws-sdk/lib-dynamodb';
 import {
   ANOMALY_MARGIN,
@@ -155,11 +162,23 @@ export async function runRecalibrate(
   // 1–2. Played dates (backward from today until the calendar starts),
   // gated by minResults; anomaly candidates carry their anon ratio.
   let datesConsidered = 0;
+  /** Played dates skipped because a hand-placed board holds them (R19). */
+  const excludedAuthored: string[] = [];
   const candidates: (DateObservation & { anonRatio: number })[] = [];
   for (let i = 0; i < MAX_LOOKBACK_DAYS; i++) {
     const date = addDaysISO(opts.today, -i);
     const day = await getDayItem(deps, date);
     if (day === undefined) break;
+    /* An authored date is excluded BEFORE it can become a candidate, not
+     * filtered out afterwards. The anomaly guard below takes the MEDIAN of
+     * the candidate population's anon ratios, so a date admitted and then
+     * dropped would still have moved the cutoff for every other date. It is
+     * also excluded from `datesConsidered`, which is the population this run
+     * reports having weighed. */
+    if (!ownedByPool(day)) {
+      excludedAuthored.push(date);
+      continue;
+    }
     datesConsidered++;
     const agg = await getAggregate(deps, date);
     const resultCount = agg?.resultCount ?? 0;
@@ -214,12 +233,16 @@ export async function runRecalibrate(
   const weightsChanged = newWeights.version !== currentWeights.version;
 
   // 5. Future unpublished days, grouped by weekday bucket in date order.
-  const byBucket = new Map<SizeBucket, { date: string; day: DayItem }[]>();
+  const byBucket = new Map<SizeBucket, { date: string; day: GeneratedDayItem }[]>();
   for (let i = 1; i <= MAX_LOOKAHEAD_DAYS; i++) {
     const date = addDaysISO(opts.today, i);
     const day = await getDayItem(deps, date);
     if (day === undefined) break;
     if (day.publishedAt !== undefined) continue;
+    /* A hand-placed board is not this walk's to move. It has no bucket, so
+     * it cannot even be grouped — the narrowing below is what makes that a
+     * compile-time fact rather than a remembered rule. */
+    if (!ownedByPool(day)) continue;
     const list = byBucket.get(day.bucket) ?? [];
     list.push({ date, day });
     byBucket.set(day.bucket, list);

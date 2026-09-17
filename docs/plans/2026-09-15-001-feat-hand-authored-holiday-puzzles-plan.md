@@ -165,7 +165,7 @@ flowchart TB
 - AE10. **Covers R20.** Given an authored date whose successor has released and a viewer holding a result for it, when they open the recap, then the authored route is drawn.
 - AE11. **Covers R21, R31.** Given an authored board already placed with an object at its puzzle key but whose margin has not closed, when it is replaced, then the transaction commits first, the object is replaced through the same payload-stripping path publish uses, the edge cache for that key is invalidated, and the horizon verification still passes.
 - AE12. **Covers R24, R26.** Given a board at the supported maximum on the daily playing surface in portrait at the smallest configured viewport with the closing-soon notice up, when each tile is measured, then it clears the legibility floor.
-- AE13. **Covers R16.** Given a third member added to the provenance union, when the workspace is type-checked, then compilation fails at the predicate's exhaustiveness arm.
+- AE13. **Covers R16.** Given a third day-item variant added to the `DayItem` union, when the workspace is type-checked, then compilation fails at the predicate's exhaustiveness arm. Adding a member to the marker union alone does not and is not the mutation to run: each variant pins its own literal, so the set of markers reachable through a day item is unchanged.
 - AE14. **Covers R20, R17.** Given an authored day item in the bank, when the referee looks up the date and when the reveal endpoint reads it, then both accept it exactly as they accept a generated day.
 - AE15. **Covers R12.** Given a placement committed between the publish job's read of a day item and its `publishedAt` stamp, when the stamp lands, then the placement survives it.
 - AE16. **Covers R25.** Given an authored board in the corpus, when the committed bench fixture and the built bench bundle are inspected, then neither contains its grid, route, optimal count or date.
@@ -178,7 +178,7 @@ flowchart TB
 - Any on-screen marking of a holiday — no banner, no greeting, no themed art or skin. The board is the whole of it.
 - A graphical board editor. Boards are authored as data.
 - Difficulty scoring or size-bucket ranking of authored boards. They are excluded from the difficulty model rather than modelled; player-facing Leaderboard ranking is unaffected (R17).
-- Wiring the weekly recalibration Lambda, which currently fires a stub. Tracked separately as issue #51; U11 waits on it.
+- Wiring the weekly recalibration Lambda, which currently fires a stub. Tracked separately as issue #51. U11's exclusion ships regardless (the type split forced it), but until #51 lands it is exercised only by the manually invoked CLI, never on a schedule.
 - Changing the publish-time freeze for generated days. The release-margin lock is scoped to authored boards; pool-assigned days keep the fence they have. Publish's stamping write changes shape for every day (U7), but its freeze semantics do not.
 - Landscape and recap legibility above the supported maximum stays issue #23's territory; U9's two-axis work supersedes that issue's single-axis measurement on the surfaces it touches.
 - Retention of past authored boards. The corpus accumulates; pruning is a later decision.
@@ -205,7 +205,7 @@ flowchart TB
 - KTD1. **Provenance is a new field typed as a closed literal union; `kind` stays `'day'`.** An authored day is a distinct variant carrying the board, route, counts, date, `assignedAt` and a provenance marker, without the pool-only fields. The discriminator must not be `kind`, because `services/api` declares its own structural `DayItem` and gates on `kind === 'day'` at `score/routes.ts:168` and `solution/routes.ts:76`. The marker's type must be a literal union, never `string` — a widened type makes KTD4's exhaustiveness check compile forever and protect nothing. (session-settled: user-directed — instantiates the "maintenance acts only on what it placed" Key Decision.)
 - KTD2. **The compiler enumerates consumers only inside the pipeline workspace.** `services/api` duplicates the day-item shape structurally and does not depend on `@mowkoban/pipeline`, so `pnpm typecheck` cannot name those two call sites. They are listed explicitly in U3 and covered by AE14. `services/api` never writes the bank, so those sites are read-only and cannot drop the marker.
 - KTD3. **Ownership is one exported predicate with its own test file, not a hook on the rewrite spec.** `recalibrate` does not use `rewriteCalendar` — it walks future days itself (`recalibrate/run.ts:216-226`) — so a spec hook would cover two of the four walks and leave two to remember.
-- KTD4. **The predicate switches exhaustively on the marker with a `never` assertion, and its default arm throws.** The compile-time half stops a third variant being added silently. The runtime half matters because `bankIo.ts:7-13` returns `out.Item as T` with no validation — the union is a compile-time claim over untyped bytes, and a rollback or a partially-rolled-forward fleet produces an unrecognised marker at runtime. Throwing surfaces it as an error; returning a boolean would silently rewrite the board.
+- KTD4. **The predicate switches exhaustively on the marker with a `never` assertion, and its default arm throws.** The arm fires on a new day-item *variant*, not on a new marker string — each variant pins its own literal, so widening the marker union alone leaves the reachable set unchanged. The compile-time half stops a third variant being added silently. The runtime half matters because `bankIo.ts:7-13` returns `out.Item as T` with no validation — the union is a compile-time claim over untyped bytes, and a rollback or a partially-rolled-forward fleet produces an unrecognised marker at runtime. Throwing surfaces it as an error; returning a boolean would silently rewrite the board.
 - KTD5. **The ownership check runs before the bucket is resolved.** `rewriteCalendar.ts:116` calls `spec.targetBucket(day, date)` before `spec.needsRewrite` at `:117`, and an authored day has no bucket to return.
 - KTD6. **Both the read path and the write path are guarded against dropping the marker.** A test pinning "unmarked means owned" cannot detect a dropped marker — it asserts that exact input is correct. Detection lives in two places instead: a test asserting the pipeline's day-item reads carry no `ProjectionExpression`, and a round-trip test through every write helper that reconstructs a day item. `pickBankRecordFields` (`layout.ts:88-109`) is an explicit field whitelist used by `assign.ts:77`, `rewriteCalendar.ts:157` and `recalibrate/run.ts:254`; a whitelist not taught about provenance drops it on write with no projection in sight.
 - KTD7. **The lock is a one-hour margin before the release instant.** Placement, replacement and withdrawal are refused once `Date.now()` is within it, using `releaseInstantMs` imported from `@mowkoban/api-contract` rather than reimplemented — which means adding that workspace dependency to `services/pipeline`. The margin is a named exported constant shared by the command and its tests.
@@ -265,7 +265,7 @@ flowchart TB
 
 U1, U2, U3, U10 and U12 can start immediately. U3 gates U4 and U7. U4 gates U5, U6 and U11. U7 also depends on U1. U8 depends on U1. U9 depends on U1 (it asserts U1's stated constant) and lands in the same PR.
 
-**What gates 2026-10-31:** U1, U3, U4, U5, U6, U7 — author, validate, place, and stop maintenance evicting it. If the first board is at or near 11x11 and its optimal is above one move, U9 and U12 do not gate that date and can follow it. U2, U8, U10 and U11 gate nothing. U11 additionally waits on issue #51, without which its exclusion defends a Lambda that fires a stub.
+**What gates 2026-10-31:** U1, U3, U4, U5, U6, U7 — author, validate, place, and stop maintenance evicting it. If the first board is at or near 11x11 and its optimal is above one move, U9 and U12 do not gate that date and can follow it. U2, U8, U10 and U11 gate nothing. U11 shipped alongside U3 rather than waiting on issue #51 — the type split left no compilable alternative — but until #51 wires the Lambda its exclusion runs only under the manual CLI.
 
 ---
 
@@ -341,7 +341,7 @@ U1, U2, U3, U10 and U12 can start immediately. U3 gates U4 and U7. U4 gates U5, 
   - A day with no provenance marker is owned, asserted directly rather than inferred.
   - A day item carrying an unrecognised marker makes the predicate throw, and the maintenance walk surfaces it as an error rather than treating the day as owned.
   - Removing the authored case from the predicate reddens the suite.
-- **Verification:** Covers AE13 as a **typecheck mutation**, not a runtime test: add a third member to the provenance union, confirm `pnpm typecheck` fails at the `never` arm, revert. Vitest cannot observe a compile error, so this signal belongs to the Types gate.
+- **Verification:** Covers AE13 as a **typecheck mutation**, not a runtime test: add a third *variant* to the `DayItem` union, confirm `pnpm typecheck` fails at the `never` arm, revert. Widening the marker union alone compiles clean and proves nothing — verified during implementation, which is why the mutation is named this way. Vitest cannot observe a compile error, so this signal belongs to the Types gate.
 
 ### U5. Ownership in the rewrite engine
 
@@ -456,7 +456,7 @@ U1, U2, U3, U10 and U12 can start immediately. U3 gates U4 and U7. U4 gates U5, 
 
 - **Goal:** The weekly fit never sees an authored date.
 - **Requirements:** R19.
-- **Dependencies:** U3, U4, and issue #51 — until the recalibration Lambda is wired, this defends a stub.
+- **Dependencies:** U3, U4. Originally deferred behind issue #51 on the grounds that it defends a Lambda firing a stub — that deferral did not survive U3: `recalibrate`'s fit walk reads `day.bucket` and `day.metrics`, so the type split could not compile without deciding what an authored day does there. The deferral was about value, not compilability, and the value argument still holds: until #51 wires the Lambda, this exclusion is only reachable through the manually invoked CLI.
 - **Files:** `services/pipeline/src/recalibrate/run.ts`, `services/pipeline/test/recalibrate.test.ts`.
 - **Approach:** The backward fit walk excludes an authored date before it becomes a candidate, so it cannot shift the anomaly median (KTD12). Record the exclusion in the audit record (`run.ts:89-101`).
 - **Test scenarios:**
@@ -485,7 +485,7 @@ U1, U2, U3, U10 and U12 can start immediately. U3 gates U4 and U7. U4 gates U5, 
 
 | Gate | Command | Applies to | Signal |
 |---|---|---|---|
-| Types | `pnpm typecheck` | All units | 6/6 projects. U3 names every pipeline pool-field consumer. U4 carries AE13 as a typecheck mutation: a third union member must fail compilation |
+| Types | `pnpm typecheck` | All units | 6/6 projects. U3 names every pipeline pool-field consumer. U4 carries AE13 as a typecheck mutation: a third `DayItem` **variant** must fail compilation |
 | Lint | `pnpm lint` | All units | Clean from the repo root, not a filtered subset |
 | Unit and integration | `pnpm test` | U1-U9, U11, U12 | All packages green; the authored corpus count is non-zero. U10 is comment-only and carries no test of its own |
 | Browser | `pnpm e2e` | U8, U9, U12 | All three Playwright harnesses (prod-preview, dev-server, bench), every project green. CI-gated |
@@ -550,5 +550,5 @@ Run the gate commands as written. A filtered or fanned-out subset is a different
 - `docs/solutions/best-practices/proxy-holds-while-the-property-fails.md` — the lawn's aspect term has always been 1, so every layout guard is blind to it.
 - `docs/solutions/design-patterns/rerunnable-production-data-resize-pipeline-command.md` — the safety properties a bank-rewriting command inherits.
 - `docs/solutions/workflow-issues/parallel-mutation-testing-needs-one-tree-per-agent.md` — mutation passes need one tree each, checked by a post-suite diff.
-- Issue #51 — the weekly recalibration Lambda fires a stub; U11 waits on it.
+- Issue #51 — the weekly recalibration Lambda fires a stub, so U11's exclusion is reachable only through the manual CLI until it lands.
 - Issue #23 — 16x16 legibility on phones; U9's per-fixture floor supersedes its single-axis measurement on the surfaces it touches.

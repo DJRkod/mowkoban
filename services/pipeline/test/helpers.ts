@@ -1,6 +1,12 @@
 /** Shared pipeline test fixtures: fake-backed deps and item filters. */
 import { type GenerateDeps } from '../src/generate.js';
-import { isDayItem, isPoolItem, type DayItem, type PoolItem } from '../src/layout.js';
+import {
+  isDayItem,
+  isPoolItem,
+  type DayItem,
+  type GeneratedDayItem,
+  type PoolItem,
+} from '../src/layout.js';
 import { FakeBankTable } from './fakes/dynamo.js';
 import { FakePuzzleBucket } from './fakes/s3.js';
 
@@ -22,7 +28,21 @@ export function makeDeps(overrides: Partial<GenerateDeps> = {}) {
   return { deps, bank, s3, logs };
 }
 
-export function dayItems(bank: FakeBankTable): DayItem[] {
+/**
+ * Every day item in the bank, typed as GENERATED.
+ *
+ * These fixtures are seeded by `runGenerate` + `runAssignCalendar`, so every
+ * day they contain came from the pool and carries the pool record fields the
+ * assertions read. Typing the filter as the generated variant keeps those
+ * assertions readable; a suite that deliberately seeds an authored day uses
+ * `allDayItems` and narrows for itself.
+ */
+export function dayItems(bank: FakeBankTable): GeneratedDayItem[] {
+  return [...bank.items.values()].filter(isDayItem) as unknown as GeneratedDayItem[];
+}
+
+/** Every day item, either variant — for suites that seed a hand-placed board. */
+export function allDayItems(bank: FakeBankTable): DayItem[] {
   return [...bank.items.values()].filter(isDayItem) as unknown as DayItem[];
 }
 

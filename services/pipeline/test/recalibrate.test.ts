@@ -6,7 +6,11 @@ import { bucketForSize, sizeForDate } from '@mowkoban/game-core/difficulty';
 import { runGenerate } from '../src/generate.js';
 import { runAssignCalendar } from '../src/assign.js';
 import { runPublish } from '../src/publish.js';
-import { addDaysISO, isDayItem, type DayItem } from '../src/layout.js';
+import {
+  addDaysISO,
+  isDayItem,
+  type GeneratedDayItem,
+} from '../src/layout.js';
 import {
   runRecalibrate,
   WEIGHTS_KEY,
@@ -55,8 +59,8 @@ async function setup(): Promise<Setup> {
   return { deps, bank, counters, logs };
 }
 
-function dayItem(bank: FakeBankTable, date: string): DayItem {
-  return bank.get(date) as unknown as DayItem;
+function dayItem(bank: FakeBankTable, date: string): GeneratedDayItem {
+  return bank.get(date) as unknown as GeneratedDayItem;
 }
 
 function playedDates(): string[] {

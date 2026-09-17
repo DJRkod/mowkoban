@@ -18,7 +18,11 @@ import { REAL_CLIENT_DRY_RUN, REWRITE_FLAGS, USAGE } from '../src/commands.js';
 import { runGenerate } from '../src/generate.js';
 import { runAssignCalendar } from '../src/assign.js';
 import { runRefreshCalendar } from '../src/refresh.js';
-import { addDaysISO, poolKey, type DayItem } from '../src/layout.js';
+import {
+  addDaysISO,
+  poolKey,
+  type GeneratedDayItem,
+} from '../src/layout.js';
 import { dayItems, makeDeps, poolItems, raw } from './helpers.js';
 
 /** Tuesday; the walk starts tomorrow (2026-09-02). */
@@ -158,7 +162,7 @@ describe('refresh-calendar', () => {
     const { deps, bank } = fx;
     const targets = rewritableDates();
     const displaced = targets.map((d) => {
-      const day = raw(bank, d) as unknown as DayItem;
+      const day = raw(bank, d) as unknown as GeneratedDayItem;
       return { date: d, bucket: day.bucket, signature: day.signature };
     });
 
@@ -170,7 +174,7 @@ describe('refresh-calendar', () => {
     expect(refreshed).toBe(targets.length);
 
     for (const { date, bucket, signature } of displaced) {
-      const day = raw(bank, date) as unknown as DayItem;
+      const day = raw(bank, date) as unknown as GeneratedDayItem;
       expect(day.generatorVersion, `${date} still on a superseded board`).toBe(GENERATOR_VERSION);
       expect(day.signature).not.toBe(signature);
       // Same size: this command changes which board, never what size.
@@ -218,7 +222,7 @@ describe('refresh-calendar', () => {
       }
     }
     const starved = rewritableDates().filter(
-      (d) => (raw(bank, d) as unknown as DayItem).bucket === 0,
+      (d) => (raw(bank, d) as unknown as GeneratedDayItem).bucket === 0,
     );
     expect(starved.length).toBeGreaterThan(0);
     const before = starved.map((d) => JSON.stringify(raw(bank, d)));
@@ -313,7 +317,7 @@ describe('refresh-calendar', () => {
     const rerun = await runRefreshCalendar(deps, { today: TODAY });
     expect(rerun.shortages).toHaveLength(0);
     for (const date of rewritableDates()) {
-      expect((raw(bank, date) as unknown as DayItem).generatorVersion).toBe(GENERATOR_VERSION);
+      expect((raw(bank, date) as unknown as GeneratedDayItem).generatorVersion).toBe(GENERATOR_VERSION);
     }
   });
 
@@ -324,6 +328,6 @@ describe('refresh-calendar', () => {
     const report = await runRefreshCalendar(deps, { today: TODAY });
     expect(report.scanned).toBe(19);
     // Nothing beyond the gap was touched.
-    expect((raw(bank, addDaysISO(TODAY, 25)) as unknown as DayItem).generatorVersion).toBeUndefined();
+    expect((raw(bank, addDaysISO(TODAY, 25)) as unknown as GeneratedDayItem).generatorVersion).toBeUndefined();
   });
 });

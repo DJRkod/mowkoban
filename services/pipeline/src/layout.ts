@@ -26,27 +26,49 @@
  *   pool item's `scheduled` flag, not by index membership).
  *
  * - Day item — the puzzle assigned to a calendar date:
- *     PK `date` = `YYYY-MM-DD`. Attributes: kind `'day'` plus the full
- *     pool record fields (`signature`, `bucket`, `seed`, `level`,
- *     `solution`, `moves`, `optimalMoves`, `metrics`, `score`,
- *     `weightsVersion`), and `assignedAt`. Written by the assignment
- *     transaction with condition `attribute_not_exists(date)` — an
- *     existing date is never overwritten. `publish` stamps `publishedAt`
- *     (ISO instant) with condition `attribute_not_exists(publishedAt)`;
- *     a published item is never mutated again (KTD9 immutability fence).
+ *     PK `date` = `YYYY-MM-DD`, kind `'day'`, plus `assignedAt`. Written
+ *     by the assignment transaction with condition
+ *     `attribute_not_exists(date)` — an existing date is never
+ *     overwritten. `publish` stamps `publishedAt` (ISO instant) with
+ *     condition `attribute_not_exists(publishedAt)`.
+ *
+ *     A day item comes in two shapes, distinguished by `provenance`:
+ *     a GENERATED day (marker absent) carries the full pool record
+ *     fields, because the pool put it there; an AUTHORED day (marker
+ *     `'authored'`) carries only the board and its solution, because a
+ *     hand-drawn board has no seed, no generator signature and no
+ *     calibrated difficulty. Reading a pool-only field therefore needs a
+ *     narrowing first, which is what stops a maintenance command reaching
+ *     a board it did not place.
+ *
+ *     `kind` STAYS `'day'` on both. It is not the discriminator, because
+ *     `services/api` declares its own structural day-item shape and gates
+ *     on `kind === 'day'` (score/routes.ts, solution/routes.ts) without
+ *     depending on this package — a new `kind` value would make an
+ *     authored day unscoreable and its route unrevealable, invisibly to
+ *     `pnpm typecheck`.
  */
 import type { Direction } from '@mowkoban/game-core/engine';
 import type { Cell, Level } from '@mowkoban/game-core/engine';
 import type { DifficultyMetrics, SizeBucket } from '@mowkoban/game-core/difficulty';
 
-export interface BankRecordFields {
-  signature: string;
-  bucket: SizeBucket;
-  seed: number;
+/** The board and the route that solves it — what a day item carries no
+ * matter what put it on the calendar. */
+export interface BoardFields {
   level: Level;
   solution: { cells: Cell[]; directions: Direction[] };
   moves: number;
   optimalMoves: number;
+}
+
+/** The pool's own bookkeeping about a generated board: its identity, the
+ * seed that produced it, and its calibrated difficulty. A hand-authored
+ * board has none of this — there is no seed, no signature over generator
+ * output, and no score the difficulty model produced. */
+export interface PoolOnlyFields {
+  signature: string;
+  bucket: SizeBucket;
+  seed: number;
   metrics: DifficultyMetrics;
   score: number;
   weightsVersion: string;
@@ -58,6 +80,27 @@ export interface BankRecordFields {
    */
   generatorVersion?: string;
 }
+
+export interface BankRecordFields extends BoardFields, PoolOnlyFields {}
+
+/**
+ * How a day's board got onto the calendar.
+ *
+ * A closed literal union, and the vocabulary each day-item variant draws its
+ * own marker from. Widening it to `string` would make the ownership
+ * predicate's exhaustiveness arm compile forever and protect nothing.
+ *
+ * Note what does and does not trip that arm. Adding a member HERE alone
+ * changes nothing, because every variant pins its own literal — the union of
+ * markers reachable through `DayItem` is unchanged. The arm fires when a new
+ * VARIANT joins `DayItem` below, which is the mutation that matters: a new
+ * kind of day is a new shape, not a new string.
+ *
+ * Absence is the third state and means GENERATED: every day item in the
+ * bank predates this field, so the opposite default would stop all calendar
+ * maintenance the moment it shipped.
+ */
+export type DayProvenance = 'authored';
 
 export interface PoolItem extends BankRecordFields {
   /** PK: `pool#<bucket>#<signature>`. */
@@ -75,14 +118,30 @@ export interface PoolIndexItem {
   buckets: Record<string, string[]>;
 }
 
-export interface DayItem extends BankRecordFields {
+interface DayItemBase extends BoardFields {
   /** PK: the calendar date `YYYY-MM-DD`. */
   date: string;
   kind: 'day';
   assignedAt: string;
-  /** Set once by publish; its presence freezes the item. */
+  /** Set once by publish. */
   publishedAt?: string;
 }
+
+/** A day whose board the pool put there. Carries the full pool record. */
+export interface GeneratedDayItem extends DayItemBase, PoolOnlyFields {
+  provenance?: undefined;
+}
+
+/** A day whose board was drawn by hand and placed deliberately. It has no
+ * bucket, so nothing that groups or re-sorts by bucket can reach it without
+ * narrowing first. */
+export interface AuthoredDayItem extends DayItemBase {
+  provenance: 'authored';
+  /** Which corpus entry produced this board (`src/authored/index.ts`). */
+  authoredName: string;
+}
+
+export type DayItem = GeneratedDayItem | AuthoredDayItem;
 
 /** Exactly the shared BankRecordFields of a pool/day record, nothing else. */
 export function pickBankRecordFields(item: BankRecordFields): BankRecordFields {

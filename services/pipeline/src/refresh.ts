@@ -52,6 +52,14 @@ export interface RefreshReport {
    */
   skippedHorizon: string[];
   /** Superseded dates whose bucket has no current-generator spare left. */
+  /**
+   * Dates left alone because this command did not place their board.
+   *
+   * Reported rather than merely skipped: a non-empty list is the proof
+   * the walk SAW the authored day. Without it, "the board is untouched"
+   * is equally true of a walk that stopped before reaching it.
+   */
+  skippedNotOurs: string[];
   shortages: string[];
 }
 
@@ -71,6 +79,7 @@ export async function runRefreshCalendar(
     alreadyCurrent: 0,
     refreshedBySize: {},
     skippedPublished: [],
+    skippedNotOurs: [],
     skippedHorizon: [],
     shortages: [],
   };
@@ -96,6 +105,9 @@ export async function runRefreshCalendar(
           break;
         case 'skippedPublished':
           report.skippedPublished.push(event.date);
+          break;
+        case 'skippedNotOurs':
+          report.skippedNotOurs.push(event.date);
           break;
         case 'rewritten': {
           const size = event.bucket + 6;

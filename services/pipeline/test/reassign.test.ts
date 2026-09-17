@@ -17,7 +17,7 @@ import {
   addDaysISO,
   pickBankRecordFields,
   poolKey,
-  type DayItem,
+  type GeneratedDayItem,
   type PoolIndexItem,
   type PoolItem,
 } from '../src/layout.js';
@@ -53,7 +53,7 @@ function demoteRampedSundays(bank: FakeBankTable): string[] {
     .sort();
   for (const date of days) {
     if (weekdayOfDate(date) !== 6 || sizeForDate(date) === 12) continue;
-    const day = raw(bank, date) as unknown as DayItem;
+    const day = raw(bank, date) as unknown as GeneratedDayItem;
     const signature = twelves.find((s) => {
       const pool = raw(bank, poolKey(6, s)) as unknown as PoolItem;
       return pool.scheduled === undefined;
@@ -103,7 +103,7 @@ describe('reassign-calendar', () => {
   it('resizes every unpublished wrong-size Sunday and frees the 12x12 boards', async () => {
     const { deps, bank, demoted } = fx;
     const freedSignatures = demoted.map(
-      (date) => (raw(bank, date) as unknown as DayItem).signature,
+      (date) => (raw(bank, date) as unknown as GeneratedDayItem).signature,
     );
     const report = await runReassignCalendar(deps, { today: TODAY });
 
@@ -114,7 +114,7 @@ describe('reassign-calendar', () => {
     expect(totalReassigned).toBe(demoted.length);
     for (const date of demoted) {
       const size = sizeForDate(date);
-      const day = raw(bank, date) as unknown as DayItem;
+      const day = raw(bank, date) as unknown as GeneratedDayItem;
       // e.g. an unpublished 12x12 third Sunday now serves a 14x14 board.
       expect(day.level.size.rows).toBe(size);
       expect(day.level.size.cols).toBe(size);
@@ -133,7 +133,7 @@ describe('reassign-calendar', () => {
   it('freed 12x12 boards are assignable again (a later first Sunday takes one)', async () => {
     const { deps, bank, demoted } = fx;
     const freedSignatures = new Set(
-      demoted.map((date) => (raw(bank, date) as unknown as DayItem).signature),
+      demoted.map((date) => (raw(bank, date) as unknown as GeneratedDayItem).signature),
     );
     await runReassignCalendar(deps, { today: TODAY });
     // Corner the assigner: retire every OTHER unscheduled 12x12 so a freed
@@ -145,7 +145,7 @@ describe('reassign-calendar', () => {
     }
     const report = await runAssignCalendar(deps, { startDate: '2026-12-01', days: 6 });
     expect(report.shortages).toHaveLength(0);
-    const firstSunday = raw(bank, '2026-12-06') as unknown as DayItem;
+    const firstSunday = raw(bank, '2026-12-06') as unknown as GeneratedDayItem;
     expect(firstSunday.level.size.rows).toBe(12);
     expect(freedSignatures.has(firstSunday.signature)).toBe(true);
   });
@@ -162,7 +162,7 @@ describe('reassign-calendar', () => {
     // Every other demoted Sunday was still fixed.
     for (const date of demoted) {
       if (date === published) continue;
-      expect((raw(bank, date) as unknown as DayItem).level.size.rows).toBe(sizeForDate(date));
+      expect((raw(bank, date) as unknown as GeneratedDayItem).level.size.rows).toBe(sizeForDate(date));
     }
   });
 
@@ -203,10 +203,10 @@ describe('reassign-calendar', () => {
     expect(report.shortages).toEqual(['2026-11-29']);
     for (const date of demoted) {
       if (date === '2026-11-29') continue;
-      expect((raw(bank, date) as unknown as DayItem).level.size.rows).toBe(sizeForDate(date));
+      expect((raw(bank, date) as unknown as GeneratedDayItem).level.size.rows).toBe(sizeForDate(date));
     }
     // The shorted Sunday still holds its old (consistent) 12x12 assignment.
-    const day = raw(bank, '2026-11-29') as unknown as DayItem;
+    const day = raw(bank, '2026-11-29') as unknown as GeneratedDayItem;
     expect(day.level.size.rows).toBe(12);
     expect((raw(bank, poolKey(6, day.signature)) as unknown as PoolItem).scheduled).toBe(
       '2026-11-29',
@@ -232,12 +232,35 @@ describe('reassign-calendar', () => {
     // it. Comparing the whole object closes that hole: a gate that can
     // drift from the run it authorizes is worse than no gate.
     const { deps, bank } = fx;
+
+    /* A hand-placed board, so the ownership skip is compared with a real
+     * value rather than [] against []. A whole-object comparison covers
+     * every field structurally, but a field that is empty on both sides in
+     * every fixture is compared vacuously — the parity claim would survive
+     * dry-run and real disagreeing about ownership entirely. */
+    const authoredDate = '2026-11-14';
+    const displaced = raw(bank, authoredDate) as unknown as GeneratedDayItem;
+    delete raw(bank, poolKey(displaced.bucket, displaced.signature))['scheduled'];
+    bank.items.set(authoredDate, {
+      date: authoredDate,
+      kind: 'day',
+      assignedAt: displaced.assignedAt,
+      provenance: 'authored',
+      authoredName: 'hollow',
+      level: displaced.level,
+      solution: displaced.solution,
+      moves: displaced.moves,
+      optimalMoves: displaced.optimalMoves,
+    });
+
     const before = bank.snapshot();
     const dry = await runReassignCalendar(deps, { today: TODAY, dryRun: true });
     expect(bank.snapshot()).toBe(before);
     const real = await runReassignCalendar(deps, { today: TODAY });
     expect(dry).toEqual(real);
     expect(dry.scanned).toBeGreaterThan(0);
+    // Non-vacuity: the field this test exists to cover carries a value.
+    expect(dry.skippedNotOurs).toContain(authoredDate);
   });
 
   it('never rewrites a wrong-size date inside the publish horizon, even unpublished', async () => {
@@ -245,7 +268,7 @@ describe('reassign-calendar', () => {
     // publishedAt stamp, so horizon dates are off-limits regardless.
     const { deps, bank } = fx;
     const horizonDate = '2026-09-06'; // first Sunday, inside today+7
-    const day = raw(bank, horizonDate) as unknown as DayItem;
+    const day = raw(bank, horizonDate) as unknown as GeneratedDayItem;
     expect(day.level.size.rows).toBe(12);
     const elevens = (raw(bank, 'pool-index') as unknown as PoolIndexItem).buckets['5'] ?? [];
     const spare = elevens.find(
@@ -296,7 +319,7 @@ describe('reassign-calendar', () => {
     );
     for (const date of demoted) {
       if (date === target) continue;
-      expect((raw(bank, date) as unknown as DayItem).level.size.rows).toBe(sizeForDate(date));
+      expect((raw(bank, date) as unknown as GeneratedDayItem).level.size.rows).toBe(sizeForDate(date));
     }
   });
 
@@ -322,7 +345,7 @@ describe('reassign-calendar', () => {
     const report = await runReassignCalendar({ ...deps, bank: racingBank }, { today: TODAY });
     expect(racedSignature).toBeDefined();
     expect(report.shortages).toHaveLength(0);
-    const day = raw(bank, target) as unknown as DayItem;
+    const day = raw(bank, target) as unknown as GeneratedDayItem;
     expect(day.level.size.rows).toBe(sizeForDate(target));
     expect(day.signature).not.toBe(racedSignature);
   });
@@ -348,7 +371,7 @@ describe('reassign-calendar', () => {
                 s !== chosen &&
                 (raw(bank, poolKey(bucket, s)) as unknown as PoolItem).scheduled === undefined,
             )!;
-            const old = raw(bank, target) as unknown as DayItem;
+            const old = raw(bank, target) as unknown as GeneratedDayItem;
             delete raw(bank, poolKey(old.bucket, old.signature))['scheduled'];
             const pool = raw(bank, poolKey(bucket, other)) as unknown as PoolItem;
             pool.scheduled = target;
@@ -368,7 +391,7 @@ describe('reassign-calendar', () => {
     expect(corrected).toBeDefined();
     // The concurrent writer's board survives; this run counted the date as
     // already correct rather than clobbering it.
-    const day = raw(bank, target) as unknown as DayItem;
+    const day = raw(bank, target) as unknown as GeneratedDayItem;
     expect(day.signature).toBe(corrected);
     expect(report.reassignedBySize[String(size)] ?? 0).toBe(
       fx.demoted.filter((d) => sizeForDate(d) === size).length - 1,
@@ -385,7 +408,7 @@ describe('reassign-calendar', () => {
     // or fully new (correct size scheduled to it, old board freed) — never
     // a half-written mix.
     for (const date of demoted) {
-      const day = raw(bank, date) as unknown as DayItem;
+      const day = raw(bank, date) as unknown as GeneratedDayItem;
       const pool = raw(bank, poolKey(day.bucket, day.signature)) as unknown as PoolItem;
       expect(pool.scheduled).toBe(date);
       expect([12, sizeForDate(date)]).toContain(day.level.size.rows);
@@ -397,7 +420,7 @@ describe('reassign-calendar', () => {
     const report = await runReassignCalendar(deps, { today: TODAY });
     expect(report.shortages).toHaveLength(0);
     for (const date of demoted) {
-      expect((raw(bank, date) as unknown as DayItem).level.size.rows).toBe(sizeForDate(date));
+      expect((raw(bank, date) as unknown as GeneratedDayItem).level.size.rows).toBe(sizeForDate(date));
     }
   });
 
@@ -410,6 +433,6 @@ describe('reassign-calendar', () => {
     const report = await runReassignCalendar(deps, { today: TODAY });
     const total = Object.values(report.reassignedBySize).reduce((a, b) => a + b, 0);
     expect(total).toBe(1);
-    expect((raw(bank, demoted[1]!) as unknown as DayItem).level.size.rows).toBe(12);
+    expect((raw(bank, demoted[1]!) as unknown as GeneratedDayItem).level.size.rows).toBe(12);
   });
 });
