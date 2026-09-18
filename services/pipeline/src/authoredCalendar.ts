@@ -2,10 +2,11 @@
  * `place-authored`: put a hand-drawn board on a calendar date, replace the
  * one already there, or withdraw it in favour of an ordinary puzzle (U7).
  *
- * This is the first command that writes a day item INSIDE the publish
- * horizon. Every other writer stays outside it — `rewriteCalendar` fences
- * the window off explicitly, on the grounds that publish may already have
- * uploaded an immutable object the CDN could serve. Placement is allowed in
+ * This is the first command that deliberately MUTATES a day item inside the
+ * publish horizon. `rewriteCalendar` fences the window off explicitly, on the
+ * grounds that publish may already have uploaded an immutable object the CDN
+ * could serve; `assign` writes in there but only ever creates. (`recalibrate`
+ * would mutate in-window too, but has never run — issue #51.) Placement is allowed in
  * there because the date gate (infra/lib/date-gate.js) returns 404 for a
  * puzzle file until its date's release instant, so a board changed before
  * release was never reachable by anyone. That single fact is what the whole

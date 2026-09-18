@@ -1,9 +1,10 @@
 /* Placing, replacing and withdrawing a hand-drawn board (U7).
  *
  * The refusals carry as much weight as the happy path here. This is the only
- * command that writes a day item inside the publish horizon — every other
- * writer is fenced out of that window — so each thing it declines to do is a
- * property someone reasoned about, not an omission.
+ * command that deliberately mutates a day item inside the publish horizon —
+ * see publish-stamp-race.test.ts for the other writers and why none of them
+ * can — so each thing it declines to do is a property someone reasoned
+ * about, not an omission.
  */
 import { describe, expect, it } from 'vitest';
 import { releaseInstantMs } from '@mowkoban/api-contract';

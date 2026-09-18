@@ -301,7 +301,13 @@ export async function runRecalibrate(
         }
         if (dryRun) continue;
         try {
-          // The fence again at write time: never overwrite a published day.
+          /* Never overwrite a PUBLISHED day. Note this is the publication
+           * flag, not the publish horizon — they are not the same fence, and
+           * calling it one invites the confusion that this walk stays out of
+           * the window. It does not: it starts at today+1. A whole-item Put
+           * under only this condition can still silently revert a concurrent
+           * in-horizon write. See
+           * docs/solutions/best-practices/adding-a-writer-to-a-fenced-window-revokes-the-incumbents-guard.md */
           await send(
             deps.bank,
             new PutCommand({
@@ -360,7 +366,8 @@ export async function runRecalibrate(
           Put: {
             TableName: deps.tableName,
             Item: makeDayItem(i) as unknown as Record<string, unknown>,
-            // The fence again at write time: never overwrite a published day.
+            // The publication flag, not the horizon — see the standalone Put
+            // above for why that distinction matters here.
             ConditionExpression: 'attribute_not_exists(publishedAt)',
           },
         });

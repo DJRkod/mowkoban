@@ -151,6 +151,8 @@ The rolling window of upcoming dates whose puzzle files are published to the CDN
 
 A date that enters the Horizon is frozen: its published file is immutable, so the puzzle it serves can never change afterward. The freeze begins when the file is uploaded, not when the date is marked published — a publish interrupted between those two steps leaves a date effectively frozen without carrying the mark. Anything that rewrites future dates therefore treats the whole window as untouchable rather than trusting the mark.
 
+Keeping rewrites out has a second consequence that is easy to miss: it left the publishing job as the only thing writing to dates inside the window. So the obligation runs both ways. A process that deliberately writes inside the Horizon inherits the job of checking what is already writing there, because every writer that predates it was built expecting to be alone.
+
 ### Reassignment
 Rewriting the levels already assigned to future dates so they match a changed size rule — distinct from assignment, which only fills empty dates and never overwrites one. A Reassignment swaps a date's level for one drawn from the correct size's Pool and returns the displaced level to its own Pool as spare. Its sibling is Refresh, which rewrites dates for a different reason; both are Calendar rewrites and share the same safety rules.
 
