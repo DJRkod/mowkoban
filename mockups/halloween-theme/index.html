@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Halloween theme reach — contact sheet</title>
+<style>
+:root { color-scheme: light dark; }
+body {
+  margin: 0;
+  padding: 1.25rem;
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: Canvas;
+  color: CanvasText;
+}
+h1 { font-size: 1.15rem; margin: 0 0 0.35rem; }
+p.lede { margin: 0 0 1.25rem; max-width: 62rem; opacity: 0.8; }
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, 430px);
+  gap: 1.25rem;
+  justify-content: start;
+}
+figure { margin: 0; }
+figcaption { font-size: 0.85rem; margin-bottom: 0.4rem; }
+figcaption b { display: block; font-size: 0.95rem; }
+figcaption span { opacity: 0.75; }
+iframe {
+  /* True phone width. The app is mobile-first and the per-variant captures
+   * are taken at 430px, so the sheet shows the same render rather than a
+   * desktop-wide board that pushes the controls out of frame. */
+  width: 430px;
+  height: 900px;
+  border: 1px solid rgb(128 128 128 / 40%);
+  border-radius: 0.5rem;
+  background: Canvas;
+}
+</style>
+</head>
+<body>
+<h1>How far should the Halloween theme reach?</h1>
+<p class="lede">
+  Same board, same sprites, same geometry in all four. Only the art root and the
+  palette tokens differ. The top-left pane is the app as it ships today; read the
+  other three against it. Each pane includes the theme picker, which does not
+  exist in production yet — it appears the moment a second theme is listed.
+  Fence right/top in the Halloween panes are mirrored stand-ins, because those
+  two sprites have no PNG export yet (issue&nbsp;#62).
+</p>
+<div class="grid">
+  <figure>
+    <figcaption><b>v0 &middot; Current</b><span>PH art, PH palette. The reference.</span></figcaption>
+    <iframe src="variant.html?v=0" title="Current"></iframe>
+  </figure>
+  <figure>
+    <figcaption><b>v1 &middot; Tiles only</b><span>Halloween sprites; every colour, control and surface unchanged.</span></figcaption>
+    <iframe src="variant.html?v=1" title="Tiles only"></iframe>
+  </figure>
+  <figure>
+    <figcaption><b>v2 &middot; Tiles + tints</b><span>Canvas tokens recoloured to a pumpkin night. Controls keep the green accent.</span></figcaption>
+    <iframe src="variant.html?v=2" title="Tiles and tints"></iframe>
+  </figure>
+  <figure>
+    <figcaption><b>v3 &middot; Full chrome</b><span>Accent tokens move to the lawn orange, so buttons and the pressed picker state follow.</span></figcaption>
+    <iframe src="variant.html?v=3" title="Full chrome"></iframe>
+  </figure>
+</div>
+</body>
+</html>

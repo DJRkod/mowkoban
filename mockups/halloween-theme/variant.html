@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Halloween theme reach — variant</title>
+<!--
+  How far into the app should the Halloween theme reach?
+
+  Four variants, selected with ?v=0..3:
+    0  current        PH art, PH palette (the reference)
+    1  tiles only     Halloween sprites, PH palette and chrome untouched
+    2  tiles + tints  ... plus the canvas tokens (bg, surface, text, border, tile-base)
+    3  full chrome    ... plus the accent tokens, so controls restyle too
+
+  Everything below the palette block is copied from the real app so the
+  render is true: tile and board rules from apps/web/src/styles/tiles.css and
+  apps/web/src/board/board.css, shell tokens and topbar rules from
+  apps/web/src/layout/shell.css. Only the art paths and the palette differ
+  per variant.
+
+  The Halloween palette is SAMPLED from the delivered sprites, not invented:
+  #df7026 is the lawn orange, #000000 the rock black, #8e563b the brown.
+-->
+<style>
+/* ---- shell tokens, light set (apps/web/src/layout/shell.css) ------------- */
+:root {
+  color-scheme: light;
+  --color-bg: #f2f0e6;
+  --color-surface: #ffffff;
+  --color-text: #24301f;
+  --color-text-muted: #5c6653;
+  --color-accent: #4a8f3c;
+  --color-accent-strong: #3c7a30;
+  --color-accent-contrast: #ffffff;
+  --color-border: #d6d2c2;
+  --shadow-card: 0 10px 30px rgb(30 40 20 / 12%);
+  --tile-base: #6aa84f;
+  --radius: 1rem;
+  --radius-sm: 0.65rem;
+  --space: 0.75rem;
+  --topbar-height: 3.25rem;
+  --content-max-width: 40rem;
+  --motion-duration: 0ms;
+  --safe-top: 0px;
+
+  /* per-variant art root, overridden below */
+  --art: '../../apps/web/public/tiles';
+}
+
+/* ---- variant 2 and 3: the canvas tokens -------------------------------- *
+ * Dark pumpkin night. Derived from the sprite palette: the page goes to the
+ * rocks' black with a violet lean, text to a warm off-white that sits on it,
+ * tile-base to the lawn orange so any transparent sprite edge reads warm. */
+[data-reach='tints'], [data-reach='chrome'] {
+  --color-bg: #14101a;
+  --color-surface: #1e1726;
+  --color-text: #f3e6d8;
+  --color-text-muted: #b09a86;
+  --color-border: #3a2e44;
+  --shadow-card: 0 10px 30px rgb(0 0 0 / 45%);
+  --tile-base: #df7026;
+}
+
+/* ---- variant 3 only: the accent tokens --------------------------------- *
+ * The lawn orange becomes the interactive colour, so buttons, focus rings and
+ * the pressed state in the picker all move off green. */
+[data-reach='chrome'] {
+  --color-accent: #df7026;
+  --color-accent-strong: #f08a3c;
+  --color-accent-contrast: #14101a;
+}
+
+/* ---- page ------------------------------------------------------------- */
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--color-bg);
+  color: var(--color-text);
+  min-height: 100vh;
+}
+
+/* ---- topbar (apps/web/src/layout/shell.css) ---------------------------- */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space);
+  min-height: var(--topbar-height);
+  padding: calc(var(--safe-top) + 0.25rem) var(--space) 0.25rem;
+  background: color-mix(in srgb, var(--color-surface) 84%, transparent);
+  border-bottom: 1px solid var(--color-border);
+}
+.topbar__brand {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  margin-right: auto;
+}
+.topbar__nav { display: flex; gap: 0.25rem; }
+.topbar__nav a {
+  color: var(--color-text-muted);
+  text-decoration: none;
+  font-size: 0.9rem;
+  padding: 0.35rem 0.55rem;
+  border-radius: var(--radius-sm);
+}
+.topbar__nav a[aria-current] {
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+
+/* the theme picker itself */
+.topbar__themes { display: flex; gap: 0.35rem; align-items: center; }
+.topbar__themes button {
+  padding: 0.4rem;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  cursor: pointer;
+}
+.topbar__themes button[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 16%, var(--color-surface));
+}
+.topbar__themes img {
+  width: 2rem;
+  height: 2rem;
+  image-rendering: pixelated;
+  display: block;
+}
+
+/* ---- main ------------------------------------------------------------- */
+main {
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  padding: var(--space);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space);
+  align-items: center;
+}
+.readout {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+.readout b { color: var(--color-text); }
+
+/* ---- tiles (apps/web/src/styles/tiles.css) ----------------------------- */
+.tile {
+  aspect-ratio: 1;
+  background-color: var(--tile-base);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  image-rendering: pixelated;
+}
+
+/* ---- board (apps/web/src/board/board.css) ------------------------------ */
+.board {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  aspect-ratio: calc(var(--cols) / var(--rows));
+  width: min(100%, var(--content-max-width));
+  user-select: none;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  box-shadow: var(--shadow-card);
+}
+.board__row { display: grid; grid-template-columns: repeat(var(--cols), 1fr); flex: 1; }
+.board__cell { padding: 0; min-width: 0; }
+.board__cell > .tile { width: 100%; height: 100%; aspect-ratio: auto; }
+.board__fence {
+  position: absolute;
+  width: calc(100% / var(--cols));
+  height: calc(100% / var(--rows));
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  image-rendering: pixelated;
+  pointer-events: none;
+  z-index: 2;
+}
+.board__player {
+  position: absolute;
+  top: 0; left: 0;
+  width: calc(100% / var(--cols));
+  height: calc(100% / var(--rows));
+  pointer-events: none;
+  z-index: 3;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  image-rendering: pixelated;
+}
+
+/* ---- controls, so chrome reach is visible ------------------------------ */
+.actions { display: flex; gap: 0.5rem; width: 100%; }
+button.pill {
+  flex: 1;
+  min-height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+button.pill--primary {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+.caption {
+  width: 100%;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+  border-top: 1px solid var(--color-border);
+  padding-top: 0.5rem;
+}
+.caption b { color: var(--color-text); }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <span class="topbar__brand">MOWKOBAN</span>
+  <nav class="topbar__nav">
+    <a href="#" aria-current="page">Today</a>
+    <a href="#">Archive</a>
+    <a href="#">Leaderboard</a>
+  </nav>
+  <div class="topbar__themes" role="group" aria-label="Theme">
+    <button type="button" aria-label="PH Theme" title="PH Theme" data-theme-btn="ph">
+      <img alt="" data-thumb="ph">
+    </button>
+    <button type="button" aria-label="Halloween" title="Halloween" data-theme-btn="halloween">
+      <img alt="" data-thumb="halloween">
+    </button>
+  </div>
+</header>
+
+<main>
+  <div class="readout"><span>Moves <b id="moves">24</b></span><span id="reach-name"></span></div>
+  <div class="board" id="board"></div>
+  <div class="actions">
+    <button class="pill">Restart</button>
+    <button class="pill pill--primary">Submit</button>
+  </div>
+  <p class="caption" id="caption"></p>
+</main>
+
+<script>
+/* Which variant, from ?v= */
+const REACH = ['current', 'tiles', 'tints', 'chrome'];
+const LABEL = {
+  current: 'Current — PH art and palette',
+  tiles: 'Tiles only — Halloween sprites, PH palette',
+  tints: 'Tiles + tints — canvas recoloured, controls still green',
+  chrome: 'Full chrome — accent tokens move to the lawn orange',
+};
+const v = Math.max(0, Math.min(3, parseInt(new URLSearchParams(location.search).get('v') ?? '0', 10) || 0));
+const reach = REACH[v];
+document.documentElement.setAttribute('data-reach', reach);
+document.documentElement.setAttribute('data-variant', String(v));
+
+const PH_ART = '../../apps/web/public/tiles';
+const HW_ART = 'art';
+/* v0 keeps PH art; every other variant uses the Halloween sprites. */
+const art = reach === 'current' ? PH_ART : HW_ART;
+const isHalloween = reach !== 'current';
+
+/* Variant counts are a property of the THEME, not a global constant. PH ships
+ * four mowed and two rock variants; the Halloween set ships three mowed and
+ * one rock. The board below rolls only within whatever the active theme has,
+ * which is the whole point of the contract change — a shared global would ask
+ * for mowed4 and rock2 here and get nothing back. */
+const VARIANTS = isHalloween
+  ? { mowed: 3, rock: 1, grass: 1, tallgrass: 1 }
+  : { mowed: 4, rock: 2, grass: 1, tallgrass: 1 };
+
+/* Thumbnails: each picker button shows its own theme's art, as the real
+ * switcher does (it uses that theme's mowrioD sprite). */
+document.querySelector('[data-thumb="ph"]').src = PH_ART + '/mowrio-d.png';
+document.querySelector('[data-thumb="halloween"]').src = HW_ART + '/mowrio-d.png';
+/* The active theme is the pressed one. */
+document.querySelector('[data-theme-btn="ph"]').setAttribute('aria-pressed', String(!isHalloween));
+document.querySelector('[data-theme-btn="halloween"]').setAttribute('aria-pressed', String(isHalloween));
+
+/* A plausible mid-attempt board. Deliberately an ORDINARY board, not a
+ * Halloween picture: the question here is how far the theme reaches, and an
+ * authored holiday board is separate scope. */
+const MAP = [
+  'MMMGGGTG',
+  'MRRMGGGG',
+  'MGRMMTGG',
+  'MGGGMGGR',
+  'GGTGMGGG',
+  'GRGGMMMG',
+  'GGGGGGMG',
+  'TGGGRGMM',
+];
+const ROWS = MAP.length, COLS = MAP[0].length;
+const STATE = { M: 'mowed', G: 'grass', T: 'tallgrass', R: 'rock' };
+
+/* Deterministic per-cell roll, so captures are byte-stable across runs. */
+function roll(r, c) {
+  const h = Math.sin(r * 127.1 + c * 311.7) * 43758.5453;
+  return h - Math.floor(h);
+}
+
+const board = document.getElementById('board');
+board.style.setProperty('--rows', ROWS);
+board.style.setProperty('--cols', COLS);
+
+for (let r = 0; r < ROWS; r++) {
+  const row = document.createElement('div');
+  row.className = 'board__row';
+  for (let c = 0; c < COLS; c++) {
+    const state = STATE[MAP[r][c]];
+    const n = 1 + Math.floor(roll(r, c) * VARIANTS[state]);
+    const cell = document.createElement('div');
+    cell.className = 'board__cell';
+    const tile = document.createElement('div');
+    tile.className = 'tile tile--' + state + (n > 1 ? ' tile--' + state + '-' + n : '');
+    tile.dataset.state = state;
+    tile.dataset.variant = String(n);
+    /* The real app resolves these through unscoped CSS rules that name PH's
+     * files directly; here the URL is set per tile so one page can render
+     * either theme's art. Same sprite, same class, same geometry. */
+    tile.style.backgroundImage = `url('${art}/${state === 'mowed' ? 'mowed' + n : state === 'rock' ? 'rock' + n : state === 'grass' ? 'grass1' : 'tallgrass1'}.png')`;
+    cell.appendChild(tile);
+    row.appendChild(cell);
+  }
+  board.appendChild(row);
+}
+
+/* Fences, in the pairs the real board renders them in: bottom+top for a
+ * horizontal shared edge, right+left for a vertical one.
+ *
+ * STAND-IN: Half Fence Right and Half Fence Top have no PNG export yet
+ * (issue #62), so for the Halloween variants those two halves are the Left
+ * and Bottom sprites mirrored. Flagged on the page and asserted in
+ * capture.cjs so it cannot be quietly forgotten. */
+const FENCES = [
+  { r: 2, c: 5, side: 'bottom' }, { r: 3, c: 5, side: 'top' },
+  { r: 5, c: 2, side: 'right' },  { r: 5, c: 3, side: 'left' },
+];
+const MIRROR = { right: 'left', top: 'bottom' };
+let usedStandIn = false;
+for (const f of FENCES) {
+  const el = document.createElement('div');
+  el.className = 'board__fence board__fence--' + f.side;
+  let side = f.side;
+  if (isHalloween && MIRROR[f.side]) { side = MIRROR[f.side]; usedStandIn = true; el.dataset.standIn = 'true'; }
+  el.style.backgroundImage = `url('${art}/fence-${side}.png')`;
+  if (isHalloween && f.side === 'right') el.style.transform = 'scaleX(-1)';
+  if (isHalloween && f.side === 'top') el.style.transform = 'scaleY(-1)';
+  el.style.left = `calc(${f.c} * 100% / var(--cols))`;
+  el.style.top = `calc(${f.r} * 100% / var(--rows))`;
+  el.dataset.side = f.side;
+  board.appendChild(el);
+}
+
+/* Mowrio, at the head of the mown trail, facing the last move. */
+const player = document.createElement('div');
+player.className = 'board__player board__player--d';
+player.style.backgroundImage = `url('${art}/mowrio-d.png')`;
+player.style.transform = 'translate(calc(7 * 100%), calc(7 * 100%))';
+board.appendChild(player);
+
+document.getElementById('reach-name').textContent = 'v' + v;
+document.getElementById('caption').innerHTML =
+  '<b>' + LABEL[reach] + '</b>'
+  + (isHalloween
+      ? ' &middot; ' + VARIANTS.mowed + ' mowed variants, ' + VARIANTS.rock + ' rock'
+        + (usedStandIn ? ' &middot; fence right/top are mirrored stand-ins (#62)' : '')
+      : ' &middot; ' + VARIANTS.mowed + ' mowed variants, ' + VARIANTS.rock + ' rocks');
+</script>
+</body>
+</html>
