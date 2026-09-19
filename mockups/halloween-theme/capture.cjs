@@ -5,6 +5,14 @@
  *
  * Playwright is a devDependency of apps/web, so resolve it from there rather
  * than from this directory (mockups/ has no node_modules). */
+/* The identifiers named in the eslint directive below are NOT Node globals.
+ * They appear inside callbacks handed to Playwright's evaluate and $$eval,
+ * which serialize the function and run it in the PAGE, so they resolve
+ * against the browser at runtime. The shared mockups cjs lint override gives
+ * this file Node globals only, which is correct for everything outside those
+ * callbacks, so they are declared here rather than widened into the shared
+ * config where they would hide real Node mistakes in sibling scripts. */
+/* global document, window, getComputedStyle */
 const { chromium } = require(require('node:path').resolve(
   __dirname, '../../apps/web/node_modules/@playwright/test',
 ));
