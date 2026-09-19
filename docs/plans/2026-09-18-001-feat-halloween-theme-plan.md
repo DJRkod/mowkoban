@@ -15,7 +15,7 @@ execution: code
 
 - **Objective.** Ship a Halloween skin that takes over the board on 31 October and remains a permanent theme-picker option afterwards. Making that possible means the theme system stops assuming every theme has the shipped default's exact sprite counts.
 - **Product authority.** This plan owns the theme and the theme contract it depends on. The hand-authored *board* for Halloween and the exact optimal solver are separate work and are not active scope here.
-- **Open blockers.** Whether the theme restyles app chrome or only the board's tile art is unresolved and materially changes scope — see Outstanding Questions. Two fence sprites are unexported (#62), and the service worker precaches only the default theme's art (#63).
+- **Open blockers.** Two fence sprites are unexported (#62), and the service worker precaches only the default theme's art (#63). Both are dated against 31 October.
 
 ---
 
@@ -44,6 +44,8 @@ Halloween is also a date that cannot move. The puzzle calendar rolls at midnight
 - **The picker appears on the activation day, with a working escape hatch** (session-settled: user-directed — chosen over debuting the picker the following day or letting the override re-assert over a player's choice: a visible control that ignores the player would be worse than no control). A selection made during an activation day holds for the rest of that day.
 
 - **Variant counts belong to the theme** (session-settled: user-directed — chosen over the existing global constant: there is nothing canonical about the default theme having two rocks and four mowed tiles). Each theme declares what it provides and the board selects among only those.
+
+- **The theme restyles the whole page, not the board alone** (session-settled: user-directed — chosen over tiles-only and tiles-plus-tints after reviewing rendered variants: only the full treatment reads as finished). The rendered comparison changed the answer rather than confirming it. The middle option was the weakest of the three, not a compromise between the other two: a green primary control sitting under an orange board on a dark page reads as a theme applied halfway, while leaving the page untouched at least reads as deliberate. Variants are in `mockups/halloween-theme/`.
 
 - **The activation rule is data on a theme, not a Halloween special case.** Further seasonal boards are already anticipated, so a second holiday theme should need art and a date, not another branch in the resolver.
 
@@ -91,6 +93,12 @@ flowchart TB
 - R16. The Halloween art is cached ahead of the activation date, so a player who opens the app offline on 31 October sees the theme rather than missing art.
 - R17. Deploy date and activation date are independent: shipping the art early must not make the theme visible in the picker or active on the board before its activation date.
 
+**Visual reach**
+
+- R18. The Halloween theme restyles page surfaces, background and text alongside the board's tiles.
+- R19. Interactive colour follows the active theme, so primary controls, the current navigation item and the picker's own pressed state move off the default accent.
+- R20. Text and controls under the Halloween theme stay legible to the same standard as the default theme, in both light and dark system settings.
+
 ### Key Flows
 
 - F1. Halloween arrives
@@ -119,7 +127,13 @@ flowchart TB
 - AE4. **Covers R7, R8.** Given the Halloween art has shipped but the puzzle date is 20 October, when a player looks for a theme control, then none is offered; and given the puzzle date is 5 November, then Halloween is offered alongside the default.
 - AE5. **Covers R11, R13, R15.** Given the Halloween theme provides three mowed variants and one rock variant, when a board with many mowed tiles and several rocks renders, then every tile shows Halloween art, no tile is blank, and no tile falls back to the default theme's art.
 - AE6. **Covers R16.** Given a player who installed the app in September and has been offline since, when they open it offline on 31 October, then the Halloween theme renders from cache with no missing sprites.
-- AE7. **Covers R4.** Given a session open at 23:59 US Central on 30 October, when midnight passes without the player reloading, then the skin changes to Halloween.
+- AE7. **Covers R18, R19.** Given the Halloween theme is active, when a player looks at the page around the board, then surfaces, background and text are themed, and the primary control and current navigation item use the theme's own accent rather than the default green.
+- AE8. **Covers R4.** Given a session open at 23:59 US Central on 30 October, when midnight passes without the player reloading, then the skin changes to Halloween.
+
+### Success Criteria
+
+- Tall grass is distinguishable from mown and unmown grass at phone size, checked on a real device rather than a desktop render. In the default theme tall grass is separated by hue as well as texture; in the Halloween set every ground state shares one orange and the separation is texture alone. Tall grass is the only tile that costs two moves instead of one, so misreading it costs a move — this is a playability signal, not an aesthetic one.
+- A player who has never changed a setting sees the switch as a deliberate holiday, not as a rendering fault.
 
 ### Scope Boundaries
 
@@ -139,10 +153,6 @@ flowchart TB
 - **Assumption: the Halloween art is hand-drawn.** Editor source files accompany every sprite. No AI-generated art is served publicly in this project, and keeping the sources is the durable record of that.
 
 ### Outstanding Questions
-
-**Resolve Before Planning**
-
-- Does the Halloween theme restyle app chrome — topbar, buttons, background tints — or only the board's tile sprites? The theme system already lets a theme contribute scoped style overrides, and the development-only test theme uses that capability for tint tokens, so both are possible. The answer changes how much of the app the theme touches and how much visual review it needs.
 
 **Deferred to Planning**
 
@@ -176,4 +186,5 @@ This plan owns the Halloween theme and the theme-contract change it requires. Th
 - `apps/web/src/attempt/date.ts` and `packages/api-contract/src/release.ts` — the two clocks. The former carries the device-date precedent and the re-check-on-focus pattern R4 needs; the latter defines the midnight-US-Central puzzle date R2 selects.
 - `apps/web/src/sw.ts` — the precache list and cache version behind R16.
 - `apps/web/src/styles/theme-inverted.dev.ts` — the only existing second theme, and the worked example of a theme contributing scoped style overrides.
+- `mockups/halloween-theme/` — four rendered variants of how far the theme reaches, the sampled sprite palette behind the tint choices, and a capture script that fails unless each variant differs as labelled.
 - `docs/plans/2026-08-15-001-feat-visual-theme-system-plan.md` — the original theme-system intent, including its note that per-theme precache was left ungeneralized.

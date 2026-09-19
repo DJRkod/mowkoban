@@ -127,6 +127,8 @@ One of the fixed, named art positions a Theme must fill — a tile state, a fenc
 
 Naming a slot is therefore how one part of the app declares a dependency on another's art without hard-coding an image: the slot survives a Theme change, an image URL does not.
 
+Slots are not all the same kind of thing, and the difference decides what a Theme may vary. A *position-semantic* slot has one meaning that no other slot can serve — a fence's top half, the mower facing left — so every Theme owes exactly one of each. A *variant* slot is one of several interchangeable drawings of the same tile state, picked per cell to break up large flat areas, so how many a Theme provides is a property of that Theme's art rather than a fact about the game. Nothing is canonical about the original Theme having four mowed tiles and two rocks; that is simply what it happened to be drawn with. The count is currently a single global shared by every Theme, which is why a differently-shaped art set cannot yet be registered.
+
 ## Puzzle Supply
 
 ### Bank
