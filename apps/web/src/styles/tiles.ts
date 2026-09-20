@@ -14,7 +14,15 @@ export type TileState = (typeof TILE_STATES)[number];
  */
 export function tileClass(state: TileState, variant?: number): string {
   const base = `tile tile--${state}`;
-  return variant && variant > 1 ? `${base} tile--${state}-${variant}` : base;
+  return variant && variant > 1 ? `${base} ${tileVariantClass(state, variant)}` : base;
+}
+
+/** The single class carrying a given variant's art. Variant 1 lives on the bare
+ * state class, so there is deliberately no `tile--<state>-1` rule anywhere.
+ * themes.ts generates a theme's scoped overrides through this same function, so
+ * what the board paints and what a theme can restyle cannot drift apart. */
+export function tileVariantClass(state: TileState, variant: number): string {
+  return variant > 1 ? `tile--${state}-${variant}` : `tile--${state}`;
 }
 
 /** Every sprite the board can render (tiles.css + board.css).

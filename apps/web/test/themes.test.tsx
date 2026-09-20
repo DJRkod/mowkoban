@@ -1,5 +1,7 @@
 /* U1 theme registry tests: written before implementation (red-first). */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   activeThemeId,
   allThemeSpriteUrls,
@@ -10,6 +12,7 @@ import {
   THEME_STORAGE_KEY,
   themeCssBlocks,
   themeList,
+  themeSpriteCss,
   type Theme,
 } from '../src/styles/themes';
 import { TILE_SPRITE_URLS } from '../src/styles/tiles';
@@ -189,7 +192,125 @@ describe('theme css injection', () => {
     // Re-registering errors and must not duplicate the style tag.
     expect(() => registerTheme(makeTheme('tinted', { css: tintedCss }))).toThrow(/tinted/);
     expect(styles()).toHaveLength(1);
-    // The css is also exposed for the manifest-completeness scrape.
-    expect(themeCssBlocks()).toContain(tintedCss);
+    // The css is also exposed for the manifest-completeness scrape. Since U2 a
+    // block carries the theme's generated sprite overrides too, so the theme's
+    // own css is contained in one of the blocks rather than being one outright.
+    expect(themeCssBlocks().some((block) => block.includes(tintedCss))).toBe(true);
+  });
+});
+
+/* ---------------------------------------------------------------- U2 -------
+ * Theme-scoped tile and board art.
+ *
+ * Every assertion here reads CSS TEXT rather than computed style. That is
+ * deliberate: computing the cascade in jsdom tests jsdom, not this code, and
+ * the repo already scrapes stylesheets this way (tiles.test.tsx). Proof that a
+ * real browser resolves these rules to the theme's art belongs in the browser
+ * suite (U8).
+ */
+
+/** Every class in tiles.css/board.css that paints a sprite, scraped from the
+ * stylesheets rather than listed here. This is the independent source the
+ * coverage assertion needs: listing the classes in this file would only
+ * restate what the generator does, and would pass on the day someone adds a
+ * sprite class to the board that no theme can override. */
+function spritePaintingClasses(): string[] {
+  const css = ['src/styles/tiles.css', 'src/board/board.css']
+    .map((path) => readFileSync(resolve(process.cwd(), path), 'utf8'))
+    .join('\n')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+  const classes = new Set<string>();
+  for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!/background-image:\s*url\('\/tiles\//.test(match[2] ?? '')) continue;
+    for (const cls of (match[1] ?? '').matchAll(/\.([A-Za-z0-9_-]+)/g)) {
+      classes.add(cls[1]!);
+    }
+  }
+  return [...classes];
+}
+
+describe('theme-scoped sprite css (U2, R13/R15)', () => {
+  it('covers every class the board paints a sprite with', () => {
+    const painting = spritePaintingClasses();
+    // Guard-of-the-guard: a silent zero-match scrape would make the loop below
+    // vacuous and this whole test would pass against an empty generator.
+    expect(painting.length).toBeGreaterThanOrEqual(16);
+    expect(painting).toContain('tile--mowed-4');
+    expect(painting).toContain('board__fence--top');
+
+    const css = themeSpriteCss(makeTheme('night'));
+    for (const cls of painting) {
+      expect(css, `${cls} is painted by the board but no theme can override it`).toContain(
+        `.${cls}`,
+      );
+    }
+  });
+
+  it('paints only the theme own art: no default-theme path survives', () => {
+    const css = themeSpriteCss(makeTheme('night'));
+    const urls = [...css.matchAll(/url\('([^']+)'\)/g)].map((m) => m[1]!);
+    expect(urls.length).toBeGreaterThanOrEqual(16);
+    for (const url of urls) {
+      expect(url.startsWith('/tiles/night/'), `${url} is not night own art`).toBe(true);
+    }
+    // And every rule is scoped to this theme, so it cannot leak onto another.
+    for (const rule of css.split('}').filter((r) => r.includes('url('))) {
+      expect(rule).toContain("[data-theme='night']");
+    }
+  });
+
+  it('the default theme contributes no scoped block at all', () => {
+    // PH IS the bare unscoped rules (KTD1) — no data-theme attribute is set
+    // while it is active, so a [data-theme='ph'] block would be dead CSS.
+    expect(themeSpriteCss(themeList()[0]!)).toBe('');
+    expect(document.head.querySelector("style[data-theme-css='ph']")).toBeNull();
+  });
+
+  it('registration injects the generated block once, beside any css the theme wrote', () => {
+    const ownCss = "[data-theme='tint'] { --color-accent: #e07a1f; }";
+    registerTheme(makeTheme('tint', { css: ownCss }));
+    const styles = [...document.head.querySelectorAll("style[data-theme-css='tint']")];
+    expect(styles).toHaveLength(1);
+    const text = styles[0]?.textContent ?? '';
+    expect(text).toContain("[data-theme='tint'] .tile--mowed");
+    expect(text).toContain(ownCss);
+  });
+
+  it('emits variant 1 before the higher variants, which is what makes them win', () => {
+    // Not cosmetic. `[data-theme='x'] .tile--mowed` and
+    // `[data-theme='x'] .tile--mowed-2` have IDENTICAL specificity (one
+    // attribute + one class each), so the cascade falls through to source
+    // order. A tile carries both classes at once — `tile--mowed tile--mowed-2` —
+    // so if the bare state rule were emitted last it would win, and every
+    // multi-variant tile under every theme would silently paint variant 1 while
+    // each rule, read on its own, looked perfectly correct.
+    const css = themeSpriteCss(makeTheme('night'));
+    for (const state of ['mowed', 'rock'] as const) {
+      const bare = css.indexOf(`.tile--${state} {`);
+      expect(bare, `${state} bare rule missing`).toBeGreaterThanOrEqual(0);
+      for (let n = 2; n <= 4; n += 1) {
+        const variant = css.indexOf(`.tile--${state}-${n} {`);
+        if (variant < 0) continue;
+        expect(variant, `.tile--${state}-${n} must come after .tile--${state}`).toBeGreaterThan(
+          bare,
+        );
+      }
+    }
+  });
+
+  it('a theme with fewer variants overrides only the classes it provides', () => {
+    // Deliberate, and safe because of U1: the board never resolves a fourth
+    // mowed drawing under a three-mowed theme, so leaving .tile--mowed-4
+    // pointing at the default art is unreachable rather than a fallback.
+    const css = themeSpriteCss(
+      makeTheme('lean', { variants: { rock: 1, mowed: 3, grass: 1, tallgrass: 1 } }),
+    );
+    expect(css).toContain('.tile--mowed-3');
+    expect(css).not.toContain('.tile--mowed-4');
+    expect(css).not.toContain('.tile--rock-2');
+    // The position-semantic slots are never optional, whatever the counts.
+    for (const cls of ['board__fence--top', 'board__player--u']) {
+      expect(css).toContain(`.${cls}`);
+    }
   });
 });

@@ -7,7 +7,13 @@
  * `[data-theme='<id>'] …` override blocks on top.
  * Dependency direction is one-way: themes.ts → tiles.ts, never the reverse. */
 import { createSignal } from 'solid-js';
-import { preloadTileArt, TILE_SPRITE_URLS, TILE_STATES, type TileState } from './tiles';
+import {
+  preloadTileArt,
+  tileVariantClass,
+  TILE_SPRITE_URLS,
+  TILE_STATES,
+  type TileState,
+} from './tiles';
 
 /** The variant-bearing tile states (R11, R12, KTD6). Each theme declares how
  * many drawings it provides for each of these, and the board only ever asks
@@ -132,17 +138,36 @@ export const activeThemeId = activeId;
 /** Reactive list of registered themes, in registration order. */
 export const themeList = themes;
 
-/** Every slot a theme actually carries: its declared variant slots, then the
- * eight mandatory position-semantic ones. The single place that turns a
- * variant count into slot names, so the registration guard, the preload union
- * and (U2) the generated CSS block cannot disagree about what a theme has. */
-export function themeSlots(theme: Theme): SpriteKey[] {
-  const slots: SpriteKey[] = [];
+/**
+ * Each variant-bearing drawing a theme declares — the one place a variant
+ * COUNT becomes concrete slot names. The registration guard, the preload union
+ * and the generated CSS block all iterate this, so they cannot disagree about
+ * what art a theme claims to have.
+ *
+ * Ascending per state, and that is load-bearing for the CSS in
+ * `themeSpriteCss`: a tile carries the bare state class and its variant class
+ * at once, and the two generated rules have identical specificity, so the
+ * cascade falls through to source order. Emit variant 1 last and it wins —
+ * every multi-variant tile under every theme silently paints variant 1, while
+ * each rule read on its own still looks correct. `themes.test.tsx` pins the
+ * order for exactly that reason.
+ */
+function declaredVariants(
+  theme: Theme,
+): { state: TileState; variant: number; slot: VariantSlot }[] {
+  const declared: { state: TileState; variant: number; slot: VariantSlot }[] = [];
   for (const state of VARIANT_STATES) {
-    const count = theme.variants[state];
-    for (let n = 1; n <= count; n += 1) slots.push(`${state}${n}`);
+    for (let variant = 1; variant <= theme.variants[state]; variant += 1) {
+      declared.push({ state, variant, slot: `${state}${variant}` });
+    }
   }
-  return [...slots, ...POSITION_SLOTS];
+  return declared;
+}
+
+/** Every slot a theme actually carries: its declared variant slots, then the
+ * eight mandatory position-semantic ones. */
+export function themeSlots(theme: Theme): SpriteKey[] {
+  return [...declaredVariants(theme).map((d) => d.slot), ...POSITION_SLOTS];
 }
 
 /** Reactive accessor for the active theme entry. Falls back to the default
@@ -169,13 +194,74 @@ export function activeVariantCount(state: TileState): number {
   return activeTheme().variants[state];
 }
 
-/** Idempotently inject a theme's contributed css as a head <style> tag. */
+/**
+ * The board class each position-semantic slot paints through (U2).
+ *
+ * This map, plus `tileVariantClass` for the variant-bearing states, is the
+ * whole theme contract: the set of global class names the board paints with IS
+ * what a theme can restyle, and a surface painting with a name outside it is
+ * silently unthemed. That is the governing doctrine in
+ * `docs/solutions/design-patterns/theme-pass-through-reuse-class-names-for-new-surfaces.md`,
+ * and the reason `themes.test.tsx` scrapes the stylesheets for sprite-painting
+ * classes rather than trusting this map to be complete.
+ */
+const POSITION_SELECTORS: Record<PositionSlot, string> = {
+  mowrioU: '.board__player--u',
+  mowrioD: '.board__player--d',
+  mowrioL: '.board__player--l',
+  mowrioR: '.board__player--r',
+  fenceLeft: '.board__fence--left',
+  fenceRight: '.board__fence--right',
+  fenceTop: '.board__fence--top',
+  fenceBottom: '.board__fence--bottom',
+};
+
+/**
+ * A theme's scoped sprite overrides, generated from its own sprite record.
+ *
+ * A theme author supplies art, not CSS. The default theme gets nothing: PH *is*
+ * the bare unscoped rules in tiles.css/board.css, and no `data-theme` attribute
+ * is set while it is active (KTD1), so a `[data-theme='ph']` block would be
+ * dead weight.
+ *
+ * A theme declaring fewer variants than the default overrides fewer classes.
+ * The un-overridden ones (`.tile--mowed-4` under a three-mowed theme) keep
+ * pointing at the default art, which is unreachable rather than a fallback:
+ * U1 guarantees the board never resolves a variant the active theme did not
+ * declare.
+ */
+export function themeSpriteCss(theme: Theme): string {
+  if (theme.id === DEFAULT_THEME_ID) return '';
+  const scope = `[data-theme='${theme.id}']`;
+  const rules: string[] = [];
+  const paint = (selector: string, url: string | undefined): void => {
+    if (url) rules.push(`${scope} ${selector} {\n  background-image: url('${url}');\n}`);
+  };
+  // Source order carries the cascade here — see `declaredVariants`.
+  for (const { state, variant, slot } of declaredVariants(theme)) {
+    paint(`.${tileVariantClass(state, variant)}`, theme.sprites[slot]);
+  }
+  for (const slot of POSITION_SLOTS) {
+    paint(POSITION_SELECTORS[slot], theme.sprites[slot]);
+  }
+  return rules.join('\n\n');
+}
+
+/** Everything a theme contributes to the document: its generated sprite
+ * overrides, then any block it wrote itself (tints, filters). Order matters —
+ * a theme's own block comes last so it can override its own generated art. */
+function themeStyleBlock(theme: Theme): string {
+  return [themeSpriteCss(theme), theme.css ?? ''].filter(Boolean).join('\n\n');
+}
+
+/** Idempotently inject a theme's style block as a head <style> tag. */
 function injectThemeCss(theme: Theme): void {
-  if (!theme.css || typeof document === 'undefined') return;
+  const css = themeStyleBlock(theme);
+  if (!css || typeof document === 'undefined') return;
   if (document.head.querySelector(`style[data-theme-css='${theme.id}']`)) return;
   const style = document.createElement('style');
   style.setAttribute('data-theme-css', theme.id);
-  style.textContent = theme.css;
+  style.textContent = css;
   document.head.appendChild(style);
 }
 
@@ -274,9 +360,17 @@ export function allThemeSpriteUrls(): string[] {
   return [...union];
 }
 
-/** Every registered theme's contributed css block (manifest-test scrape). */
+/** Every registered theme's full style block — generated sprite overrides
+ * included (manifest-test scrape). Returning the generated half matters: the
+ * union-completeness test in `tiles.test.tsx` scrapes these blocks for
+ * `url('/tiles/…')` and requires each one to be in the preload union, so a
+ * theme whose art is reachable only through its generated CSS is still
+ * covered. */
 export function themeCssBlocks(): string[] {
-  return [...registry.values()].flatMap((t) => (t.css ? [t.css] : []));
+  return [...registry.values()].flatMap((t) => {
+    const css = themeStyleBlock(t);
+    return css ? [css] : [];
+  });
 }
 
 /** Warm EVERY registered theme's sprites (Ready screen, U2): switching
