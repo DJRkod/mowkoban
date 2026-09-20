@@ -7,9 +7,53 @@
  * `[data-theme='<id>'] …` override blocks on top.
  * Dependency direction is one-way: themes.ts → tiles.ts, never the reverse. */
 import { createSignal } from 'solid-js';
-import { preloadTileArt, TILE_SPRITE_URLS } from './tiles';
+import { preloadTileArt, TILE_SPRITE_URLS, TILE_STATES, type TileState } from './tiles';
 
-/** The 16 named sprite slots every theme must fill (completeness guard, R2). */
+/** The variant-bearing tile states (R11, R12, KTD6). Each theme declares how
+ * many drawings it provides for each of these, and the board only ever asks
+ * for one inside that range. Taken from TILE_STATES rather than re-listed, so
+ * a state added to the engine's tile vocabulary cannot end up undeclarable. */
+export const VARIANT_STATES = TILE_STATES;
+
+/** The position-semantic slots (R12, R14): four player facings and four fence
+ * pieces. Each carries exactly one meaning — there is no second drawing of
+ * "the fence hugging the left edge" — so every theme must supply all eight and
+ * registration refuses a theme that is short one. This is the asymmetry KTD6
+ * turns on: three mowed drawings instead of four is a theme's own choice,
+ * while a missing fence piece has no fallback and is a hard blocker. */
+export const POSITION_SLOTS = [
+  'mowrioU',
+  'mowrioD',
+  'mowrioL',
+  'mowrioR',
+  'fenceLeft',
+  'fenceRight',
+  'fenceTop',
+  'fenceBottom',
+] as const;
+export type PositionSlot = (typeof POSITION_SLOTS)[number];
+
+/** A variant-bearing slot name: the state plus a 1-based index (`mowed3`). */
+export type VariantSlot = `${TileState}${number}`;
+
+/** Any slot name a theme's sprite record may carry. */
+export type SpriteKey = PositionSlot | VariantSlot;
+
+/**
+ * A theme's sprite URLs by slot.
+ *
+ * The eight position-semantic slots are required at compile time. Variant
+ * slots are open-ended — their count is the theme's own declaration — so the
+ * type cannot express "exactly `variants[state]` of them", and `registerTheme`
+ * is what proves a declared count is backed by art.
+ */
+export type ThemeSprites = Record<PositionSlot, string> & {
+  [slot: VariantSlot]: string | undefined;
+};
+
+/** The default theme's 16 slots, ordered 1:1 with `TILE_SPRITE_URLS` so the
+ * two cannot drift. This is PH's slot list, NOT a set every theme must match —
+ * that assumption is the one U1 removed. */
 export const SPRITE_SLOTS = [
   'mowed1',
   'mowed2',
@@ -37,7 +81,9 @@ export interface Theme {
   id: string;
   name: string;
   thumbnail: string;
-  sprites: Record<SpriteSlot, string>;
+  /** How many drawings this theme provides per variant-bearing state (R11). */
+  variants: Record<TileState, number>;
+  sprites: ThemeSprites;
   css?: string;
 }
 
@@ -46,13 +92,33 @@ export const THEME_STORAGE_KEY = 'mowkoban:theme';
 
 const DEFAULT_THEME_ID = 'ph';
 
+/** PH's variant counts: the numbers that used to be a module-level global
+ * every board read, now the default theme's own declaration. */
+export const PH_VARIANTS: Record<TileState, number> = {
+  rock: 2,
+  mowed: 4,
+  grass: 1,
+  tallgrass: 1,
+};
+
 /** PH's sprite record, derived from the manifest: SPRITE_SLOTS is ordered 1:1
  * with TILE_SPRITE_URLS, so the two cannot drift. Should the ordering ever
  * break, the `?? ''` leaves an empty slot and registerTheme's completeness
  * guard throws loudly at module init. */
 export const PH_SPRITES = Object.fromEntries(
   SPRITE_SLOTS.map((slot, i) => [slot, TILE_SPRITE_URLS[i] ?? '']),
-) as Record<SpriteSlot, string>;
+) as ThemeSprites;
+
+/** The built-in PH default. A named value rather than an inline argument so
+ * `activeTheme`'s last-resort fallback has something to return even before a
+ * registration has run. */
+const PH_THEME: Theme = {
+  id: DEFAULT_THEME_ID,
+  name: 'PH',
+  thumbnail: PH_SPRITES.mowrioD,
+  variants: PH_VARIANTS,
+  sprites: PH_SPRITES,
+};
 
 // Registry state: insertion-ordered map plus a signal mirroring it so the
 // switcher (a later unit) re-renders when themes register.
@@ -66,6 +132,43 @@ export const activeThemeId = activeId;
 /** Reactive list of registered themes, in registration order. */
 export const themeList = themes;
 
+/** Every slot a theme actually carries: its declared variant slots, then the
+ * eight mandatory position-semantic ones. The single place that turns a
+ * variant count into slot names, so the registration guard, the preload union
+ * and (U2) the generated CSS block cannot disagree about what a theme has. */
+export function themeSlots(theme: Theme): SpriteKey[] {
+  const slots: SpriteKey[] = [];
+  for (const state of VARIANT_STATES) {
+    const count = theme.variants[state];
+    for (let n = 1; n <= count; n += 1) slots.push(`${state}${n}`);
+  }
+  return [...slots, ...POSITION_SLOTS];
+}
+
+/** Reactive accessor for the active theme entry. Falls back to the default
+ * when the active id names nothing registered — which `setTheme` and
+ * `applyStoredTheme` both already prevent — so a render can never throw over
+ * a theme lookup. */
+export function activeTheme(): Theme {
+  const id = activeId();
+  const list = themes();
+  return list.find((t) => t.id === id) ?? list.find((t) => t.id === DEFAULT_THEME_ID) ?? PH_THEME;
+}
+
+/**
+ * How many drawings the ACTIVE theme provides for a variant-bearing state.
+ *
+ * Read live, at lookup time. The per-cell rolls are stored as raw fractions
+ * and multiplied by this, so switching to a theme with a different count
+ * re-resolves every cell and the lawn visibly reshuffles. That is deliberate,
+ * and it is the mechanism KTD4 exists for: a calendar-driven switch is held
+ * until a scored run ends precisely because the repaint is visible, while a
+ * switch the player asks for is never held.
+ */
+export function activeVariantCount(state: TileState): number {
+  return activeTheme().variants[state];
+}
+
 /** Idempotently inject a theme's contributed css as a head <style> tag. */
 function injectThemeCss(theme: Theme): void {
   if (!theme.css || typeof document === 'undefined') return;
@@ -77,14 +180,35 @@ function injectThemeCss(theme: Theme): void {
 }
 
 /**
- * Register a theme. Throws if the id is already taken or any of the 16
- * sprite slots is missing/empty (R2 dev-time completeness guard).
+ * Register a theme. Throws, naming the offender, if the id is already taken,
+ * a position-semantic slot is missing (R14), a declared variant count is not a
+ * positive integer, or a declared count is not backed by art (R11/R13).
+ *
+ * Position slots are checked first and by name: a theme missing one cannot
+ * render that element at all, and the message is the only thing standing
+ * between an unexported sprite and a silently blank fence.
  */
 export function registerTheme(theme: Theme): void {
   if (registry.has(theme.id)) {
     throw new Error(`Theme id already registered: ${theme.id}`);
   }
-  for (const slot of SPRITE_SLOTS) {
+  for (const slot of POSITION_SLOTS) {
+    if (!theme.sprites[slot]) {
+      throw new Error(`Theme '${theme.id}' is missing sprite slot: ${slot}`);
+    }
+  }
+  if (typeof theme.variants !== 'object' || theme.variants === null) {
+    throw new Error(`Theme '${theme.id}' declares no variant counts`);
+  }
+  for (const state of VARIANT_STATES) {
+    const count = theme.variants[state];
+    if (!Number.isInteger(count) || count < 1) {
+      throw new Error(
+        `Theme '${theme.id}' declares an invalid variant count for ${state}: ${String(count)}`,
+      );
+    }
+  }
+  for (const slot of themeSlots(theme)) {
     if (!theme.sprites[slot]) {
       throw new Error(`Theme '${theme.id}' is missing sprite slot: ${slot}`);
     }
@@ -142,8 +266,9 @@ export function applyStoredTheme(): void {
 export function allThemeSpriteUrls(): string[] {
   const union = new Set<string>();
   for (const theme of registry.values()) {
-    for (const slot of SPRITE_SLOTS) {
-      union.add(theme.sprites[slot]);
+    for (const slot of themeSlots(theme)) {
+      const url = theme.sprites[slot];
+      if (url) union.add(url);
     }
   }
   return [...union];
@@ -177,12 +302,7 @@ export function resetThemesForTest(): void {
 
 /** Register the built-in PH default (runs at module init). */
 function registerBuiltInPh(): void {
-  registerTheme({
-    id: DEFAULT_THEME_ID,
-    name: 'PH',
-    thumbnail: PH_SPRITES.mowrioD,
-    sprites: PH_SPRITES,
-  });
+  registerTheme(PH_THEME);
 }
 
 registerBuiltInPh();

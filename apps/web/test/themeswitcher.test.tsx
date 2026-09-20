@@ -4,7 +4,7 @@ import { render, cleanup, fireEvent } from '@solidjs/testing-library';
 import { ThemeSwitcher } from '../src/layout/ThemeSwitcher';
 import { registerTheme, resetThemesForTest, type Theme } from '../src/styles/themes';
 
-/** A complete 16-slot theme reusing PH's real sprite URLs (all slots filled). */
+/** A complete theme reusing PH's real sprite URLs, with PH's variant counts. */
 function makeSecondTheme(id: string): Theme {
   const sprites = {
     mowed1: '/tiles/mowed1.png',
@@ -24,7 +24,13 @@ function makeSecondTheme(id: string): Theme {
     fenceTop: '/tiles/fence-top.png',
     fenceBottom: '/tiles/fence-bottom.png',
   };
-  return { id, name: id.toUpperCase(), thumbnail: sprites.mowrioD, sprites };
+  return {
+    id,
+    name: id.toUpperCase(),
+    thumbnail: sprites.mowrioD,
+    variants: { rock: 2, mowed: 4, grass: 1, tallgrass: 1 },
+    sprites,
+  };
 }
 
 beforeEach(() => {

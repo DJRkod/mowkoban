@@ -14,7 +14,8 @@ import {
 } from '../src/styles/themes';
 import { TILE_SPRITE_URLS } from '../src/styles/tiles';
 
-/** A complete 16-slot test theme with distinct URLs. */
+/** A complete test theme with distinct URLs, matching PH's variant counts
+ * unless a caller overrides them. */
 function makeTheme(id: string, overrides: Partial<Theme> = {}): Theme {
   const sprites = {
     mowed1: `/tiles/${id}/mowed1.png`,
@@ -38,6 +39,7 @@ function makeTheme(id: string, overrides: Partial<Theme> = {}): Theme {
     id,
     name: id.toUpperCase(),
     thumbnail: sprites.mowrioD,
+    variants: { rock: 2, mowed: 4, grass: 1, tallgrass: 1 },
     sprites,
     ...overrides,
   };
@@ -77,6 +79,30 @@ describe('theme registry', () => {
     const bad = makeTheme('blank');
     bad.sprites.rock2 = '';
     expect(() => registerTheme(bad)).toThrow(/rock2/);
+  });
+
+  it('U1: a declared variant count of zero is rejected, naming the state', () => {
+    const bad = makeTheme('empty', { variants: { rock: 0, mowed: 4, grass: 1, tallgrass: 1 } });
+    expect(() => registerTheme(bad)).toThrow(/rock/);
+  });
+
+  it('U1: declaring four mowed drawings but supplying three is rejected', () => {
+    // The count is a promise about art. A theme may legitimately provide three
+    // (R11), but it may not claim four and ship three — the board would resolve
+    // a fourth drawing that does not exist and paint the bare tile colour.
+    const bad = makeTheme('overclaim');
+    delete bad.sprites.mowed4;
+    expect(() => registerTheme(bad)).toThrow(/mowed4/);
+  });
+
+  it('U1: a theme with fewer variants than PH registers and keeps its own counts', () => {
+    const lean = makeTheme('lean', { variants: { rock: 1, mowed: 3, grass: 1, tallgrass: 1 } });
+    expect(() => registerTheme(lean)).not.toThrow();
+    // Its unused sprites stay out of the preload union: the union is built from
+    // what each theme DECLARES, not from whatever keys its record happens to
+    // carry, so a leftover mowed4 is never fetched.
+    expect(allThemeSpriteUrls()).not.toContain('/tiles/lean/mowed4.png');
+    expect(allThemeSpriteUrls()).toContain('/tiles/lean/mowed3.png');
   });
 
   it('rejects duplicate theme ids', () => {
