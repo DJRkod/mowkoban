@@ -280,16 +280,11 @@ it('returns an empty Item for an existing row that matches no projected attribut
 });
 ```
 
-**Still wrong in the tree at the time of writing.** The comment above
-`filterPattern` in `infra/lib/jobs-stack.ts`, and the matching one in
-`infra/test/synth.test.ts`, both still explain the term pattern by asserting that
-the JSON pattern "could never match." `aws logs test-metric-filter` says
-otherwise. The term pattern itself stays — it is correct under both readings,
-prefix-proof, matches both emission sites, and is now proven live with
-`RouteUploadRequests` carrying real datapoints (`docs/runbook.md`: Sum 1 at 03:28Z,
-Sum 2 across 03:38–03:42Z). But the *reason* recorded for it is the tiebreak that
-turned out to be false. It is the exact artifact the fifth rule above warns about,
-left standing here as the worked example until it is corrected.
+**Left standing, then repaired — by the doc.** That comment shipped with an explanation nobody had tested. It has since been corrected in place, and the correction cites this document by path. `infra/lib/jobs-stack.ts` now opens the block with "A TERM match, not a JSON one -- and the reason is not the one this comment used to give", and states plainly that the original mechanism "was never observed, only reasoned about. When it finally was, against a realistically prefixed line with a control line that had to NOT match, the JSON pattern matched fine. The explanation this comment carried for three weeks was false." `infra/test/synth.test.ts` carries the matching correction, and the term-based `filterPattern` stayed — for the reasons that actually hold rather than the ones first given.
+
+  Two smaller claims elsewhere in this doc closed with it. The probe is no longer banked only here; it is banked beside the code it describes. And the verification command that could not be copy-pasted (a comment block's `*` had been collapsed into it) is now a single unwrapped line, with a note explaining why it must stay one line — naming the exact failure this doc named.
+
+  The worked example is kept rather than deleted because the loop closing is the point: a wrong explanation survived three weeks of review, was written down here, and was then corrected in the tree by someone following the write-up. That is the strongest evidence in this document that the practice works.
 
 ## Related
 

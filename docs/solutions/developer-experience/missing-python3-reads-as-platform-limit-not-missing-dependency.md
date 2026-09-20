@@ -29,7 +29,7 @@ tags: [python3, windows, toolchain, graceful-degradation, verification-fidelity,
 
 ## Context
 
-**A note on citations.** Most docs in `docs/solutions/` anchor their root cause to a repo path or `file:line`. This one largely cannot: the failing guards and the `python3 <script>` call sites live in bundled agent tooling outside this repository, and the fix lands in `~/bin` and the user's PATH. Nothing in Mowkoban's tracked source mentions Python at all — `git grep -ilE 'python'` across 274 tracked files returns empty. What can be pinned is pinned: the exact invocation, the exact message text, the winget package id, and the exec-not-copy requirement.
+**A note on citations.** Most docs in `docs/solutions/` anchor their root cause to a repo path or `file:line`. This one largely cannot: the failing guards and the `python3 <script>` call sites live in bundled agent tooling outside this repository, and the fix lands in `~/bin` and the user's PATH. When this was written, nothing in Mowkoban's tracked source mentioned Python at all — `git grep -ilE 'python'` returned empty. That is no longer true, and the change is this doc's best outcome rather than drift against it: `AGENTS.md` now carries the negative statement *and* the lesson, noting that nothing in the project needs Python, that some environments keep `node`, `gh`, `aws` or `python3` off the default PATH or behind shims, and that a tool looking unavailable should be established as *absent* or merely *unresolved* before the limitation is worked around or written down. What can be pinned is pinned: the exact invocation, the exact message text, the winget package id, and the exec-not-copy requirement.
 
 The compound-engineering plugin's skills invoke bundled helper scripts as `python3 <script>`: frontmatter validation, doc-claims checking, session-history extraction, code-review findings mechanics. Thirty-three such invocations live in fourteen files under the plugin's `skills/` tree (41 files mention `python3` in some form). None of them could run in this environment, and the reason took a redirect from the user to find.
 
@@ -167,7 +167,7 @@ Four read-only commands turn "this platform does not support it" into "the name 
 
 **Repo prerequisites, deliberately unchanged**
 
-`README.md:7` states one prerequisite: "Requires Node 24+ (pnpm comes via corepack)." That is accurate for building and running Mowkoban — nothing in `packages/`, `apps/`, `services/`, or `infra/` needs Python, and the four-check bar at `AGENTS.md:21` is Node-only. Python is an *agent-toolchain* dependency, not a project one, so neither file should grow a Python prerequisite. This doc is the right home for it, and `AGENTS.md:7` already points at `docs/solutions/` as the knowledge store.
+`README.md:7` states one prerequisite: "Requires Node 24+ (pnpm comes via corepack)." That is accurate for building and running Mowkoban — nothing in `packages/`, `apps/`, `services/`, or `infra/` needs Python, and the four-check bar at `AGENTS.md`'s `## Checks` section is Node-only. Python is an *agent-toolchain* dependency, not a project one, so neither file should grow a Python *prerequisite*. `AGENTS.md` has since taken the other available option — a negative statement plus the diagnostic rule — which honours that boundary without adding a dependency. This doc is the right home for it, and `AGENTS.md:7` already points at `docs/solutions/` as the knowledge store.
 
 ## Related
 

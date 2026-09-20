@@ -42,7 +42,7 @@ Two tests were casualties. They are cited below at `39a8c09:<path>` — a `git s
 - **"a TTL-expired viewer row does not open the gate"** (`39a8c09:services/api/test/friends.test.ts:492`) — the only coverage anywhere in the repo of the helper's TTL branch. `solution.test.ts` never seeds an `expiresAt`.
 - **"a result for a different date does not open the gate"** (`39a8c09:services/api/test/friends.test.ts:503`) — the only coverage of date-discrimination *at the fan-out call site*. The helper-level version of this property does survive, via `services/api/test/solution.test.ts:244-249`, but that call site threads the date differently.
 
-The proof that the first one mattered is a mutation. Replace line 34 of `holdsLiveResult.ts`:
+The proof that the first one mattered is a mutation. Replace the `liveItem(...)` return in `holdsLiveResult.ts` — name it rather than numbering it; the file has since grown a docblock above that line and a line-number recipe now edits a comment:
 
 ```ts
 return liveItem(res.Item as { expiresAt?: number } | undefined, nowMs) !== undefined;
@@ -154,7 +154,7 @@ The docblock above it (`:171-183`) records the three things a future deleter nee
 ### The mutation, as run
 
 ```sh
-# in services/api, change line 34 of src/score/holdsLiveResult.ts to:
+# in services/api, change the `liveItem(...)` return in src/score/holdsLiveResult.ts to:
 #   return res.Item !== undefined;
 pnpm vitest run
 ```

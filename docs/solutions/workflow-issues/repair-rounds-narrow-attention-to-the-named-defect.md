@@ -44,6 +44,8 @@ This happened twice in a row on one PR.
 
 **Round 3** (PR [#42](https://github.com/DJRkod/mowkoban/pull/42)) caught the second one by mutation — and specifically by *counting* the tests that turned red rather than observing that some did.
 
+**A second postscript, found by a later refresh, and it is this doc's own thesis firing against this doc.** The enumeration above says four read sites. There are now **five** — `ownRouteHint` joined the others after this was written, and nobody re-ran the count. The rule this document exists to state is *grep for it, count them, and confirm your suite reaches each one*; the enumeration it performed has itself gone stale for exactly the reason it warns about. An enumeration is a measurement with a timestamp, not a property of the code. If a doc records one, it inherits the obligation to re-run it — which is an argument for naming the predicate and the grep rather than freezing the tally in prose.
+
 One postscript that matters for calibration: the fourth `finishedRevealed()` read site was later judged **not** a defect. Every consumer of `ownRoute()` already sits inside a `<Show>` on the same sampled gate, so the memo's own gate is unobservable belt-and-braces. Nobody knew that until a review went and checked. The enumeration produced the question; the answer being "harmless here" is a result, not a reason to skip asking.
 
 ## Guidance

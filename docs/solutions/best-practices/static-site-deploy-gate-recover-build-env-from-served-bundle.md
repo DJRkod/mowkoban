@@ -35,7 +35,7 @@ A build with `VITE_GOOGLE_CLIENT_ID` unset does not fail, warn, or look differen
 
 During this session a verification build was produced first, without that variable set, purely to run tests and the bundle guard. That artifact was one `s3 sync` away from being the thing that shipped.
 
-**`s3 sync --delete` deletes.** The runbook's upload step (`docs/runbook.md:74-82`) uses `--delete`, which is correct — it reaps superseded hashed assets — but it is also the one command in the sequence that can remove something the new build did not reproduce.
+**`s3 sync --delete` deletes.** The runbook's upload step uses `--delete`, which is correct — it reaps superseded hashed assets — but it is also the one command in the sequence that can remove something the new build did not reproduce.
 
 And unlike the CDK path, **there is no diff engine here.** `cdk diff` will synthesize your inputs and mechanically compare them against what is deployed; `aws s3 sync` has no equivalent. The gate has to be built by hand.
 
@@ -97,7 +97,7 @@ After `aws s3 sync` and `aws cloudfront create-invalidation --paths "/*"`, wait 
 
 ### The service-worker question, and why it did not need an answer here
 
-A PWA can cache a shell so effectively that a correct deploy never reaches returning players. Whether it does is a property of the fetch strategy, so read it rather than reflexively bumping the cache version. `apps/web/src/sw.ts:126-130` handles navigations network-first with the cached shell only as an offline fallback, and `SHELL_URLS` (`:35-58`) lists no hashed assets. A returning player therefore fetches the new `index.html`, which names new hashed filenames, which miss the cache and are fetched fresh. No `CACHE_VERSION` bump was needed (`:32`), because caching *behavior* did not change and no new sprite was added — the condition the runbook attaches that bump to (`docs/runbook.md:261-263`, which pairs the bump with adding a new theme's sprite URLs to `SHELL_URLS`).
+A PWA can cache a shell so effectively that a correct deploy never reaches returning players. Whether it does is a property of the fetch strategy, so read it rather than reflexively bumping the cache version. `apps/web/src/sw.ts`'s fetch handler treats navigations network-first with the cached shell only as an offline fallback, and `SHELL_URLS` lists no hashed assets. A returning player therefore fetches the new `index.html`, which names new hashed filenames, which miss the cache and are fetched fresh. No `CACHE_VERSION` bump was needed, because caching *behavior* did not change and no new sprite was added — the condition the runbook attaches that bump to (the runbook's art-swap step, which pairs the bump with adding a new theme's sprite URLs to `SHELL_URLS`).
 
 ## Why This Matters
 
@@ -151,7 +151,7 @@ curl -s -o /dev/null -w "%{http_code}\n" https://mowkoban.com/tiles/tallgrass1.p
 
 The sprite check is there because `--delete` ran: the PNGs are shipped from `apps/web/public/`, so they are only in the bucket for as long as each build keeps reproducing them.
 
-**Where the runbook already helps, and where it stops.** `docs/runbook.md:43` names the dual role of `googleClientId`, and `docs/runbook.md:74-82` puts `VITE_GOOGLE_CLIENT_ID=...` in the build command. Both are correct. Neither says what happens when it is omitted, where to recover the value, or that `--delete` deserves a look before it runs — which is the gap this document fills.
+**Where the runbook already helps, and where it stops.** The runbook's config table names the dual role of `googleClientId`, and its upload step puts `VITE_GOOGLE_CLIENT_ID=...` in the build command. Both are correct. Neither said what happens when it is omitted, where to recover the value, or that `--delete` deserves a look before it runs — which was the gap this document filled. **The runbook has since closed it**, and cites this doc by name in two places: the recover-from-Lambda, bundle-guard, pre-sync-diff, verify-against-served sequence now appears in the deploy procedure itself, several times over. What remains uniquely here is the reasoning — why the artifact rather than the source is the thing to check — which is the part a checklist cannot carry.
 
 ## Related
 

@@ -48,7 +48,7 @@ Neither mechanism is a bug. `-r` excluding the root is what makes fan-outs compo
 
 Why was the substitution tempting at all? Because it pattern-matched. Three of the four root check scripts in this repo genuinely *are* fan-outs — `typecheck` (`package.json:10`), `test` (`package.json:12`), and `build` (`package.json:14`) are all `pnpm -r --if-present run <name>`. `lint` (`package.json:11`) is the single exception in the set. Having internalised the shape of the neighbours, writing a fourth one felt like reproducing the repo's convention rather than departing from it. The local invariant "root check scripts fan out to packages" was true three times out of four, and the fourth was the one being verified.
 
-The bar was never ambiguous. `AGENTS.md:21` states it as literal root commands: "`pnpm typecheck` · `pnpm lint` · `pnpm test` · `pnpm --filter @mowkoban/web e2e` — all green is the bar for every change." Not "lint the packages." Not "run something equivalent." Four commands, spelled out, matching what `.github/workflows/ci.yml` invokes.
+The bar was never ambiguous. `AGENTS.md`'s `## Checks` section states it as literal root commands: "`pnpm typecheck` · `pnpm lint` · `pnpm test` · `pnpm --filter @mowkoban/web e2e` — all green is the bar for every change." Not "lint the packages." Not "run something equivalent." Four commands, spelled out, matching what `.github/workflows/ci.yml` invokes.
 
 One more thing should be said plainly, because it is why this is a best-practice note and not an incident report: **the gate was green anyway.** The five most recent CI runs on `main` all completed successfully, and running the real `eslint .` today produces 0 errors and 0 warnings. The conclusion the session reported ("lint will pass") was true. It simply was not *supported* by anything the session did. A near miss is the cheapest possible moment to fix a measurement, and also the moment when the pressure to fix it is lowest — the reported outcome matched reality, so nothing forced the question. That is exactly why it has to be written down instead of remembered.
 
@@ -65,7 +65,7 @@ pnpm test
 pnpm --filter @mowkoban/web e2e
 ```
 
-Those four, exactly as `AGENTS.md:21` writes them. Not per-package equivalents, not a filtered subset, not a fan-out that resembles the neighbouring scripts. If a command is too slow to run in full, the honest move is to run it in the background and report the gate as *unverified* until it lands — never to substitute a faster command and report the substitute's result under the gate's name.
+Those four, exactly as `AGENTS.md`'s `## Checks` section writes them. Not per-package equivalents, not a filtered subset, not a fan-out that resembles the neighbouring scripts. If a command is too slow to run in full, the honest move is to run it in the background and report the gate as *unverified* until it lands — never to substitute a faster command and report the substitute's result under the gate's name.
 
 **Derive the command list from the workflow file, not from memory or from shape.** `.github/workflows/ci.yml` is short and authoritative; open it. If a check is claimed as verified, name the file and line that defines the command that was actually run. "`pnpm lint` per `.github/workflows/ci.yml:19`" is a claim someone can falsify; "lint passes" is not.
 
@@ -96,7 +96,7 @@ And the substitution is not obviously wrong at the moment it is made. That is wh
 
 ## When to Apply
 
-- **Before every push where a pre-push verification is being reported.** Run the four commands at `AGENTS.md:21` as written. If any could not be run, name it as unverified rather than substituting.
+- **Before every push where a pre-push verification is being reported.** Run the four commands at `AGENTS.md`'s `## Checks` section as written. If any could not be run, name it as unverified rather than substituting.
 - **Whenever a command is about to be substituted for the one a workflow names** — for speed, for a filtered scope, or because the substitute is more convenient in the current shell. Substitution is fine for iterating; it is never fine as the basis for a claim about the gate.
 - **Whenever a workspace fan-out stands in for a root-level tool invocation.** `-r`, `--workspaces`, `--filter`, and `--if-present` all have documented "do less, still succeed" semantics. Check the script inventory first: how many packages actually define the target script?
 - **When adding or renaming a root `package.json` script that CI invokes by name.** The workflow references the name; the name's meaning lives elsewhere. Changing `lint` from `eslint .` to a fan-out would silently gut CI without touching `.github/workflows/ci.yml` at all — the workflow would keep passing and keep meaning less.
@@ -150,5 +150,5 @@ The practice this suggests: when a doc pins the contents of a file that changes 
 - `docs/solutions/integration-issues/cloudwatch-alarms-no-actions-and-unemitted-metric.md` — the runtime form of the same failure: monitors that exist but cannot fire.
 - `docs/solutions/best-practices/static-site-deploy-gate-recover-build-env-from-served-bundle.md` — the deploy-side sibling: green local gates said nothing about a deploy input, for the same reason a green rehearsal says nothing about a gate.
 - `docs/solutions/developer-experience/missing-python3-reads-as-platform-limit-not-missing-dependency.md` — the **inverted-polarity** sibling, and the doc in this tree likeliest to be confused with this one. Both are verifications that did not verify. Here the substituted command exited 0 having done almost no work, and the emptiness was legible in stdout to anyone who read past the exit code. There the right command ran and failed loudly, and what was wrong was the *reason it gave* — a missing interpreter reported as a platform limitation. This doc's remedy (run the gate's own command verbatim) is already satisfied by that failure and does nothing for it; what transfers is the reading discipline above, redirected from a suspiciously thin green to a confidently wrong explanation.
-- `AGENTS.md:21` — the canonical four-command bar this doc tells readers to execute verbatim.
+- `AGENTS.md`'s `## Checks` section — the canonical four-command bar this doc tells readers to execute verbatim.
 - `.github/workflows/ci.yml` — the single CI workflow; the source of truth for which commands actually gate a push.

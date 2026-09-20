@@ -41,13 +41,18 @@ Absence is still reachable, and it is stated rather than hinted at with a dead c
 Both annotations are independently switchable, and that choice is a viewing preference held per browser rather than per date.
 *Avoid:* player path, my line, device-local
 
+### Archive
+The record of past puzzle dates a player can return to. A date enters the Archive at the moment its successor is Released and it stops being the current puzzle — the same instant its Optimal route is revealed — so an archived date with a recorded result always has its route.
+
+Two things reach a player through it and they are not the same: a date they played, which carries their result and their Own route, and a date they skipped, which is gated. Playing an archived date is always a Late result and never counts.
+
 ### Replay
 Unscored practice on a date's board after the scored outcome is settled. Undo and restart are allowed, nothing persists, nothing submits, and the board carries no annotations of any kind — route hints stay out even when the archived optimal route is available elsewhere.
 
 ### Tutorial
 An optional, unscored practice run on a fixed board — the smallest the generator will produce — offered from the how-to-play instructions, so a newcomer can learn the rules without spending their one scored Attempt on whatever size the calendar happens to serve that day. Distinct from Replay: a Replay practises a specific puzzle date's board once that date's outcome is settled, while the Tutorial's board belongs to no date and never changes.
 
-Undo and restart are allowed, nothing persists and nothing submits, and opening it never starts the Attempt clock. Because it is not a dated puzzle, its Optimal is shown from the outset rather than hidden. It also names each thing that can appear on a lawn in the current Theme's own art — the rules alone say what tall grass costs but never show which tiles are tall grass.
+Undo and restart are allowed, nothing persists and nothing submits, and opening it never starts the Attempt clock. Because it is not a dated puzzle, its Optimal is shown from the outset rather than hidden.
 
 ### Recap
 The finished-day view for a date that already has a recorded result, with the score as an overlay over the board. Revisiting a recap never resurrects an attempt — a recorded result permanently settles that date for that identity. It also carries the All-player average for that date once one is available.
@@ -146,6 +151,17 @@ A board size's reservoir of banked levels not yet assigned to a date — one Poo
 ### Sunday ramp
 The monthly difficulty arc for Sundays: the nth Sunday of a calendar month serves an (11+n)x(11+n) board — 12x12 on first Sundays up to 16x16 on fifth Sundays — while weekdays keep the fixed weekly sizes. August 2026 transitioned mid-month (the 23rd served 12x12 and the 30th 13x13, below their formal ordinals); the formal pattern applies from September 2026. Deliberately unannounced anywhere player-facing.
 
+### Authored board
+A board drawn by hand and placed on a chosen calendar date, instead of one the generator produced. It is a deliberate picture — the shape is the point — and it plays and scores exactly like any other day, with no on-screen marking.
+
+The board and the route that solves it are supplied together, because nothing in the project can solve a board. That constrains what can be drawn: only a silhouette admitting a route that mows every grass tile once and every tall-grass tile twice with no re-crossing is placeable. A board stays changeable until shortly before its date could first be served, and is fixed after that.
+
+### Provenance
+How a day got the board it carries: placed by the calendar from a Pool, or hand-authored. Maintenance commands act only on days they placed, judged by provenance rather than by whether the board looks wrong — so an unrecognised provenance is an error rather than something to treat as ordinary.
+
+### Recalibration
+The weekly refit of the difficulty model against recorded results, which then re-sorts future unpublished days within each size bucket so harder boards fall later. An Authored board contributes nothing to the fit and is never re-sorted. It is a named process in the system whether or not it is currently scheduled.
+
 ### Horizon
 The rolling window of upcoming dates whose puzzle files are published to the CDN ahead of time. The nightly publish job tops the Horizon up and verifies it; a gap in the Horizon is a failure, not a backlog. Publishing ahead is safe because the edge date-gate keeps a date's file unfetchable until its Release instant.
 
@@ -186,7 +202,27 @@ The pre-launch public period (2026-08-15 and 16): the site is fully live at mowk
 ### Beta result
 A result recorded for a puzzle date before 2026-08-17. It submits and stores through the normal pipeline, flagged server-side at record time, and is permanently excluded from streaks, stats, and history — the same never-counts treatment as a late result, surviving account claiming. There is no path by which a pre-launch puzzle date produces an official result.
 
+## Verification
+
+### Vacuous guard
+A test that passes whether or not the thing it claims to protect still works. The usual cause is a fixture that cannot express the failure — a second case identical to the first, a boundary sampled hours from where two implementations differ — so the assertion is true for a reason unrelated to the property.
+
+The test for one is a Mutation check. A guard nobody has tried to break is assumed vacuous until shown otherwise; discovering one is normal rather than embarrassing, and the discovery is worth recording next to the guard.
+
+### Mutation check
+Breaking the mechanism a guard protects, confirming the guard goes red, then restoring it. Run once, at the granularity a real regression occurs at — one field, one argument, one term — because deleting a whole construct proves the construct matters, which is rarely what was in doubt.
+
+A red result proves exactly one thing went red for one reason: one site, one fixture, one term, in that working tree. It says nothing about sibling call sites, and it is only trustworthy in a tree nobody else is writing to.
+
+### Vacuity guard
+An assertion that a test reached the state it means to test — that the fixture is non-empty, that the wedge fired, that the path was taken. Distinct from a Vacuous guard despite the names: a vacuity guard is the remedy, added *inside* a test so the test cannot pass over nothing.
+
 ## Design artifacts
+
+### Bench
+A production-mode build of the app served under its own path, backed by fake data, for looking at real renders before a change ships. It is not a preview of the live site: it has its own bucket, its own content-security policy, its own end-to-end harness, and it never reaches the live backend.
+
+Reachable only to an Owner, and the gate protects the page rather than the files — so nothing secret may be built into it. That is why an Authored board's grid and route must never reach a bench artifact.
 
 ### True to render
 The standard a mockup must meet before it can inform a decision: it is produced by the real thing rather than approximated. The option is rendered by shipping code — injected into the running app, driven through the real third-party widget, or built directly on the product's own stylesheets — so the fonts, tokens, cascade and layout are the product's and not a guess at them.
