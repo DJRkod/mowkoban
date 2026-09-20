@@ -42,7 +42,7 @@ That write had never lost anything, and the reason was not the condition's stren
 - `assign` writes inside the horizon freely — `services/pipeline/src/assign.ts:126-144`, walking from `startDate` with no window check at all — but guards on `attribute_not_exists(#pk)`. It only ever *creates*. In-window, yet structurally incapable of reverting anyone, so never a second party to a lost update.
 - `recalibrate` is held out by nothing but its own absence, and it is the one worth reading closely.
 
-`recalibrate`'s walk starts at `today+1` and skips only days that are already *published* (`services/pipeline/src/recalibrate/run.ts:237-241`). Dates `today+1` through `today+6` that publish has not yet reached are squarely in scope, and it writes them as whole-item `Put`s guarded by `attribute_not_exists(publishedAt)` — at `:307` standalone and `:360` inside its transaction. That is this defect, in this window, under this exact condition. The comment above each one reads "The fence again at write time," which is precisely the conflation this doc is about: the `publishedAt` flag is a *publication* policy, and it was being read as though it were the *window*.
+`recalibrate`'s walk starts at `today+1` and skips only days that are already *published* (`services/pipeline/src/recalibrate/run.ts:237-241`). Dates `today+1` through `today+6` that publish has not yet reached are squarely in scope, and it writes them as whole-item `Put`s guarded by `attribute_not_exists(publishedAt)` — at `:307` standalone and `:360` inside its transaction. That is this defect, in this window, under this exact condition. The comment above each one used to read "The fence again at write time" — precisely the conflation this doc is about, since the `publishedAt` flag is a *publication* policy and was being read as though it were the *window*. Both comments were rewritten when this doc landed and now say so explicitly, and cite this file: the flag "is not the same fence, and calling it one invites the confusion that this walk stays out of the window. It does not: it starts at today+1." The code was corrected; the defect it guards against was not, and remains issue #55.
 
 So the honest version of the claim is narrower than the one the codebase tells itself. No **deployed** writer mutated an in-horizon day item, because `recalibrate`'s cron fires a 501 stub and has never run (issue #51). But `recalibrate` is a live CLI command (`services/pipeline/src/cli.ts:227`), and the repo knows it — `rewriteCalendar.ts:210-212` names "recalibrate via the CLI" as a concurrent writer it must guard against. An operator running it by hand against a horizon date is the same lost update, still armed.
 
@@ -65,7 +65,7 @@ Three specific things to check on each incumbent:
 `publish` took the other one: **narrow the write.** It only ever needed to set one attribute, so it stopped writing the others.
 
 ```ts
-// services/pipeline/src/publish.ts:100-110, after
+// services/pipeline/src/publish.ts, the stamp after the fix
 new UpdateCommand({
   TableName: deps.tableName,
   Key: { date },
