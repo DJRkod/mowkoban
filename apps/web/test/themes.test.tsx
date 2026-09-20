@@ -387,7 +387,11 @@ describe('theme-scoped sprite css (U2, R13/R15)', () => {
     // ever narrowed to classes the default stylesheet already declares, this is
     // the case that would break, and it would break as a tile painting the wrong
     // drawing rather than as an error.
-    const sprites: Record<string, string> = { ...makeTheme('rich').sprites };
+    // `string | undefined` on the way in, not `string`: ThemeSprites declares its
+    // variant slots through a pattern index signature, so spreading one yields
+    // optional values. Typing the copy as Record<string, string> compiles on a
+    // tolerant read and fails `tsc` under exactOptionalPropertyTypes.
+    const sprites: Record<string, string | undefined> = { ...makeTheme('rich').sprites };
     sprites.mowed5 = '/tiles/rich/mowed5.png';
     sprites.mowed6 = '/tiles/rich/mowed6.png';
     const rich = makeTheme('rich', {
