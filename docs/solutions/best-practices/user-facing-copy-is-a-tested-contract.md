@@ -39,7 +39,7 @@ $ grep -c "—" apps/web/dist/assets/main-*.js
 0
 ```
 
-Twenty-seven source files still contain an em-dash. Zero reach a user. Every remaining instance is in a code comment or a JSDoc block — text that is stripped at build time and that no player will ever see. Grepping the source would have reported a large, alarming, entirely fictitious number, and "fixing" those files would have meant editing comments for a product-voice reason.
+Twenty-seven source files contained an em-dash at the time of this change; zero reached a user. (Re-measured during a later refresh: thirty-four files, and still zero enforced. The integer is not the argument — the ratio is, and the integer will keep moving.) Every remaining instance is in a code comment or a JSDoc block — text that is stripped at build time and that no player will ever see. Grepping the source would have reported a large, alarming, entirely fictitious number, and "fixing" those files would have meant editing comments for a product-voice reason.
 
 The inverse error is equally available: a string assembled at runtime, or one living in a JSON fixture the source grep does not cover, is invisible to a source scan but perfectly visible on screen.
 
@@ -122,7 +122,7 @@ Copy sweeps are naturally incomplete. Track the removal target itself rather tha
 
 **Where this applies with less force:** a single-string change with an obvious owning test needs none of this ceremony. A product with no assertions on copy has no contract to coordinate — though that is usually worth noticing rather than enjoying, since it means nothing stops a privacy promise or a legal notice from silently disappearing.
 
-**A limitation worth stating.** Nothing here prevents the *next* copy sweep from reintroducing an em-dash; the check is a procedure, not a guard. A lint rule banning the character in JSX text, or a test asserting the built bundle contains none, would make it enforced rather than remembered. Neither was added, and until one is, this doc is the only thing standing behind the claim.
+**A limitation worth stating.** Nothing here prevents the *next* copy sweep from reintroducing an em-dash; the check is a procedure, not a guard. A lint rule banning the character in JSX text, or a test asserting the built bundle contains none, would make it enforced rather than remembered. Neither was added, and until one is, this doc is the only thing standing behind the claim. A later refresh sharpened the case: the source-side count has since grown from twenty-seven files to thirty-four, every one of them *presumed* to be a comment, with nothing in the repo proving it. That is this doc's own falsifiability standard turned on itself.
 
 ## Examples
 
@@ -138,7 +138,7 @@ $ grep -c "—" apps/web/dist/assets/main-*.js
 
 Confirmed again against production after deploying, by fetching the served bundle and grepping that.
 
-**Wording assertion — update it.** The mode badge changed from `Replay — not scored` to `Replay (not scored)`, so the assertion follows (`apps/web/test/attempt.test.tsx:617`). The test proves Replay announces itself as unscored; the phrasing is incidental.
+**Wording assertion — update it.** The mode badge changed from `Replay — not scored` to `Replay (not scored)`, so the assertion follows (the `replay \(not scored\)` match in `apps/web/test/attempt.test.tsx`). The test proves Replay announces itself as unscored; the phrasing is incidental.
 
 **Commitment assertion — loosen the incidental axis.** `apps/web/test/privacy.test.tsx:23` guards the no-email promise. Sentence-splitting the copy capitalised the phrase, so the check became case-insensitive rather than being re-pinned to the new capitalisation. The neighbouring assertion at `:33` was a plain wording update in the same file, on the same run: ten lines apart, in the same `it` block, needing opposite treatments.
 

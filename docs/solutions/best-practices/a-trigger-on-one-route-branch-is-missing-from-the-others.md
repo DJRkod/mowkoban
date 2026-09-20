@@ -168,11 +168,18 @@ always mounts, and the five invite-landing tests that do set an invite hash befo
 render assert nothing about uploads.
 
 So the deliberate exclusion and the accidental one that just caused a production
-incident are, to the test suite, the same thing. The cheap remedy is a negative
+incident were, to the test suite, the same thing. The cheap remedy is a negative
 assertion on the excluded branch — *this branch offers nothing* — which records
 the decision as a decision. It is the same move
 `theme-pass-through-reuse-class-names-for-new-surfaces.md` uses to keep a
 hand-enumerated corpus honest without extending it.
+
+**That remedy shipped.** `apps/web/test/leaderboard.test.tsx` now carries
+`it('R5/KTD5: the invite landing deliberately offers nothing')`, asserting zero
+route uploads with a non-vacuity pin on the stored route, and a falsification
+note recording what turns it red: adding the recovery call to the invite
+landing's mount. The negative-assertion tactic has a worked instance in-tree
+rather than a proposal, which is the stronger form of this doc's argument.
 
 ## Why This Matters
 

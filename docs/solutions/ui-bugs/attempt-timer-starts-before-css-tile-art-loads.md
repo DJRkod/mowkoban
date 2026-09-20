@@ -73,7 +73,7 @@ Setting `src` on a detached `Image()` triggers a real fetch that lands in the HT
 
 The warm-up is called from `AttemptFlow`'s **top-level** `onMount` in `apps/web/src/attempt/AttemptFlow.tsx` (as `preloadAllThemeArt()`), before the attempt loads. It originally lived in the Ready screen's `onMount`, but a PR #6 review pass found that resumed mid-attempt sessions skip the Ready screen entirely — so the call moved up to the shared mount path, covering both fresh and resumed sessions.
 
-**Layer 2 — service worker precache.** `apps/web/src/sw.ts` added all 16 `/tiles/*.png` to `SHELL_URLS` (cache-first, versioned) and bumped `CACHE_VERSION` from `'v1'` to `'v2'` so existing installs re-precache:
+**Layer 2 — service worker precache.** `apps/web/src/sw.ts` added all 16 `/tiles/*.png` to `SHELL_URLS` (cache-first, versioned) and bumped `CACHE_VERSION` from `'v1'` to `'v2'` so existing installs re-precache. The snippet below is **as shipped in this change**; the constant has since been bumped twice for unrelated reasons and reads `'v4'` today. The bump-with-the-list rule is what matters, not the value:
 
 ```ts
 const CACHE_VERSION = 'v2';

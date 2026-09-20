@@ -52,7 +52,7 @@ The GIS button flow is loaded lazily by `apps/web/src/account/gis.ts` (button fl
 
 `default-src 'self'` governs styles when no `style-src` is present, so `https://accounts.google.com/gsi/style` was blocked and GIS's markup rendered completely unstyled — the giant G and duplicated label text.
 
-Fix in `infra/lib/edge-stack.ts:18-27`:
+Fix in the CSP source list — at the time in `infra/lib/edge-stack.ts`, since extracted to `infra/lib/csp.ts` as a function with a bench variant:
 
 ```ts
 const CONTENT_SECURITY_POLICY = [
@@ -237,7 +237,7 @@ The give-up timeout default is now 400ms (`gis.ts:97`), with the rationale docum
 
 ## Why This Works
 
-- **CSP source lists are per-directive with fallback to `default-src`**: an explicit `style-src` allowlisting `https://accounts.google.com/gsi/style` restores GIS's stylesheet without loosening anything else (`edge-stack.ts:25`).
+- **CSP source lists are per-directive with fallback to `default-src`**: an explicit `style-src` allowlisting `https://accounts.google.com/gsi/style` restores GIS's stylesheet without loosening anything else (the `style-src` line in `infra/lib/csp.ts`, which kept its comment through the move).
 - **`strict-origin-when-cross-origin`** sends origin-only on cross-site requests — exactly the piece of information Google's iframe endpoint validates against Authorized JavaScript origins (`edge-stack.ts:88-95`).
 - **`color-scheme: light` on the container** matches the embedder's resolved scheme to the iframe's, so Chromium keeps the cross-origin iframe transparent instead of backstopping it with opaque white (`shell.css:371-372`).
 - **MutationObserver runs as a microtask checkpoint before the next paint**, so a hide applied in the observer callback is guaranteed to land before any frame that could show the newly injected fallback — enforcing the invariant *continuously* across arbitrarily many GIS re-renders, which no event-ordering or one-shot scheme can do (`gis.ts:87-96` comment, `gis.ts:119-121`).

@@ -27,6 +27,17 @@ tags:
 
 ## Context
 
+> **Where this code lives now.** The walk, the guards and the report described
+> below were extracted into `services/pipeline/src/rewriteCalendar.ts` after this
+> was written — `reassign.ts` is now a thin spec-builder that calls it, and
+> `refresh.ts` is a second caller doing the same rewrite for a different reason
+> (a superseded generator rather than a wrong size). The extraction was done
+> *because* of this document, so a second command could not drift from the
+> safety rules. Line anchors into `reassign.ts` have been dropped rather than
+> re-pointed: the constructs are named in the prose, and the engine is the place
+> to look for all of them.
+
+
 Mowkoban serves one puzzle per UTC date. Board size is a pure function of the
 date: weekdays get `weekday + 6`, and Sundays used to get a flat 12x12. A
 product rule changed — the nth Sunday of a month now serves an `(11+n)x(11+n)`
@@ -66,12 +77,12 @@ safe to rerun, and safe to review before running.
 
 The rewrite lives in the pipeline package alongside `assign`, `publish`,
 `depth-report`, and `recalibrate`, with the same dependency-injection shape
-(`runReassignCalendar(deps, opts)`, `reassign.ts:61-64`), the same report object
-convention (`ReassignReport`, `reassign.ts:39-57`), and a CLI subcommand
+(`runReassignCalendar(deps, opts)`, `reassign.ts`), the same report object
+convention (`ReassignReport`, `reassign.ts`), and a CLI subcommand
 (`services/pipeline/src/cli.ts:229-236`). It is idempotent by construction: the
 walk classifies each date by comparing stored size to `sizeForDate` and skips
-matches (`reassign.ts:89-93`), so a second run is a no-op, pinned by a
-byte-identical snapshot assertion (`test/reassign.test.ts:181-189`).
+matches (`reassign.ts`), so a second run is a no-op, pinned by a
+byte-identical snapshot assertion (`test/reassign.test.ts`).
 
 The walk itself is bounded and follows the existing contiguity semantics — start
 at tomorrow, stop at the first gap:
@@ -83,12 +94,12 @@ for (let i = 1; i <= MAX_LOOKAHEAD_DAYS; i++) {
   if (day === undefined) break; // end of the contiguous calendar
 ```
 
-(`reassign.ts:83-86`, cap at `reassign.ts:59`.) Treating the rewrite as a
+(`reassign.ts`, cap at `reassign.ts`.) Treating the rewrite as a
 product surface rather than a throwaway buys the properties you actually need
 under deadline pressure: it can crash halfway and be rerun, it can be exercised
 in tests, and the next rule change reuses it instead of re-deriving it. The
 runbook documents it as the standard procedure for any size-rule change
-(`docs/runbook.md:102-108`).
+(the runbook's `reassign-calendar` entry).
 
 ### 2. A read-only dry run over the REAL clients
 
@@ -122,16 +133,16 @@ commands use."* The command also warns rather than silently ignoring flags its
 neighbors accept but it does not consume (`cli.ts:152-161`).
 
 Inside the command, read-only is achieved by wrapping only the write in
-`if (!dryRun)` (`reassign.ts:128`) and leaving classification, candidate
+`if (!dryRun)` (`reassign.ts`) and leaving classification, candidate
 selection, and bookkeeping on a single shared path
-(`reassign.ts:200-205`). The dry run even simulates pool consumption via the
-`consumed` set (`reassign.ts:81`, `reassign.ts:202`) so its picks match what a
+(`reassign.ts`). The dry run even simulates pool consumption via the
+`consumed` set (`reassign.ts`, `reassign.ts`) so its picks match what a
 real run would take.
 
 ### 3. Guard on row identity, not just the obvious fence
 
 Each reassignment is ONE `TransactWriteItems` with three condition-checked legs
-(`reassign.ts:136-179`). The leg structure mirrors the sibling `assign.ts`
+(`reassign.ts`). The leg structure mirrors the sibling `assign.ts`
 transaction (`assign.ts:74-96`) but adds a third leg, because reassignment both
 claims a new board and releases an old one.
 
@@ -155,8 +166,8 @@ Put: {
 },
 ```
 
-(`reassign.ts:146-152`.) `:oldSig` is the signature this run actually read at
-`reassign.ts:85`. Anything that changed the board in between cancels the whole
+(`reassign.ts`.) `:oldSig` is the signature this run actually read at
+`reassign.ts`. Anything that changed the board in between cancels the whole
 transaction instead of losing.
 
 **Leg 2 — claim the replacement board**, guarded on it still being unscheduled,
@@ -167,7 +178,7 @@ UpdateExpression: 'SET #s = :d',
 ConditionExpression: 'attribute_not_exists(#s)',
 ```
 
-(`reassign.ts:154-163`.)
+(`reassign.ts`.)
 
 **Leg 3 — free the displaced board**, and this is the second place identity
 matters. A naive `REMOVE scheduled` would unschedule the old pool item
@@ -190,18 +201,31 @@ Update: {
 },
 ```
 
-(`reassign.ts:164-176`.)
+(`reassign.ts`.)
 
 On cancellation the command does not blindly retry. It re-reads the date and
 re-classifies: published now means abandon and report; already-correct now means
 count it as already correct (the concurrent writer's board survives); otherwise
-try the next candidate board (`reassign.ts:180-198`).
+try the next candidate board (`reassign.ts`).
 
 ### 4. Treat the flag as an incomplete fence; fence on the window
 
-`publish` uploads the immutable S3 object first and stamps `publishedAt` second
-(`publish.ts:76-85` then `publish.ts:87-94`). Those are two separate calls with
-no transaction between them. A crash, throttle, or timeout in the gap leaves a
+`publish` uploads the immutable S3 object first and stamps `publishedAt` second —
+two separate calls with no transaction between them.
+
+> **The stamp has since changed shape, and in the opposite direction from §3.**
+> When this was written it was a full-item `Put` of the whole snapshot it had
+> read, guarded only by `attribute_not_exists(publishedAt)` — which meant a
+> concurrent change was reverted with no cancellation, the same lost-update class
+> §3 found on the day-item write. §3's remedy was to **widen the condition** so
+> the write is pinned to the row it read. Publish took the other one: it now sets
+> a single attribute with an `UpdateExpression`, so there is nothing to lose.
+> Choose by what the write is *for* — replacing a row needs an identity guard;
+> setting one field needs only to stop touching the rest. See
+> `docs/solutions/best-practices/adding-a-writer-to-a-fenced-window-revokes-the-incumbents-guard.md`,
+> which is the inward half of this doc's fence argument.
+
+The ordering below is unchanged by that, and is the point of this section. A crash, throttle, or timeout in the gap leaves a
 date **effectively published** — a file the CDN will serve forever under
 `max-age=31536000, immutable` — carrying no `publishedAt` stamp. A resize
 command that trusts the flag would happily rewrite that date, and the bank would
@@ -221,10 +245,10 @@ if (date < horizonEnd) {
   report.skippedHorizon.push(date);
 ```
 
-(`reassign.ts:77`, `reassign.ts:94-104`; `HORIZON_DAYS` is imported from the
-publish module itself at `reassign.ts:30`, so the fence cannot drift from the
+(`reassign.ts`, `reassign.ts`; `HORIZON_DAYS` is imported from the
+publish module itself at `reassign.ts`, so the fence cannot drift from the
 job it is fencing against.) The `publishedAt` check remains, but as the second,
-narrower gate (`reassign.ts:105-112`). Both are reported as distinct
+narrower gate (`reassign.ts`). Both are reported as distinct
 buckets — `skippedHorizon` and `skippedPublished` — and both log a `VIOLATION`
 line naming the date, the wrong size, and the correct size, because a wrong-size
 date the command refuses to fix is an operator problem, not a silent success.
@@ -242,14 +266,16 @@ consumed.add(signature);
 report.reassignedBySize[String(size)] = (report.reassignedBySize[String(size)] ?? 0) + 1;
 ```
 
-(`reassign.ts:200-205`.) Then it is pinned by a test that snapshots the table,
+(`reassign.ts`.) Then it is pinned by a test that snapshots the table,
 runs the dry run, asserts the snapshot is byte-identical, runs the real pass,
 and asserts the two reports' classification results match field by field —
 `reassignedBySize`, `alreadyCorrect`, `skippedPublished`, `skippedHorizon`, and
-`shortages` (`test/reassign.test.ts:228-239`). Note the residual gap: the walk's
-`scanned` count is not among the compared fields, so a divergence in walk length
-alone would not trip this pin. When you build this parity test, compare every
-field of the report, not every field you happened to think of.
+`shortages`. Note the residual gap as first written: the walk's `scanned` count
+was not among the compared fields, so a divergence in walk length alone would not
+trip the pin. **That gap has since closed** — the parity test now asserts the two
+reports are equal outright, walk length included, with a non-vacuity pin so the
+comparison cannot pass over an empty report. Build it that way from the start:
+compare every field of the report, not every field you happened to think of.
 
 Supporting this, the in-memory DynamoDB fake had to learn real condition
 semantics before the new guards could be tested at all: it now evaluates
@@ -298,7 +324,7 @@ for a destructive production rewrite, a passing self-authored test suite is
 evidence that the happy path works, not evidence that the concurrency and crash
 paths are safe. Those require someone whose job is to construct the interleaving
 you did not imagine. The four tests added in response
-(`test/reassign.test.ts:241-267`, `269-299`, `301-326`, `328-374`) bring the file
+(`test/reassign.test.ts`, `269-299`, `301-326`, `328-374`) bring the file
 to 13 tests, and the pipeline suite to 44.
 
 The shipped result: dry run and real run both reported
@@ -323,7 +349,7 @@ Apply it when the rewrite is **a "one-off" you will in fact run more than once**
 Almost every one-off is run at least twice: once as a dry run, once for real,
 and often again after a crash or a follow-on rule tweak. The runbook now names
 `reassign-calendar --dry-run` then `reassign-calendar` as the standing procedure
-for any future size-rule change (`docs/runbook.md:102-108`), which is only
+for any future size-rule change (the runbook's `reassign-calendar` entry), which is only
 possible because it was built as a command.
 
 **What this replaces.** The default is a throwaway script — a scan, a loop, an
@@ -342,11 +368,11 @@ meaningful way, because there is nothing durable to review.
 - Atomicity is per-date, not per-run. Each date flips all-or-nothing, but a
   crash mid-run leaves a partially-migrated calendar. That is acceptable only
   because rerunning is a no-op over the completed portion; the invariant is
-  pinned at `test/reassign.test.ts:376-400`.
-- The pool index is read once, up front (`reassign.ts:67`). Boards generated
+  pinned at `test/reassign.test.ts`.
+- The pool index is read once, up front (`reassign.ts`). Boards generated
   concurrently are invisible to the run. Fine for a bounded operation, and the
   runbook already forbids concurrent `generate` runs for a related reason
-  (`docs/runbook.md:100-102`).
+  (the runbook's `reassign-calendar` entry).
 - The read pattern is per-date `GetItem` plus per-candidate `GetItem`, not a
   scan. Simple and correct, but linear in calendar length — 1093 dates walked
   here. At a much larger scale you would need batching, at which point the
@@ -363,25 +389,25 @@ meaningful way, because there is nothing durable to review.
 **The command and its five elements** — `services/pipeline/src/reassign.ts`:
 
 - Design contract, all three legs and their jobs, stated in the file header —
-  `reassign.ts:1-23`
+  `reassign.ts`
 - `dryRun` option and the report shape, including the comment explaining why
-  `skippedHorizon` exists at all — `reassign.ts:32-57`
-- Bounded contiguous walk from tomorrow — `reassign.ts:59`, `reassign.ts:83-86`
+  `skippedHorizon` exists at all — `reassign.ts`
+- Bounded contiguous walk from tomorrow — `reassign.ts`, `reassign.ts`
 - Already-correct classification (the idempotency mechanism) —
-  `reassign.ts:89-93`
+  `reassign.ts`
 - Horizon fence, computed from `HORIZON_DAYS` imported from `publish.js` —
-  `reassign.ts:30`, `reassign.ts:77`, `reassign.ts:94-104`
-- `publishedAt` fence as the second, narrower gate — `reassign.ts:105-112`
+  `reassign.ts`, `reassign.ts`, `reassign.ts`
+- `publishedAt` fence as the second, narrower gate — `reassign.ts`
 - Leg 1, day item Put with `attribute_not_exists(publishedAt) AND #sig = :oldSig`
-  — `reassign.ts:146-152`
+  — `reassign.ts`
 - Leg 2, claim the new pool board with `attribute_not_exists(#s)` —
-  `reassign.ts:154-163`
-- Leg 3, release the old board with `#s = :d` — `reassign.ts:164-176`
+  `reassign.ts`
+- Leg 3, release the old board with `#s = :d` — `reassign.ts`
 - Cancellation handling that re-reads and re-classifies rather than retrying
-  blindly — `reassign.ts:180-198`
+  blindly — `reassign.ts`
 - Single shared bookkeeping path guaranteeing dry-run/real parity —
-  `reassign.ts:128`, `reassign.ts:200-205`
-- Shortage reporting and the per-size summary line — `reassign.ts:207-226`
+  `reassign.ts`, `reassign.ts`
+- Shortage reporting and the per-size summary line — `reassign.ts`
 
 **The dry-run exception** — `services/pipeline/src/cli.ts`:
 
@@ -396,10 +422,10 @@ meaningful way, because there is nothing durable to review.
 **The publish ordering that makes the flag incomplete** —
 `services/pipeline/src/publish.ts`:
 
-- `HORIZON_DAYS` and the immutable `Cache-Control` — `publish.ts:19-20`
-- Upload first — `publish.ts:76-85`
-- Stamp `publishedAt` second, under `attribute_not_exists(publishedAt)` —
-  `publish.ts:87-94`
+- `HORIZON_DAYS` and the immutable `CACHE_CONTROL` — `publish.ts`
+- Upload first — the `PutObjectCommand` send in `runPublish`'s date loop
+- Stamp `publishedAt` second, under `attribute_not_exists(publishedAt)` — the
+  `UpdateCommand` that follows it (a full-item `Put` when this was written)
 
 **The sibling two-leg transaction this pattern echoes** —
 `services/pipeline/src/assign.ts:1-14` (contract) and `assign.ts:74-96` (legs);
@@ -449,7 +475,7 @@ reassign cannot use.
 - `sizeForDate` with the Sunday ordinal ramp and the history cutoff —
   `packages/game-core/src/difficulty/bucket.ts:114-124`
 - Runbook entry: dry run, review per-size counts, then run for real; do not
-  overlap the DailyPublish window — `docs/runbook.md:98-108`
+  overlap the DailyPublish window — the runbook's `reassign-calendar` entry
 
 ## Related
 

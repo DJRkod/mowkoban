@@ -21,7 +21,7 @@ related_components: [infra, ssm, lambda, runbook]
 
 ## Context
 
-Mowkoban's owner gate is an allowlist of Google `sub` values, not a code constant. The API reads it from `ctx.config.ownerSubs` (`services/api/src/counters/routes.ts:139`), which is parsed from the comma-separated `OWNER_SUB` env var at `services/api/src/lib/config.ts:52-55`. Infrastructure supplies that env var from SSM Parameter Store: `infra/lib/api-stack.ts:50-53` calls `ssm.StringParameter.valueForStringParameter(this, "/mowkoban/owner-sub")`, and `infra/lib/api-stack.ts:79-83` injects the result as `OWNER_SUB` on `ApiFn`.
+Mowkoban's owner gate is an allowlist of Google `sub` values, not a code constant. The API reads it from `ctx.config.ownerSubs` (`services/api/src/counters/routes.ts:139`), which is parsed from the comma-separated `OWNER_SUB` env var at `loadConfigFromEnv`'s `OWNER_SUB` parse in `services/api/src/lib/config.ts`. Infrastructure supplies that env var from SSM Parameter Store: `infra/lib/api-stack.ts:50-53` calls `ssm.StringParameter.valueForStringParameter(this, "/mowkoban/owner-sub")`, and `infra/lib/api-stack.ts:79-83` injects the result as `OWNER_SUB` on `ApiFn`.
 
 The authorization *design* — why an opaque provider sub instead of an email, and why the 403 quotes the caller's own sub back at them so a grant is self-service — is already documented in `docs/solutions/design-patterns/owner-access-sub-allowlist-self-service-grant.md` (shipped in PR #22). This document is the operational other half: **how a grant described there actually reaches production.**
 
@@ -176,7 +176,7 @@ Any two of those four are enough to make the diff gate worth running.
 
 **Honest trade-offs, and what was actually done here.**
 
-What shipped is the *procedure*: commit `84bc014` on `main` corrected the parameter's description in the runbook's config table (`docs/runbook.md:42`, now "comma-separated allowlist of Google `sub` values") and added `## 8. Granting owner access` (`docs/runbook.md:329-376`) encoding steps 1–5. That is a documented ceremony, not an enforced one — it depends on the operator following it, which is a real and acknowledged weakness.
+What shipped is the *procedure*: commit `84bc014` on `main` corrected the parameter's description in the runbook's config table (`docs/runbook.md:42`, now "comma-separated allowlist of Google `sub` values") and added the runbook's *Granting owner access* section (since renumbered to §9) encoding steps 1–5. That is a documented ceremony, not an enforced one — it depends on the operator following it, which is a real and acknowledged weakness.
 
 Two designs would enforce it instead, neither implemented here:
 
@@ -207,7 +207,7 @@ environment: {
 }
 ```
 
-Because the value passes through unchanged, `aws lambda get-function-configuration` returns exactly what was typed after `-c googleClientId=` on the previous deploy. Note that `ORIGIN_VERIFY_SECRET` lives in the same block and is a real secret sourced from SSM (`infra/lib/api-stack.ts:46-49`) — recover only the two context-derived variables, and never print or paste that one.
+Because the value passes through unchanged, `aws lambda get-function-configuration` returns exactly what was typed after `-c googleClientId=` on the previous deploy. Note that `ORIGIN_VERIFY_SECRET` lives in the same block and is a real secret sourced from SSM (the SSM reads at the top of `infra/lib/api-stack.ts`'s constructor) — recover only the two context-derived variables, and never print or paste that one.
 
 **Why the SSM edit alone is a no-op.** The stack's own comment states the resolution timing (`infra/lib/api-stack.ts:42-45`), and the runbook's config table repeats it for `/mowkoban/owner-sub` (`docs/runbook.md:42`: "must exist before the first deploy — CFN resolves it at deploy time"). The allowlist the running gate consults is the string baked into the function at last deploy, parsed at `services/api/src/lib/config.ts:69-72` and checked at `services/api/src/counters/routes.ts:166`.
 
@@ -221,7 +221,7 @@ redeploy the API stack.
 
 That message is the design half, covered in `docs/solutions/design-patterns/owner-access-sub-allowlist-self-service-grant.md`. Its last clause — "and redeploy the API stack" — is where this document takes over, and steps 1–5 above are what that clause actually costs.
 
-**The canonical form now lives in the runbook.** `docs/runbook.md:329-376` records the whole ceremony, including the sentence that carries the gate (`docs/runbook.md:365-367`):
+**The canonical form now lives in the runbook.** The runbook's *Granting owner access* section records the whole ceremony, including the sentence that carries the gate:
 
 > The diff must show exactly one change — `OWNER_SUB` on `ApiFn`. Anything else means the context is wrong; stop rather than deploying. `--exclusively` keeps the edge and data stacks out of the change set.
 

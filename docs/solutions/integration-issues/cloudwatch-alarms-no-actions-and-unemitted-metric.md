@@ -62,14 +62,14 @@ Fixed across PRs #8, #11, and #12 in DJRkod/mowkoban (all merged and deployed):
 **Leg (b) — make something actually emit the metric** (`services/pipeline`):
 
 - The nightly publish Lambda became publish → verify → **measure**: `publishAndVerify` (`services/pipeline/src/handler.ts`) runs `runPublish`, `runVerify` (throwing on horizon gaps), then the pre-existing `runDepthReport` (`services/pipeline/src/depth.ts`), and finally `publishDepthMetrics`.
-- `publishDepthMetrics` (`services/pipeline/src/metrics.ts`) emits one `PutMetricData` call in the `Mowkoban` namespace carrying `BankFutureDays` (no dimensions) plus seven `PoolSpareLevels` datapoints with Dimension `Weekday` `'0'`–`'6'` (Monday=0).
+- `publishDepthMetrics` (`services/pipeline/src/metrics.ts`) emits one `PutMetricData` call in the `Mowkoban` namespace carrying `BankFutureDays` (no dimensions) plus one `PoolSpareLevels` datapoint per size bucket, dimensioned `Weekday`. **That dimension name is now a historical artifact.** It was seven weekday values when this was written; the Sunday ramp added four more size buckets, and `metrics.ts` kept the key for metric-history continuity while noting that "values 7..10 are size buckets (Sunday sizes 13x13..16x16), not weekdays". Read `Weekday` as *bucket index*.
 - **Ordering is deliberate:** a failed publish or verify throws *before* the metrics call, so a dead or failing job produces missing data — which breaches the depth alarms too. A dead job must alarm; this is the missing-data semantics doing real work.
 - The Lambda gets `cloudwatch:PutMetricData` scoped by an IAM condition to the `Mowkoban` namespace only, plus `ALARM_TOPIC_ARN` env and `sns:Publish` on the topic.
 
 **Leg (c) — deliberate missing-data semantics, per alarm:**
 
 - `BankDepthAlarm`: threshold 180, `LESS_THAN_THRESHOLD`, `treatMissingData: BREACHING` — now correct because the job emits daily and silence means the job died.
-- Seven per-weekday `PoolSpareAlarm{0..6}` alarms — each weekday serves one fixed board size (Mon 6x6 … Sun 12x12), so a drained weekday pool is a drained *size* — threshold 10, `LESS_THAN_OR_EQUAL_TO_THRESHOLD`, `treatMissingData: BREACHING`.
+- Eleven per-bucket `PoolSpareAlarm{0..10}` alarms — each bucket serves one fixed board size (Mon 6x6 … Sat 11x11, then the five Sunday sizes 12x12–16x16), so a drained bucket is a drained *size* — threshold 10, `LESS_THAN_OR_EQUAL_TO_THRESHOLD`, `treatMissingData: BREACHING`. Seven when this was written; the Sunday ramp added four.
 - `PublishFailureAlarm` (Lambda Errors ≥ 1) and `BillingAlarm` (EstimatedCharges, us-east-1) use `NOT_BREACHING`, since for those metrics absence is normal.
 
 **The readable-notice + alarm-backstop pairing:**
@@ -79,7 +79,9 @@ Fixed across PRs #8, #11, and #12 in DJRkod/mowkoban (all merged and deployed):
 
 **Existence proofs pinned in tests** (`infra/test/synth.test.ts` and `services/pipeline/test/pipeline.test.ts`):
 
-- Exactly 10 alarms total; each per-weekday alarm's namespace/metric/dimension/threshold/comparison/`TreatMissingData: "breaching"`; plus the BankDepth, publish-failure, and billing shapes.
+- The alarm count is pinned by a `resourceCountIs` assertion in `infra/test/synth.test.ts`, currently 15: eleven per-bucket alarms plus BankDepth, publish-failure, billing, and route-upload-volume. It was 10 when this was written. Also pinned: each per-bucket alarm's namespace/metric/dimension/threshold/comparison/`TreatMissingData: "breaching"`, and the four singleton shapes.
+
+  A fourth alarm shape arrived after this incident: `RouteUploadVolumeAlarm`, on a log-derived metric filter. Its construction comment cites this doc and walks the three legs — **and it corrects leg (b) in a way this doc did not anticipate.** For a metric derived from a log filter the emitter exists *by construction* (it is the log line), so "something emits it" is satisfied trivially and proves nothing; the live question is whether the filter *pattern* matches what the emitter actually writes. Verify that with `aws logs test-metric-filter` against a realistically prefixed line plus a control line that must not match. `docs/solutions/workflow-issues/reviewer-agreement-is-not-evidence-about-an-external-system.md` names this doc as the one most needing that extension; this is it.
 - `ALARM_TOPIC_ARN` present on the publish Lambda's env, `sns:Publish` granted, and the `cloudwatch:PutMetricData` grant condition-scoped to `StringEquals: {"cloudwatch:namespace": "Mowkoban"}`.
 - A pipeline test verifies the actual metric payload, and it was mutation-checked: disabling the `publishDepthMetrics` call turned the test red — proving the test really guards the emission, not just the plumbing around it.
 - D14 itself closed as PASS only after a human step no test can replace: the owner confirmed the SNS subscription, and alarm+OK actions were verified on every alarm (recorded in `docs/runbook.md`'s go-live execution log).
