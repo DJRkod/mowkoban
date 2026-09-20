@@ -84,6 +84,17 @@ describe('theme registry', () => {
     expect(() => registerTheme(bad)).toThrow(/rock2/);
   });
 
+  it('U1: a theme carrying no variant counts at all is rejected by name', () => {
+    // The shape a hand-written theme entry takes before its author learns the
+    // field exists. Without this guard the missing record surfaces as a
+    // TypeError reading a property of undefined, from inside the registry — the
+    // opposite of the loud, named failure every other slot problem produces.
+    const bad = makeTheme('countless');
+    // @ts-expect-error deliberately incomplete for the runtime guard
+    delete bad.variants;
+    expect(() => registerTheme(bad)).toThrow(/countless.*variant counts/);
+  });
+
   it('U1: a declared variant count of zero is rejected, naming the state', () => {
     const bad = makeTheme('empty', { variants: { rock: 0, mowed: 4, grass: 1, tallgrass: 1 } });
     expect(() => registerTheme(bad)).toThrow(/rock/);
@@ -214,14 +225,39 @@ describe('theme css injection', () => {
  * coverage assertion needs: listing the classes in this file would only
  * restate what the generator does, and would pass on the day someone adds a
  * sprite class to the board that no theme can override. */
-function spritePaintingClasses(): string[] {
-  const css = ['src/styles/tiles.css', 'src/board/board.css']
+function readBoardCss(): string {
+  return ['src/styles/tiles.css', 'src/board/board.css']
     .map((path) => readFileSync(resolve(process.cwd(), path), 'utf8'))
     .join('\n')
     .replace(/\/\*[\s\S]*?\*\//g, '');
+}
+
+/** How many sprite references the stylesheets contain, counted independently of
+ * which rules the scrape below managed to parse. This is the self-balancing
+ * floor: a hand-pinned count (`>= 16`) is today's exact number, so it cannot
+ * notice a NEW sprite class written in a form the rule matcher misses — the
+ * count stays 16 and the class is silently never checked. Counting references
+ * and requiring one matched rule each closes that by construction. */
+function spriteUrlReferenceCount(css: string): number {
+  return [...css.matchAll(SPRITE_URL_RE)].length;
+}
+
+/* Deliberately permissive about how a sprite rule may be written: CSS allows
+ * single, double, or no quotes, `background` shorthand as well as
+ * `background-image`, and the path need not be root-absolute (a theme's URLs are
+ * BASE_URL-prefixed). Matching only the one spelling the current stylesheets
+ * happen to use is how a real new sprite class escapes the coverage guard. */
+const SPRITE_URL_RE = /background(?:-image)?\s*:[^;}]*url\(\s*["']?[^)"']*tiles\//g;
+
+/** Every class in tiles.css/board.css that paints a sprite, scraped from the
+ * stylesheets rather than listed here. This is the independent source the
+ * coverage assertion needs: listing the classes in this file would only
+ * restate what the generator does, and would pass on the day someone adds a
+ * sprite class to the board that no theme can override. */
+function spritePaintingClasses(css: string): string[] {
   const classes = new Set<string>();
   for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    if (!/background-image:\s*url\('\/tiles\//.test(match[2] ?? '')) continue;
+    if (!new RegExp(SPRITE_URL_RE.source).test(match[2] ?? '')) continue;
     for (const cls of (match[1] ?? '').matchAll(/\.([A-Za-z0-9_-]+)/g)) {
       classes.add(cls[1]!);
     }
@@ -229,20 +265,46 @@ function spritePaintingClasses(): string[] {
   return [...classes];
 }
 
+/** The class names a generated block actually declares a rule for, parsed out of
+ * the emitted text rather than substring-searched.
+ *
+ * Substring matching is what this replaces, and it was vacuous: `.tile--mowed-2`
+ * contains `.tile--mowed`, so `toContain('.tile--mowed')` passed while the bare
+ * variant-1 rule was absent — proven by dropping exactly those rules from the
+ * generator and watching this test stay green. `.tile--mowed` and `.tile--rock`
+ * are the two live collisions, and they carry variant 1, the most-painted art on
+ * the board. Same shape as the `moves` / `optimalMoves` lesson in
+ * docs/solutions/best-practices/falsifiable-verification-guards.md. */
+function declaredClasses(generatedCss: string, themeId: string): Set<string> {
+  const scope = `[data-theme='${themeId}'] .`;
+  const declared = new Set<string>();
+  for (const rule of generatedCss.split('}')) {
+    const start = rule.indexOf(scope);
+    if (start < 0) continue;
+    const selector = rule.slice(start + scope.length, rule.indexOf('{', start)).trim();
+    if (selector) declared.add(selector);
+  }
+  return declared;
+}
+
 describe('theme-scoped sprite css (U2, R13/R15)', () => {
   it('covers every class the board paints a sprite with', () => {
-    const painting = spritePaintingClasses();
-    // Guard-of-the-guard: a silent zero-match scrape would make the loop below
-    // vacuous and this whole test would pass against an empty generator.
-    expect(painting.length).toBeGreaterThanOrEqual(16);
+    const css = readBoardCss();
+    const painting = spritePaintingClasses(css);
+    // Guard-of-the-guard, balanced against the stylesheets rather than pinned to
+    // a number: every sprite reference the CSS contains must belong to a rule
+    // the scrape actually parsed, so a zero-match or partial-match scrape fails
+    // here instead of making the loop below vacuous.
+    expect(painting.length).toBe(spriteUrlReferenceCount(css));
     expect(painting).toContain('tile--mowed-4');
     expect(painting).toContain('board__fence--top');
 
-    const css = themeSpriteCss(makeTheme('night'));
+    const declared = declaredClasses(themeSpriteCss(makeTheme('night')), 'night');
     for (const cls of painting) {
-      expect(css, `${cls} is painted by the board but no theme can override it`).toContain(
-        `.${cls}`,
-      );
+      expect(
+        declared,
+        `${cls} is painted by the board but no theme can override it`,
+      ).toContain(cls);
     }
   });
 
@@ -266,14 +328,25 @@ describe('theme-scoped sprite css (U2, R13/R15)', () => {
     expect(document.head.querySelector("style[data-theme-css='ph']")).toBeNull();
   });
 
-  it('registration injects the generated block once, beside any css the theme wrote', () => {
+  it('registration injects one style tag carrying the generated block and the theme own css', () => {
+    // Named for what it proves. The plan's U2 scenario asks for "injected once
+    // even if registration is attempted twice", and that is NOT what this
+    // establishes: `injectThemeCss`'s own querySelector guard is unreachable,
+    // because its only caller throws on a duplicate id first. So a second
+    // registration never reaches injection, and the single style tag below is
+    // the duplicate-id throw doing the work, not idempotent injection. Deleting
+    // that querySelector guard would redden nothing — it is cheap insurance for
+    // a second call site that does not exist yet.
     const ownCss = "[data-theme='tint'] { --color-accent: #e07a1f; }";
     registerTheme(makeTheme('tint', { css: ownCss }));
     const styles = [...document.head.querySelectorAll("style[data-theme-css='tint']")];
     expect(styles).toHaveLength(1);
     const text = styles[0]?.textContent ?? '';
+    // Both halves reach the document, generated art first so the theme's own
+    // block can override it.
     expect(text).toContain("[data-theme='tint'] .tile--mowed");
     expect(text).toContain(ownCss);
+    expect(text.indexOf("[data-theme='tint'] .tile--mowed")).toBeLessThan(text.indexOf(ownCss));
   });
 
   it('emits variant 1 before the higher variants, which is what makes them win', () => {
@@ -286,31 +359,68 @@ describe('theme-scoped sprite css (U2, R13/R15)', () => {
     // each rule, read on its own, looked perfectly correct.
     const css = themeSpriteCss(makeTheme('night'));
     for (const state of ['mowed', 'rock'] as const) {
-      const bare = css.indexOf(`.tile--${state} {`);
+      // lastIndexOf, not indexOf: at equal specificity the LAST occurrence is
+      // the one that wins, so a bare rule emitted twice (once correctly, once
+      // after the variants) is the failure this must catch. indexOf would find
+      // the harmless first copy and pass.
+      const bare = css.lastIndexOf(`.tile--${state} {`);
       expect(bare, `${state} bare rule missing`).toBeGreaterThanOrEqual(0);
+      let compared = 0;
       for (let n = 2; n <= 4; n += 1) {
-        const variant = css.indexOf(`.tile--${state}-${n} {`);
+        const variant = css.lastIndexOf(`.tile--${state}-${n} {`);
         if (variant < 0) continue;
+        compared += 1;
         expect(variant, `.tile--${state}-${n} must come after .tile--${state}`).toBeGreaterThan(
           bare,
         );
       }
+      // Non-vacuity: a generator that emitted no numbered variants at all would
+      // skip every comparison above and still pass.
+      expect(compared, `${state} had no numbered variant rules to order`).toBeGreaterThan(0);
     }
+  });
+
+  it('a theme with MORE variants than the default gets rules for classes no stylesheet has', () => {
+    // The only case where a variant class has no unscoped counterpart at all:
+    // tiles.css stops at .tile--mowed-4, so a five-mowed theme's fifth drawing
+    // reaches the board solely through the generated block. If generation were
+    // ever narrowed to classes the default stylesheet already declares, this is
+    // the case that would break, and it would break as a tile painting the wrong
+    // drawing rather than as an error.
+    const sprites: Record<string, string> = { ...makeTheme('rich').sprites };
+    sprites.mowed5 = '/tiles/rich/mowed5.png';
+    sprites.mowed6 = '/tiles/rich/mowed6.png';
+    const rich = makeTheme('rich', {
+      variants: { rock: 2, mowed: 6, grass: 1, tallgrass: 1 },
+      sprites: sprites as Theme['sprites'],
+    });
+    expect(() => registerTheme(rich)).not.toThrow();
+
+    const declared = declaredClasses(themeSpriteCss(rich), 'rich');
+    expect(declared).toContain('tile--mowed-5');
+    expect(declared).toContain('tile--mowed-6');
+    // And the board can actually ask for them: the count is what it reads.
+    expect(rich.variants.mowed).toBe(6);
   });
 
   it('a theme with fewer variants overrides only the classes it provides', () => {
     // Deliberate, and safe because of U1: the board never resolves a fourth
-    // mowed drawing under a three-mowed theme, so leaving .tile--mowed-4
-    // pointing at the default art is unreachable rather than a fallback.
-    const css = themeSpriteCss(
-      makeTheme('lean', { variants: { rock: 1, mowed: 3, grass: 1, tallgrass: 1 } }),
+    // mowed drawing under a three-mowed theme, so .tile--mowed-4 is unreachable.
+    // Were it reached, the theme's own (0,2,0) `.tile--mowed` would beat the
+    // unscoped (0,1,0) `.tile--mowed-4`, so the symptom would be one drawing
+    // repeating — never the default theme's art showing through.
+    const declared = declaredClasses(
+      themeSpriteCss(
+        makeTheme('lean', { variants: { rock: 1, mowed: 3, grass: 1, tallgrass: 1 } }),
+      ),
+      'lean',
     );
-    expect(css).toContain('.tile--mowed-3');
-    expect(css).not.toContain('.tile--mowed-4');
-    expect(css).not.toContain('.tile--rock-2');
+    expect(declared).toContain('tile--mowed-3');
+    expect(declared).not.toContain('tile--mowed-4');
+    expect(declared).not.toContain('tile--rock-2');
     // The position-semantic slots are never optional, whatever the counts.
     for (const cls of ['board__fence--top', 'board__player--u']) {
-      expect(css).toContain(`.${cls}`);
+      expect(declared).toContain(cls);
     }
   });
 });

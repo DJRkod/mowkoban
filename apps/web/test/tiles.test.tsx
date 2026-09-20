@@ -115,7 +115,12 @@ describe('placeholder tile classes', () => {
     registerInvertedTheme();
     // Inverted reuses PH's sprite URLs (the union stays at 16), so prove the
     // inverted theme entered the scrape via its contributed css block instead.
-    expect(themeCssBlocks().length).toBeGreaterThanOrEqual(1);
+    //
+    // Assert on content only the HAND-WRITTEN half can supply. A block count is
+    // no longer evidence of that: since U2 every non-default theme returns a
+    // non-empty block from its GENERATED sprite css, so `length >= 1` passes
+    // even if a theme's own css never reached the scrape at all.
+    expect(themeCssBlocks().some((block) => block.includes('filter: invert(1)'))).toBe(true);
 
     const boardCss = readFileSync(resolve(process.cwd(), 'src/board/board.css'), 'utf8');
     const allCss = css + boardCss + themeCssBlocks().join('\n');

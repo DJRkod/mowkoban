@@ -33,6 +33,10 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   resetThemesForTest();
+  // setTheme persists the id, so without this a leaked choice could preselect a
+  // theme for a later test. Vitest isolates per file today; this does not rely
+  // on that staying true.
+  localStorage.clear();
 });
 
 /* A deterministic roll sequence spanning [0, 1), cycled per cell. It reaches

@@ -52,6 +52,14 @@ export type SpriteKey = PositionSlot | VariantSlot;
  * slots are open-ended — their count is the theme's own declaration — so the
  * type cannot express "exactly `variants[state]` of them", and `registerTheme`
  * is what proves a declared count is backed by art.
+ *
+ * Build a URL the way `TILE_SPRITE_URLS` does — prefixed with
+ * `import.meta.env.BASE_URL`, never written root-absolute. `themeSpriteCss`
+ * emits whatever string it is given verbatim, and Vite rewrites `url()` inside
+ * a stylesheet to the build's base but not a string built in JS. A hardcoded
+ * `/tiles/…` therefore works on the live build and silently points at the LIVE
+ * origin under the bench's non-root base, which is the trap
+ * `apps/web/src/styles/tiles.ts` already records.
  */
 export type ThemeSprites = Record<PositionSlot, string> & {
   [slot: VariantSlot]: string | undefined;
@@ -224,11 +232,16 @@ const POSITION_SELECTORS: Record<PositionSlot, string> = {
  * is set while it is active (KTD1), so a `[data-theme='ph']` block would be
  * dead weight.
  *
- * A theme declaring fewer variants than the default overrides fewer classes.
- * The un-overridden ones (`.tile--mowed-4` under a three-mowed theme) keep
- * pointing at the default art, which is unreachable rather than a fallback:
- * U1 guarantees the board never resolves a variant the active theme did not
- * declare.
+ * A theme declaring fewer variants than the default overrides fewer classes,
+ * and U1 guarantees the board never resolves a variant the active theme did not
+ * declare — so `.tile--mowed-4` under a three-mowed theme is unreachable.
+ *
+ * Note what would happen if it *were* reached, because it is not what you might
+ * expect and it decides what a U1 regression looks like. The tile would carry
+ * `tile--mowed tile--mowed-4`; the unscoped default `.tile--mowed-4` is (0,1,0)
+ * while this theme's own `[data-theme='id'] .tile--mowed` is (0,2,0), so the
+ * theme's *variant 1* wins. A regression therefore shows up as one drawing
+ * repeating across the lawn, never as the default theme's art leaking through.
  */
 export function themeSpriteCss(theme: Theme): string {
   if (theme.id === DEFAULT_THEME_ID) return '';
@@ -294,7 +307,7 @@ export function registerTheme(theme: Theme): void {
       );
     }
   }
-  for (const slot of themeSlots(theme)) {
+  for (const { slot } of declaredVariants(theme)) {
     if (!theme.sprites[slot]) {
       throw new Error(`Theme '${theme.id}' is missing sprite slot: ${slot}`);
     }
@@ -361,11 +374,14 @@ export function allThemeSpriteUrls(): string[] {
 }
 
 /** Every registered theme's full style block — generated sprite overrides
- * included (manifest-test scrape). Returning the generated half matters: the
- * union-completeness test in `tiles.test.tsx` scrapes these blocks for
- * `url('/tiles/…')` and requires each one to be in the preload union, so a
- * theme whose art is reachable only through its generated CSS is still
- * covered. */
+ * included (manifest-test scrape).
+ *
+ * What the generated half does NOT buy: `tiles.test.tsx`'s union-completeness
+ * check scrapes these blocks for `url('/tiles/…')` and requires each in the
+ * preload union, but both sides now iterate `declaredVariants` over the same
+ * `theme.sprites`, so for the generated half that check is true by
+ * construction. It earns its keep on the parts that are still authored by
+ * hand — `tiles.css`, `board.css`, and a theme's own `css` block. */
 export function themeCssBlocks(): string[] {
   return [...registry.values()].flatMap((t) => {
     const css = themeStyleBlock(t);

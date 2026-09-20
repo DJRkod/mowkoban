@@ -898,30 +898,49 @@ Definition of Done) and record it here.
 
 ### 3.1 Adding a real theme
 
-Themes re-skin the whole game (all 16 board sprite slots + UI tint tokens);
-the registry in `apps/web/src/styles/themes.ts` is the single source of truth.
-No theme art is ever AI-generated — a new production theme enters only when
-real art exists (R3). To add one:
+Themes re-skin the whole game (board sprites + UI tint tokens); the registry in
+`apps/web/src/styles/themes.ts` is the single source of truth. No theme art is
+ever AI-generated — a new production theme enters only when real art exists
+(R3). To add one:
 
-1. **Sprites.** Drop the theme's 16 PNGs under `apps/web/public/tiles/`
-   using a per-theme prefix or subfolder (e.g. `/tiles/<theme>/mowed1.png`).
-   Every slot in `SPRITE_SLOTS` must be filled — mowed 1–4, grass, tall
-   grass, rock 1–2, Mowrio up/down/left/right, fence left/right/top/bottom.
-   Partial themes are not registrable (`registerTheme` throws).
+1. **Sprites.** Drop the theme's PNGs under `apps/web/public/tiles/` using a
+   per-theme prefix or subfolder (e.g. `/tiles/<theme>/mowed1.png`). Two
+   different rules apply, and the difference is the point:
+   - **Position-semantic slots are mandatory, all eight.** Mowrio
+     up/down/left/right and fence left/right/top/bottom. Each means one thing
+     and has no fallback, so a theme short even one of them is not registrable
+     (`registerTheme` throws, naming the slot).
+   - **Variant-bearing states are the theme's own choice.** Mowed, unmowed
+     grass, tall grass and rock each get however many drawings this theme
+     provides, numbered from 1 (`mowed1`, `mowed2`, …). Fewer than the default
+     theme is entirely valid — three mowed and one rock is a complete theme.
+     `SPRITE_SLOTS` is the *default* theme's list, not a target to match.
+   Build each URL the way `TILE_SPRITE_URLS` does, prefixed with
+   `import.meta.env.BASE_URL` — never root-absolute. Vite rewrites `url()`
+   inside a stylesheet but not a string built in JS, so a hardcoded `/tiles/…`
+   works live and silently points at the live origin on the bench.
 2. **Register.** Add a `Theme` entry: `id`, display `name`, `thumbnail` (one
    of the theme's Mowrio sprites — left, right, or down facing; down by
-   default), the full `sprites` record, and (optionally) a scoped `css`
-   block. Sprite overrides and tint-token overrides live under
-   `[data-theme='<id>']`, with a light block plus a
-   `@media (prefers-color-scheme: dark)` block so OS light/dark keeps
-   working under the theme (both variants are required).
+   default), `variants` (one positive integer per variant-bearing state, and
+   it must match the art actually supplied — registration rejects a count with
+   no drawing behind it), the `sprites` record, and (optionally) a scoped `css`
+   block.
+   **Do not hand-write sprite overrides.** `themeSpriteCss` generates the
+   `[data-theme='<id>']` background-image rules from the sprite record at
+   registration; a theme author supplies art, not CSS. The optional `css` block
+   is for tint tokens and filters only, and is injected *after* the generated
+   block so anything it sets wins. Give it a light block plus a
+   `@media (prefers-color-scheme: dark)` block so OS light/dark keeps working
+   under the theme (both variants are required).
 3. **Preload comes free.** `preloadAllThemeArt()` warms the union of every
    registered theme's sprite URLs, so switching — including mid-attempt —
    never waits on the network. Nothing to wire up.
-4. **Manifest test.** Every sprite URL referenced in CSS (static files or the
-   theme's contributed `css`) must appear in the registry's sprite-URL union;
-   `apps/web/test/tiles.test.tsx` enforces this and fails the build if a URL
-   is missing.
+4. **Manifest test.** Every sprite URL referenced in CSS (the static
+   stylesheets, or a theme's own `css` block) must appear in the registry's
+   sprite-URL union; `apps/web/test/tiles.test.tsx` enforces this and fails the
+   build if a URL is missing. It cannot vouch for the *generated* rules — those
+   and the union are both derived from the same sprite record, so that half is
+   consistent by construction rather than by test.
 5. **Service worker.** Add the new theme's sprite URLs to `SHELL_URLS` in
    `apps/web/src/sw.ts` and bump `CACHE_VERSION`, so offline players get the
    theme precached.

@@ -125,12 +125,14 @@ On-screen directional keys for touch play, shown with the lawn on the surfaces w
 Each playing surface opts in explicitly — the pad does not follow from whether the board happens to be interactive — and the Recap never carries one, being a review surface rather than a playing one. On viewports too short to stack the lawn and the pad, the pad is the fixed element the layout is solved around, because the lawn can be trimmed and still be usable while a control below the fold cannot be reached at all.
 
 ### Theme
-A complete, named visual identity for the game: every board sprite slot (tiles, fences, the mower) plus UI tint tokens in both light and dark variants. A theme is all-or-nothing — partial sprite sets are not registrable. Theme art is never AI-generated. "PH" (placeholder) is the original theme; the color-inverted PH used to test switching in dev is a test theme, excluded from production builds.
+A complete, named visual identity for the game: the board's sprites (tiles, fences, the mower) plus UI tint tokens in both light and dark variants. A theme is a *lens*, not a property of a puzzle — the filter a player sees any board through, live or archived — and nothing records which theme a puzzle was played under. Switching is fast, free and reversible, and never changes playability or difficulty. Theme art is never AI-generated. "PH" (placeholder) is the original theme, and it is the bare unscoped styling every other theme layers over; the color-inverted PH used to test switching in dev is a test theme, excluded from production builds.
+
+A theme supplies art, not CSS: its scoped rules are generated from its sprite set when it registers.
 
 ### Sprite slot
-One of the fixed, named art positions a Theme must fill — a tile state, a fence edge, a facing of the mower. A slot is the theme-independent identity of a piece of art; the image that fills it is per-Theme. Registration is refused unless every slot is filled, which is what makes a Theme all-or-nothing.
+One of the named art positions a Theme fills — a tile state, a fence edge, a facing of the mower. A slot is the theme-independent identity of a piece of art; the image that fills it is per-Theme. Naming a slot is how one part of the app declares a dependency on another's art without hard-coding an image: the slot survives a Theme change, an image URL does not.
 
-Naming a slot is therefore how one part of the app declares a dependency on another's art without hard-coding an image: the slot survives a Theme change, an image URL does not.
+Slots come in two kinds, and the difference decides what a partial theme means. A **position-semantic** slot carries exactly one meaning — the fence hugging the left edge, the mower facing up — so there is no second drawing of it, every theme must supply all of them, and registration is refused by name when one is missing. A **variant-bearing** slot is one of several interchangeable drawings of the same tile state, and how many exist is each theme's own declaration: a theme offering three mowed drawings where another offers four is complete, not partial. What registration enforces there is honesty rather than completeness — a declared count with no art behind it is refused.
 
 ## Puzzle Supply
 
