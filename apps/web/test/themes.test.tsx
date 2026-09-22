@@ -16,8 +16,13 @@ import {
   chosenTheme,
   isChoiceFromToday,
   paintTheme,
+  isThemeListed,
+  isActivationDate,
+  listedThemes,
   type Theme,
+  type ThemeSeason,
 } from '../src/styles/themes';
+import { noteFinishedDates, resetUnlockForTest } from '../src/styles/unlock';
 import { TILE_SPRITE_URLS } from '../src/styles/tiles';
 import { localCalendarDate, releaseInstantMs } from '../src/attempt/date';
 
@@ -55,9 +60,23 @@ function makeTheme(id: string, overrides: Partial<Theme> = {}): Theme {
 afterEach(() => {
   vi.restoreAllMocks();
   resetThemesForTest();
+  resetUnlockForTest();
   localStorage.clear();
   vi.unstubAllGlobals();
 });
+
+/** A seasonal theme: takes over every 31 October, first listable in 2026. */
+function seasonalTheme(id = 'spooky', overrides: Partial<Theme> = {}): Theme {
+  return makeTheme(id, {
+    season: { activation: '10-31', firstListed: '2026-10-31', policy: 'override' },
+    ...overrides,
+  });
+}
+
+/** Mark the season earned, the way finishing the puzzle would. */
+function earnHalloween(): void {
+  noteFinishedDates([{ date: '2026-10-31' }], ['10-31']);
+}
 
 describe('theme registry', () => {
   it('registers PH as the built-in default at import time', () => {
@@ -586,5 +605,129 @@ describe('a choice carries the day it was made (U5, R9/R10/R21/R22)', () => {
     expect(() => setTheme('spooky', during(HALLOWEEN))).not.toThrow();
     expect(activeThemeId()).toBe('spooky');
     expect(chosenTheme()?.id).toBe('spooky');
+  });
+});
+
+/* ---------------------------------------------------------------- U3 -------
+ * Listing a theme separately from registering it.
+ *
+ * A registered theme is fully present — styles in the document, art warmed and
+ * precached — whether or not the picker offers it. Listing is the separate
+ * question, and since the theme is EARNED it has two independent sufficient
+ * conditions rather than one date comparison.
+ */
+describe('listing is separate from registration (U3, R7/R8/R17/R25/R27)', () => {
+  function during(date: string): number {
+    return releaseInstantMs(date) + 60 * 60 * 1000;
+  }
+
+  it('AE4: before its first-listed date the theme is registered but not offered', () => {
+    registerTheme(seasonalTheme());
+    const before = during('2026-10-20');
+    expect(themeList().map((t) => t.id)).toEqual(['ph', 'spooky']);
+    expect(listedThemes(before).map((t) => t.id)).toEqual(['ph']);
+  });
+
+  it('an unlisted theme still has its styles and its art', () => {
+    // The point of separating the two: registration is what makes R16/R17
+    // possible — ship early, appear late — so nothing about being unlisted may
+    // hold back the css block or the preload union.
+    registerTheme(seasonalTheme());
+    expect(document.head.querySelector("style[data-theme-css='spooky']")).not.toBeNull();
+    expect(allThemeSpriteUrls()).toContain('/tiles/spooky/rock1.png');
+  });
+
+  it('a theme with no seasonal rule is always listed, so the default is unchanged', () => {
+    registerTheme(makeTheme('night'));
+    expect(listedThemes(during('2020-01-01')).map((t) => t.id)).toEqual(['ph', 'night']);
+  });
+
+  it('AE17/R25: on the activation day it is offered even though nobody has earned it', () => {
+    // Nobody can have finished the day's board before playing it, so gating the
+    // picker on the unlock alone would make the escape hatch one-way on exactly
+    // the day it matters. This is the scenario the `or` exists for.
+    registerTheme(seasonalTheme());
+    expect(listedThemes(during('2026-10-31')).map((t) => t.id)).toEqual(['ph', 'spooky']);
+  });
+
+  it('AE15/R8: the day after, it is offered only to a player who earned it', () => {
+    registerTheme(seasonalTheme());
+    const after = during('2026-11-05');
+    expect(listedThemes(after).map((t) => t.id)).toEqual(['ph']);
+
+    earnHalloween();
+    expect(listedThemes(after).map((t) => t.id)).toEqual(['ph', 'spooky']);
+  });
+
+  it('R8: once earned it stays offered in later years, not only each October', () => {
+    // The first-listed threshold is absolute, not recurring. Reusing the
+    // recurring activation shape here would make the picker vanish every
+    // 1 November and reappear each October.
+    registerTheme(seasonalTheme());
+    earnHalloween();
+    for (const date of ['2026-11-05', '2027-06-01', '2031-02-14']) {
+      expect(isThemeListed(seasonalTheme(), during(date)), date).toBe(true);
+    }
+  });
+
+  it('R27: an unearned stored choice naming it does not activate it', () => {
+    registerTheme(seasonalTheme());
+    localStorage.setItem(
+      THEME_STORAGE_KEY,
+      JSON.stringify({ id: 'spooky', day: '2026-10-31' }),
+    );
+    applyStoredTheme(during('2026-11-05'));
+    expect(activeThemeId()).toBe('ph');
+    expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
+    // The choice itself is remembered — it is the theme that is withheld, so
+    // earning it later restores the player's own preference rather than losing it.
+    expect(chosenTheme()?.id).toBe('spooky');
+  });
+
+  it('R27: the same stored choice activates once the theme is earned', () => {
+    registerTheme(seasonalTheme());
+    earnHalloween();
+    localStorage.setItem(
+      THEME_STORAGE_KEY,
+      JSON.stringify({ id: 'spooky', day: '2026-10-31' }),
+    );
+    applyStoredTheme(during('2026-11-05'));
+    expect(activeThemeId()).toBe('spooky');
+  });
+
+  it('setTheme refuses a theme that is not currently offered', () => {
+    registerTheme(seasonalTheme());
+    setTheme('spooky', during('2026-11-05'));
+    expect(activeThemeId()).toBe('ph');
+    expect(chosenTheme()).toBeNull();
+  });
+
+  it('activation is a month-day equality, true every year', () => {
+    const theme = seasonalTheme();
+    expect(isActivationDate(theme, '2026-10-31')).toBe(true);
+    expect(isActivationDate(theme, '2031-10-31')).toBe(true);
+    expect(isActivationDate(theme, '2026-10-30')).toBe(false);
+    expect(isActivationDate(theme, '2026-11-01')).toBe(false);
+    expect(isActivationDate(makeTheme('plain'), '2026-10-31')).toBe(false);
+  });
+
+  it('rejects a theme whose activation day falls before its first-listed date', () => {
+    // Such a theme would take over every board while absent from the picker:
+    // the override paints and the escape hatch is unreachable.
+    const bad = makeTheme('early', {
+      season: { activation: '10-31', firstListed: '2026-12-25', policy: 'override' },
+    });
+    expect(() => registerTheme(bad)).toThrow(/early/);
+  });
+
+  it('rejects malformed seasonal data by name', () => {
+    for (const season of [
+      { activation: 'October', firstListed: '2026-10-31', policy: 'override' },
+      { activation: '10-31', firstListed: '10-31', policy: 'override' },
+      { activation: '10-31', firstListed: '2026-10-31', policy: 'whenever' },
+    ]) {
+      const bad = makeTheme('malformed', { season: season as ThemeSeason });
+      expect(() => registerTheme(bad), JSON.stringify(season)).toThrow(/malformed/);
+    }
   });
 });

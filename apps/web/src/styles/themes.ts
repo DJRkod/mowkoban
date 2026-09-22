@@ -11,6 +11,7 @@ import { createSignal } from 'solid-js';
  * shared rule, and reaching into a feature folder from `styles/` would invert
  * the dependency direction this file's header sets out. */
 import { currentPuzzleDate as puzzleDateAt } from '@mowkoban/api-contract';
+import { isSeasonEarned } from './unlock';
 import {
   preloadTileArt,
   tileVariantClass,
@@ -103,6 +104,77 @@ export interface Theme {
   variants: Record<TileState, number>;
   sprites: ThemeSprites;
   css?: string;
+  /** Seasonal behaviour. Absent for an ordinary theme, which is always listed
+   * and never takes over. */
+  season?: ThemeSeason;
+}
+
+/**
+ * When a theme takes over, when it may be offered, and what it does to a
+ * player's own choice (KTD12).
+ *
+ * The two dates are different shapes and cannot be one field. `activation` is a
+ * recurring month-day — true every year — while `firstListed` is an absolute
+ * puzzle date, true from then on. Collapsing them makes the picker vanish every
+ * 1 November and reappear each October, which breaks R8.
+ *
+ * `policy` exists so a later seasonal theme that should yield to an explicit
+ * preference is a value rather than a change to the resolver.
+ */
+export interface ThemeSeason {
+  /** Recurring month-day the theme takes over, `MM-DD`. */
+  activation: string;
+  /** Absolute puzzle date from which the theme may appear in the picker. */
+  firstListed: string;
+  /** `override` takes over whatever the player chose; `when-unchosen` applies
+   * only to a player who has expressed no preference. */
+  policy: 'override' | 'when-unchosen';
+}
+
+/** `MM-DD`. */
+const MONTH_DAY = /^\d{2}-\d{2}$/;
+
+/** Is this puzzle date one of the theme's activation days? A month-day equality,
+ * never a duration — a puzzle day is 23 or 25 hours twice a year (KTD2). */
+export function isActivationDate(theme: Theme, puzzleDate: string): boolean {
+  if (!theme.season || !ISO_DATE.test(puzzleDate)) return false;
+  return puzzleDate.slice(5) === theme.season.activation;
+}
+
+/**
+ * May this player be offered this theme right now?
+ *
+ * Two independent sufficient conditions, combined with OR, both gated behind the
+ * absolute first-listed threshold:
+ *
+ *   1. it is one of the theme's activation days — everyone is being painted it,
+ *      so everyone must be able to switch back to it (R25); or
+ *   2. the player has earned it by finishing its puzzle (R24).
+ *
+ * Read as AND, this makes the escape hatch one-way on the activation day itself:
+ * the theme is painted for everyone, nobody can have finished that day's board
+ * yet, so a player who switches away cannot switch back. That is the same
+ * failure the first-listed/activation invariant forbids, reached by a different
+ * route, and it is why these are `||`.
+ */
+export function isThemeListed(theme: Theme, nowMs: number = Date.now()): boolean {
+  const season = theme.season;
+  if (!season) return true;
+  const puzzleDate = puzzleDateAt(nowMs);
+  if (puzzleDate < season.firstListed) return false;
+  return isActivationDate(theme, puzzleDate) || isSeasonEarned(season.activation);
+}
+
+/**
+ * The themes a player may currently pick, in registration order.
+ *
+ * Reactive on the registry AND on the unlock, so finishing the puzzle mid-session
+ * makes the theme appear without a reload. It is NOT reactive on the clock — a
+ * date read is just a number — so a caller that must survive midnight passes a
+ * ticking value (U4 gives `App` that one subscription).
+ */
+export function listedThemes(nowMs: number = Date.now()): Theme[] {
+  return themes().filter((theme) => isThemeListed(theme, nowMs));
 }
 
 /** localStorage key for the persisted choice (KTD4). */
@@ -304,6 +376,39 @@ function injectThemeCss(theme: Theme): void {
 }
 
 /**
+ * Reject seasonal data that cannot mean what it says.
+ *
+ * The cross-field rule is the important one: a theme's activation day, in the
+ * year it is first listed, must fall on or after its first-listed date. Without
+ * it a theme can take over every board while being absent from the picker — the
+ * override paints and the escape hatch is unreachable, which is worse than
+ * having no control at all.
+ */
+function validateSeason(theme: Theme): void {
+  const season = theme.season;
+  if (!season) return;
+  if (!MONTH_DAY.test(season.activation)) {
+    throw new Error(
+      `Theme '${theme.id}' has a malformed activation month-day: ${season.activation}`,
+    );
+  }
+  if (!ISO_DATE.test(season.firstListed)) {
+    throw new Error(
+      `Theme '${theme.id}' has a malformed first-listed date: ${season.firstListed}`,
+    );
+  }
+  if (season.policy !== 'override' && season.policy !== 'when-unchosen') {
+    throw new Error(`Theme '${theme.id}' has an unknown season policy: ${String(season.policy)}`);
+  }
+  const activationThatYear = `${season.firstListed.slice(0, 4)}-${season.activation}`;
+  if (activationThatYear < season.firstListed) {
+    throw new Error(
+      `Theme '${theme.id}' activates on ${activationThatYear}, before it is first listed on ${season.firstListed}`,
+    );
+  }
+}
+
+/**
  * Register a theme. Throws, naming the offender, if the id is already taken,
  * a position-semantic slot is missing (R14), a declared variant count is not a
  * positive integer, or a declared count is not backed by art (R11/R13).
@@ -337,6 +442,7 @@ export function registerTheme(theme: Theme): void {
       throw new Error(`Theme '${theme.id}' is missing sprite slot: ${slot}`);
     }
   }
+  validateSeason(theme);
   registry.set(theme.id, theme);
   setThemes([...registry.values()]);
   injectThemeCss(theme);
@@ -359,7 +465,11 @@ function applyRootAttribute(id: string): void {
  * already-active ids.
  */
 export function setTheme(id: string, nowMs: number = Date.now()): void {
-  if (!registry.has(id)) return;
+  const theme = registry.get(id);
+  // Not offered means not selectable. Without this a stale picker, a replayed
+  // click, or a hand-called setTheme could paint a theme the player has not
+  // earned, which is the one thing the earning rule exists to prevent.
+  if (!theme || !isThemeListed(theme, nowMs)) return;
   const day = puzzleDateAt(nowMs);
   const current = chosen();
   // Compare against the CHOSEN theme, not the painted one (KTD8). While the two
@@ -417,7 +527,7 @@ export function isChoiceFromToday(nowMs: number = Date.now()): boolean {
  * flash): activates the persisted theme if it names a registered one,
  * otherwise silently stays on PH (AE4). Does not re-persist.
  */
-export function applyStoredTheme(): void {
+export function applyStoredTheme(nowMs: number = Date.now()): void {
   const choice = readStoredChoice();
   if (choice === null) return;
   // Recorded even when the theme it names is gone: it is the player's intent,
@@ -425,7 +535,11 @@ export function applyStoredTheme(): void {
   // choice silently dropped here would come back as "no choice at all", which
   // reads the same as never having picked one.
   setChosen(choice);
-  if (!registry.has(choice.id) || choice.id === activeId()) return;
+  const theme = registry.get(choice.id);
+  // R27: a choice naming a theme the player has not earned is REMEMBERED but not
+  // painted. Remembering matters — earning it later restores their own
+  // preference instead of having silently discarded it.
+  if (!theme || !isThemeListed(theme, nowMs) || choice.id === activeId()) return;
   setActiveId(choice.id);
   applyRootAttribute(choice.id);
 }

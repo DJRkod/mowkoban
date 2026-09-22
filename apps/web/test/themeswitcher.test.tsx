@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { render, cleanup, fireEvent } from '@solidjs/testing-library';
 import { ThemeSwitcher } from '../src/layout/ThemeSwitcher';
 import { registerTheme, resetThemesForTest, type Theme } from '../src/styles/themes';
+import { noteFinishedDates, resetUnlockForTest } from '../src/styles/unlock';
+import { releaseInstantMs } from '../src/attempt/date';
+import { createSignal } from 'solid-js';
 
 /** A complete theme reusing PH's real sprite URLs, with PH's variant counts. */
 function makeSecondTheme(id: string): Theme {
@@ -40,8 +43,21 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   resetThemesForTest();
+  resetUnlockForTest();
   localStorage.clear();
 });
+
+/** A seasonal second theme: takes over every 31 October, listable from 2026. */
+function seasonalTheme(id = 'spooky'): Theme {
+  return {
+    ...makeSecondTheme(id),
+    season: { activation: '10-31', firstListed: '2026-10-31', policy: 'override' },
+  };
+}
+
+function during(date: string): number {
+  return releaseInstantMs(date) + 60 * 60 * 1000;
+}
 
 describe('ThemeSwitcher visibility', () => {
   it('AE1: one registered theme + devMode false renders nothing at all', () => {
@@ -83,7 +99,7 @@ describe('ThemeSwitcher switching', () => {
     expect(document.documentElement.getAttribute('data-theme')).toBe('night');
   });
 
-  it('re-clicking the active theme is a no-op', async () => {
+  it('re-clicking the active theme changes nothing on screen', async () => {
     registerTheme(makeSecondTheme('night'));
     const { getByRole } = render(() => <ThemeSwitcher devMode={false} />);
     const ph = getByRole('button', { name: 'PH' });
@@ -126,5 +142,70 @@ describe('ThemeSwitcher accessibility', () => {
     expect(img).toBeTruthy();
     expect(img?.getAttribute('alt')).toBe('');
     expect(img?.getAttribute('src')).toBe('/tiles/mowrio-d.png');
+  });
+});
+
+describe('the picker offers only what this player may pick (U3)', () => {
+  it('AE4: a registered but unlisted seasonal theme is not offered', () => {
+    registerTheme(seasonalTheme());
+    const { queryByRole } = render(() => (
+      <ThemeSwitcher devMode={false} nowMs={during('2026-10-20')} />
+    ));
+    // One listed theme, so the control is absent entirely rather than showing a
+    // single pointless button.
+    expect(queryByRole('group', { name: 'Theme' })).toBeNull();
+  });
+
+  it('R25: on the activation day it is offered without having been earned', () => {
+    registerTheme(seasonalTheme());
+    const { getAllByRole } = render(() => (
+      <ThemeSwitcher devMode={false} nowMs={during('2026-10-31')} />
+    ));
+    expect(getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'PH',
+      'SPOOKY',
+    ]);
+  });
+
+  it('R8: the day after, it is offered only once earned', () => {
+    registerTheme(seasonalTheme());
+    const after = during('2026-11-05');
+    const { queryByRole, unmount } = render(() => (
+      <ThemeSwitcher devMode={false} nowMs={after} />
+    ));
+    expect(queryByRole('group', { name: 'Theme' })).toBeNull();
+    unmount();
+
+    noteFinishedDates([{ date: '2026-10-31' }], ['10-31']);
+    const earned = render(() => <ThemeSwitcher devMode={false} nowMs={after} />);
+    expect(earned.getAllByRole('button')).toHaveLength(2);
+  });
+
+  it('appears across the activation instant without a reload', () => {
+    // The picker must arrive with the theme, for a session already open at
+    // midnight. That is why the clock is a prop rather than a read inside.
+    registerTheme(seasonalTheme());
+    const [now, setNow] = createSignal(releaseInstantMs('2026-10-31') - 1000);
+    const { queryByRole, getAllByRole } = render(() => (
+      <ThemeSwitcher devMode={false} nowMs={now()} />
+    ));
+    expect(queryByRole('group', { name: 'Theme' })).toBeNull();
+
+    setNow(releaseInstantMs('2026-10-31') + 1000);
+    expect(getAllByRole('button')).toHaveLength(2);
+  });
+
+  it('appears when the theme is earned mid-session, without a reload', () => {
+    // Finishing the puzzle is the moment the theme is earned, and the player is
+    // looking at the screen when it happens.
+    registerTheme(seasonalTheme());
+    const after = during('2026-11-05');
+    const { queryByRole, getAllByRole } = render(() => (
+      <ThemeSwitcher devMode={false} nowMs={after} />
+    ));
+    expect(queryByRole('group', { name: 'Theme' })).toBeNull();
+
+    noteFinishedDates([{ date: '2026-10-31' }], ['10-31']);
+    expect(getAllByRole('button')).toHaveLength(2);
   });
 });
