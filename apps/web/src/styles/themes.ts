@@ -166,6 +166,20 @@ export function isThemeListed(theme: Theme, nowMs: number = Date.now()): boolean
 }
 
 /**
+ * Month-days of registered seasonal themes whose first-listed date has arrived.
+ *
+ * The set worth asking the server about, and worth recording when a run is
+ * finished. Before a theme's first-listed date this is empty, so the app makes no
+ * unlock request at all in the weeks between shipping the art and revealing it.
+ */
+export function listableSeasons(nowMs: number = Date.now()): string[] {
+  const puzzleDate = puzzleDateAt(nowMs);
+  return themes().flatMap((theme) =>
+    theme.season && puzzleDate >= theme.season.firstListed ? [theme.season.activation] : [],
+  );
+}
+
+/**
  * The themes a player may currently pick, in registration order.
  *
  * Reactive on the registry AND on the unlock, so finishing the puzzle mid-session

@@ -70,6 +70,8 @@ import {
 } from './date';
 import { ClosingSoonNotice, NextPuzzleCountdown, useNowTick } from './NextPuzzle';
 import { publishRunActive } from './runPhase';
+import { noteFinishedDates } from '../styles/unlock';
+import { listableSeasons } from '../styles/themes';
 import { RoutePath } from '../board/RoutePath';
 import {
   setShowOptimalRoute,
@@ -782,6 +784,12 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     if (outcome.kind === 'recorded') {
       clearAttempt(props.date);
       saveOwnRoute(props.date, [...moves]);
+      /* Finishing IS the unlock (R24). Recorded here rather than waiting for the
+       * next boot's server read, so an archive run completed months later offers
+       * the theme from that moment (F4) — and so it works with no network at all
+       * beyond the submission that just succeeded. Late counts the same, which is
+       * why nothing here looks at the outcome's `late` flag. */
+      noteFinishedDates([{ date: props.date }], listableSeasons());
       if (disposed) return;
       recorded(outcome.result);
       return;

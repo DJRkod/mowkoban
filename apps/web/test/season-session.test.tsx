@@ -18,7 +18,7 @@ import {
 } from '../src/styles/themes';
 import { resolveTheme, resetSeasonForTest } from '../src/styles/season';
 import { resetRunPhaseForTest } from '../src/attempt/runPhase';
-import { resetUnlockForTest } from '../src/styles/unlock';
+import { isSeasonEarned, noteFinishedDates, resetUnlockForTest } from '../src/styles/unlock';
 
 const SEASON: ThemeSeason = {
   activation: '10-31',
@@ -106,5 +106,80 @@ describe('a session open across the boundary (U4, AE8/R4)', () => {
     vi.setSystemTime(boundary + 1000);
     vi.advanceTimersByTime(1000);
     expect(activeThemeId()).toBe('spooky');
+  });
+});
+
+describe('the shell confirms the unlock against the account (U9, R26)', () => {
+  /** Answer /results with these rows, and report whether it was asked. */
+  function stubResults(rows: { date: string }[]) {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        calls.push(url);
+        if (url.includes('/results')) {
+          return new Response(JSON.stringify(rows), { status: 200 });
+        }
+        return new Response('{}', { status: 200 });
+      }),
+    );
+    return { resultsAsked: () => calls.filter((u) => u.includes('/results')).length };
+  }
+
+  it('earns the theme from the account, which is what carries it to a new device', async () => {
+    // The device record is absent here, exactly as it is on a second phone.
+    const { resultsAsked } = stubResults([{ date: '2026-10-31' }]);
+    vi.useFakeTimers();
+    vi.setSystemTime(releaseInstantMs('2026-11-05'));
+    registerTheme(spookyTheme());
+    window.location.hash = '#/about';
+
+    render(() => <App />);
+    await vi.waitFor(() => expect(isSeasonEarned('10-31')).toBe(true));
+    expect(resultsAsked()).toBeGreaterThan(0);
+  });
+
+  it('does not ask before the theme could be offered at all', async () => {
+    // Nothing to ask about in the weeks between shipping the art and revealing
+    // it, so those sessions carry no extra request.
+    const { resultsAsked } = stubResults([{ date: '2026-10-31' }]);
+    vi.useFakeTimers();
+    vi.setSystemTime(releaseInstantMs('2026-10-20'));
+    registerTheme(spookyTheme());
+    window.location.hash = '#/about';
+
+    render(() => <App />);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(resultsAsked()).toBe(0);
+  });
+
+  it('does not ask when the device already knows the theme is earned', async () => {
+    const { resultsAsked } = stubResults([{ date: '2026-10-31' }]);
+    vi.useFakeTimers();
+    vi.setSystemTime(releaseInstantMs('2026-11-05'));
+    registerTheme(spookyTheme());
+    noteFinishedDates([{ date: '2026-10-31' }], ['10-31']);
+    window.location.hash = '#/about';
+
+    render(() => <App />);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(resultsAsked()).toBe(0);
+  });
+
+  it('a refused request leaves the app working and the theme simply unearned', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('nope', { status: 500 })),
+    );
+    vi.useFakeTimers();
+    vi.setSystemTime(releaseInstantMs('2026-11-05'));
+    registerTheme(spookyTheme());
+    window.location.hash = '#/about';
+
+    const { getByRole } = render(() => <App />);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(getByRole('heading', { name: 'Mowkoban' })).toBeTruthy();
+    expect(isSeasonEarned('10-31')).toBe(false);
   });
 });
