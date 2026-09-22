@@ -13,9 +13,13 @@ import {
   themeCssBlocks,
   themeList,
   themeSpriteCss,
+  chosenTheme,
+  isChoiceFromToday,
+  paintTheme,
   type Theme,
 } from '../src/styles/themes';
 import { TILE_SPRITE_URLS } from '../src/styles/tiles';
+import { localCalendarDate, releaseInstantMs } from '../src/attempt/date';
 
 /** A complete test theme with distinct URLs, matching PH's variant counts
  * unless a caller overrides them. */
@@ -124,12 +128,18 @@ describe('theme registry', () => {
     expect(() => registerTheme(makeTheme('dupe'))).toThrow(/dupe/);
   });
 
-  it('setTheme updates the root data-theme attribute and persists the id', () => {
+  it('setTheme updates the root data-theme attribute and persists the choice', () => {
     registerTheme(makeTheme('night'));
     setTheme('night');
     expect(activeThemeId()).toBe('night');
     expect(document.documentElement.getAttribute('data-theme')).toBe('night');
-    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('night');
+    // Since U5 the stored value carries the day the choice was made, so it is a
+    // JSON object rather than a bare id. Asserted through the accessor as well
+    // as the raw value, so a shape change has to update both deliberately.
+    expect(chosenTheme()?.id).toBe('night');
+    expect(JSON.parse(localStorage.getItem(THEME_STORAGE_KEY) ?? 'null')).toMatchObject({
+      id: 'night',
+    });
   });
 
   it('PH active means NO data-theme attribute (default CSS applies)', () => {
@@ -147,7 +157,25 @@ describe('theme registry', () => {
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
   });
 
-  it('setTheme with the already-active id is a no-op (no re-persist)', () => {
+  it('U5/KTD8: setTheme on the PAINTED theme still records a choice', () => {
+    // Inverts this test's original expectation, deliberately. While "painted"
+    // and "chosen" were always the same thing, a tap on the active theme was
+    // pure noise and was swallowed. Under the seasonal override they differ: the
+    // theme on screen may be there because the calendar put it there, and a
+    // player tapping it is asking to keep it (R22/AE10). Swallowing that is the
+    // defect, not the optimisation.
+    const spy = vi.spyOn(Storage.prototype, 'setItem');
+    setTheme('ph');
+    expect(spy).toHaveBeenCalled();
+    expect(chosenTheme()?.id).toBe('ph');
+    spy.mockRestore();
+  });
+
+  it('U5: choosing the same theme twice in one day writes once', () => {
+    // What survives of the original no-re-persist intent: a repeat tap is still
+    // a no-op, but it now keys on the CHOICE being unchanged rather than on the
+    // paint being unchanged.
+    setTheme('ph');
     const spy = vi.spyOn(Storage.prototype, 'setItem');
     setTheme('ph');
     expect(spy).not.toHaveBeenCalled();
@@ -426,5 +454,137 @@ describe('theme-scoped sprite css (U2, R13/R15)', () => {
     for (const cls of ['board__fence--top', 'board__player--u']) {
       expect(declared).toContain(cls);
     }
+  });
+});
+
+/* ---------------------------------------------------------------- U5 -------
+ * A choice that holds for the day.
+ *
+ * Every instant here is built from `releaseInstantMs`, never by adding hours to
+ * anything: a puzzle day is 23 or 25 hours twice a year, and this suite's whole
+ * subject is which DAY a choice belongs to. The clock is injected rather than
+ * faked, following `currentPuzzleDate(now = new Date())` elsewhere in the repo —
+ * a fake timer would also stop the intervals the switcher's own tests rely on.
+ */
+describe('a choice carries the day it was made (U5, R9/R10/R21/R22)', () => {
+  const HALLOWEEN = '2026-10-31';
+
+  /** An instant safely inside a given puzzle date. */
+  function during(date: string): number {
+    return releaseInstantMs(date) + 60 * 60 * 1000;
+  }
+
+  it('stamps the choice with the puzzle date it was made on', () => {
+    registerTheme(makeTheme('spooky'));
+    setTheme('spooky', during(HALLOWEEN));
+    expect(chosenTheme()).toEqual({ id: 'spooky', day: HALLOWEEN });
+    expect(isChoiceFromToday(during(HALLOWEEN))).toBe(true);
+  });
+
+  it('AE3: the same choice one day later is no longer from today', () => {
+    registerTheme(makeTheme('spooky'));
+    setTheme('spooky', during(HALLOWEEN));
+    expect(isChoiceFromToday(during(HALLOWEEN))).toBe(true);
+    expect(isChoiceFromToday(during('2026-11-01'))).toBe(false);
+    // The stored day itself is untouched by the passage of time.
+    expect(chosenTheme()?.day).toBe(HALLOWEEN);
+  });
+
+  it('AE3: survives a reload on the same day', () => {
+    registerTheme(makeTheme('spooky'));
+    setTheme('spooky', during(HALLOWEEN));
+
+    // Reload: registry rebuilt from scratch, stored value re-read.
+    resetThemesForTest();
+    registerTheme(makeTheme('spooky'));
+    applyStoredTheme();
+    expect(activeThemeId()).toBe('spooky');
+    expect(isChoiceFromToday(during(HALLOWEEN))).toBe(true);
+  });
+
+  it('stamps from the PUZZLE date, not the viewer calendar date', () => {
+    // The suite pins TZ to America/Los_Angeles, two hours behind Central, so an
+    // instant just after the Halloween release is still 30 October locally.
+    // Stamping from the device date would write 2026-10-30, and this player's
+    // choice would read as "not today" on every reload — silently, and only for
+    // players west of Central.
+    const justAfterRelease = releaseInstantMs(HALLOWEEN) + 1000;
+    expect(localCalendarDate(new Date(justAfterRelease))).toBe('2026-10-30');
+    registerTheme(makeTheme('spooky'));
+    setTheme('spooky', justAfterRelease);
+    expect(chosenTheme()?.day).toBe(HALLOWEEN);
+    expect(isChoiceFromToday(justAfterRelease)).toBe(true);
+  });
+
+  it('AE10: tapping the theme already on screen records it as a choice', () => {
+    // The calendar painted it; the player taps it to keep it. Before U5 this was
+    // swallowed, because the id already matched the painted theme.
+    registerTheme(makeTheme('spooky'));
+    paintTheme('spooky');
+    expect(activeThemeId()).toBe('spooky');
+    expect(chosenTheme()).toBeNull();
+
+    setTheme('spooky', during(HALLOWEEN));
+    expect(chosenTheme()).toEqual({ id: 'spooky', day: HALLOWEEN });
+  });
+
+  it('painting never records a choice, and never writes', () => {
+    // The override's whole contract (KTD3): it computes, it does not store.
+    registerTheme(makeTheme('spooky'));
+    const spy = vi.spyOn(Storage.prototype, 'setItem');
+    paintTheme('spooky');
+    expect(spy).not.toHaveBeenCalled();
+    expect(chosenTheme()).toBeNull();
+    spy.mockRestore();
+  });
+
+  it('migrates a bare stored id, as written before U5, to a choice from no day', () => {
+    // Every value in the wild today is a bare id. Reading it as a choice made on
+    // an unknown day is the correct migration: it activates, and it suppresses
+    // nothing.
+    localStorage.setItem(THEME_STORAGE_KEY, 'spooky');
+    registerTheme(makeTheme('spooky'));
+    applyStoredTheme();
+    expect(activeThemeId()).toBe('spooky');
+    expect(chosenTheme()).toEqual({ id: 'spooky', day: null });
+    expect(isChoiceFromToday(during(HALLOWEEN))).toBe(false);
+  });
+
+  it.each([
+    ['a future day', '2027-01-01'],
+    ['a malformed day', 'someday'],
+    ['an empty day', ''],
+  ])('treats %s as not-today rather than throwing', (_label, day) => {
+    localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify({ id: 'spooky', day }));
+    registerTheme(makeTheme('spooky'));
+    expect(() => applyStoredTheme()).not.toThrow();
+    expect(activeThemeId()).toBe('spooky');
+    expect(isChoiceFromToday(during(HALLOWEEN))).toBe(false);
+  });
+
+  it('a stored choice naming an unregistered theme falls back silently', () => {
+    localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify({ id: 'gone', day: HALLOWEEN }));
+    expect(() => applyStoredTheme()).not.toThrow();
+    expect(activeThemeId()).toBe('ph');
+    expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
+  });
+
+  it('storage throwing on read leaves the app on the default', () => {
+    registerTheme(makeTheme('spooky'));
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    expect(() => applyStoredTheme()).not.toThrow();
+    expect(activeThemeId()).toBe('ph');
+  });
+
+  it('storage throwing on write still paints and still remembers for this session', () => {
+    registerTheme(makeTheme('spooky'));
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+    expect(() => setTheme('spooky', during(HALLOWEEN))).not.toThrow();
+    expect(activeThemeId()).toBe('spooky');
+    expect(chosenTheme()?.id).toBe('spooky');
   });
 });

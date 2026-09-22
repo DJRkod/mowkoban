@@ -7,6 +7,10 @@
  * `[data-theme='<id>'] …` override blocks on top.
  * Dependency direction is one-way: themes.ts → tiles.ts, never the reverse. */
 import { createSignal } from 'solid-js';
+/* From the contract package rather than `attempt/date`: the puzzle date is a
+ * shared rule, and reaching into a feature folder from `styles/` would invert
+ * the dependency direction this file's header sets out. */
+import { currentPuzzleDate as puzzleDateAt } from '@mowkoban/api-contract';
 import {
   preloadTileArt,
   tileVariantClass,
@@ -101,10 +105,26 @@ export interface Theme {
   css?: string;
 }
 
-/** localStorage key for the persisted theme id (KTD4). */
+/** localStorage key for the persisted choice (KTD4). */
 export const THEME_STORAGE_KEY = 'mowkoban:theme';
 
 const DEFAULT_THEME_ID = 'ph';
+
+/**
+ * A player's own theme choice, and the puzzle day they made it on (KTD7).
+ *
+ * The day is what lets an activation day's override be suppressed by a choice
+ * made *that day* while leaving an older choice alone. `day` is null for a
+ * choice migrated from the bare id every stored value carried before U5 — the
+ * correct reading, since such a choice was definitely not made today.
+ */
+export interface StoredChoice {
+  id: string;
+  day: string | null;
+}
+
+/** `YYYY-MM-DD`, checked on the way OUT of storage. */
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** PH's variant counts: the numbers that used to be a module-level global
  * every board read, now the default theme's own declaration. */
@@ -139,6 +159,11 @@ const PH_THEME: Theme = {
 const registry = new Map<string, Theme>();
 const [themes, setThemes] = createSignal<Theme[]>([]);
 const [activeId, setActiveId] = createSignal<string>(DEFAULT_THEME_ID);
+/* The player's own choice, kept SEPARATE from what is painted (KTD3/KTD8).
+ * Under a seasonal override the two differ: the calendar paints one theme while
+ * the player's choice still names another, and collapsing them is what would
+ * either swallow a deliberate tap or overwrite a preference nobody changed. */
+const [chosen, setChosen] = createSignal<StoredChoice | null>(null);
 
 /** Reactive accessor for the active theme id (default 'ph'). */
 export const activeThemeId = activeId;
@@ -333,15 +358,58 @@ function applyRootAttribute(id: string): void {
  * `data-theme` attribute, and persists the id. No-op for unknown or
  * already-active ids.
  */
-export function setTheme(id: string): void {
+export function setTheme(id: string, nowMs: number = Date.now()): void {
+  if (!registry.has(id)) return;
+  const day = puzzleDateAt(nowMs);
+  const current = chosen();
+  // Compare against the CHOSEN theme, not the painted one (KTD8). While the two
+  // were always the same, an early return on the painted id was harmless noise
+  // suppression; under the seasonal override they differ, and returning here
+  // would silently swallow a player deliberately keeping the theme the calendar
+  // put on their screen.
+  if (current !== null && current.id === id && current.day === day) return;
+  setChosen({ id, day });
+  if (id !== activeId()) {
+    setActiveId(id);
+    applyRootAttribute(id);
+  }
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify({ id, day }));
+  } catch {
+    /* storage unavailable: the choice still holds for this session */
+  }
+}
+
+/**
+ * Paint a theme WITHOUT recording a choice — the calendar's path.
+ *
+ * The override is computed, never written (KTD3), so nothing here touches the
+ * stored choice or storage at all. That is what makes 1 November correct with
+ * nothing to restore, and what leaves a player's own selection intact
+ * underneath a seasonal takeover.
+ */
+export function paintTheme(id: string): void {
   if (!registry.has(id) || id === activeId()) return;
   setActiveId(id);
   applyRootAttribute(id);
-  try {
-    localStorage.setItem(THEME_STORAGE_KEY, id);
-  } catch {
-    /* storage unavailable: the theme still applies in memory */
-  }
+}
+
+/** Reactive: this player's own stored choice, or null if they never made one. */
+export function chosenTheme(): StoredChoice | null {
+  return chosen();
+}
+
+/**
+ * Was the stored choice made on the puzzle date currently being served?
+ *
+ * Stamped and compared against the PUZZLE date, never the device's calendar
+ * date (KTD7). West of Central those differ every evening, so a choice stamped
+ * from the device clock would read as "not today" on the very reload it was
+ * meant to survive — silently, and only for some players.
+ */
+export function isChoiceFromToday(nowMs: number = Date.now()): boolean {
+  const current = chosen();
+  return current !== null && current.day !== null && current.day === puzzleDateAt(nowMs);
 }
 
 /**
@@ -350,15 +418,48 @@ export function setTheme(id: string): void {
  * otherwise silently stays on PH (AE4). Does not re-persist.
  */
 export function applyStoredTheme(): void {
-  let stored: string | null = null;
+  const choice = readStoredChoice();
+  if (choice === null) return;
+  // Recorded even when the theme it names is gone: it is the player's intent,
+  // and resolution (U4) is what asks whether the theme is still registered. A
+  // choice silently dropped here would come back as "no choice at all", which
+  // reads the same as never having picked one.
+  setChosen(choice);
+  if (!registry.has(choice.id) || choice.id === activeId()) return;
+  setActiveId(choice.id);
+  applyRootAttribute(choice.id);
+}
+
+/**
+ * The stored choice, or null for anything unrecognisable.
+ *
+ * A value that will not parse is read as a BARE ID rather than discarded: that
+ * is exactly the shape every value written before U5 carries, and treating it as
+ * a choice made on an unknown day both activates it and leaves it unable to
+ * suppress an override. A genuinely corrupt value takes the same path and then
+ * fails the registry check, which is the existing silent fallback.
+ */
+function readStoredChoice(): StoredChoice | null {
+  let raw: string | null = null;
   try {
-    stored = localStorage.getItem(THEME_STORAGE_KEY);
+    raw = localStorage.getItem(THEME_STORAGE_KEY);
   } catch {
-    return;
+    return null;
   }
-  if (typeof stored !== 'string' || !registry.has(stored) || stored === activeId()) return;
-  setActiveId(stored);
-  applyRootAttribute(stored);
+  if (typeof raw !== 'string' || raw === '') return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { id: raw, day: null };
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+  const { id, day } = parsed as { id?: unknown; day?: unknown };
+  if (typeof id !== 'string' || id === '') return null;
+  // A malformed or future day is kept as null rather than rejected: the choice
+  // itself is still the player's, it simply cannot count as made today. A future
+  // day needs no special case — it is not equal to the current puzzle date.
+  return { id, day: typeof day === 'string' && ISO_DATE.test(day) ? day : null };
 }
 
 /** Deduplicated union of every registered theme's sprite URLs (KTD2). */
@@ -407,6 +508,7 @@ export function resetThemesForTest(): void {
   }
   setThemes([]);
   setActiveId(DEFAULT_THEME_ID);
+  setChosen(null);
   registerBuiltInPh();
 }
 
