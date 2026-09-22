@@ -130,7 +130,11 @@ test('theme choice persists across reload and a stale stored id falls back silen
   // F2: the stored choice applies on reload before the board could render.
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'inverted');
-  expect(await page.evaluate((key) => localStorage.getItem(key), THEME_KEY)).toBe('inverted');
+  // Since U5 the stored value carries the puzzle day the choice was made on, so
+  // it is a JSON object rather than a bare id. Parsed rather than string-matched,
+  // so the day can change without this test caring, while the id still cannot.
+  const storedChoice = await page.evaluate((key) => localStorage.getItem(key), THEME_KEY);
+  expect(JSON.parse(storedChoice ?? 'null')).toMatchObject({ id: 'inverted' });
 
   // AE4: a stored id that names no registered theme falls back to PH with no
   // error surfaced — app loads, topbar renders, no data-theme attribute.

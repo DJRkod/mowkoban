@@ -15,7 +15,7 @@
  */
 import { render } from 'solid-js/web';
 import { App } from '../app';
-import { applyStoredTheme } from '../styles/themes';
+import { bootTheme } from '../styles/season';
 import { Denied } from './Denied';
 import { installFakeBackend, scenarioFromSearch } from './fakeBackend';
 import { installFakeStorage } from './fakeStorage';
@@ -31,10 +31,14 @@ void (async () => {
     return;
   }
 
-  /* Storage first: applyStoredTheme() below writes, and the app persists on
-   * mount, so anything installed after this point is already too late. */
+  /* Storage first: the resolver below reads it, and the app persists on mount,
+   * so anything installed after this point is already too late. */
   installFakeStorage();
   installFakeBackend(scenarioFromSearch(window.location.search));
-  applyStoredTheme();
+  /* The bench is the production-mode artifact used for pre-release vetting, and
+   * therefore the natural surface for the tall-grass legibility check on a real
+   * phone. Leaving it on applyStoredTheme would mean the seasonal theme never
+   * appears in the one place someone would go to look at it. */
+  bootTheme();
   render(() => <App />, root);
 })();

@@ -180,7 +180,9 @@ export function listedThemes(nowMs: number = Date.now()): Theme[] {
 /** localStorage key for the persisted choice (KTD4). */
 export const THEME_STORAGE_KEY = 'mowkoban:theme';
 
-const DEFAULT_THEME_ID = 'ph';
+/** The shipped default. Exported because the resolver (season.ts) needs a name
+ * to fall back to, and duplicating the literal there is how the two drift. */
+export const DEFAULT_THEME_ID = 'ph';
 
 /**
  * A player's own theme choice, and the puzzle day they made it on (KTD7).
@@ -542,6 +544,18 @@ export function applyStoredTheme(nowMs: number = Date.now()): void {
   if (!theme || !isThemeListed(theme, nowMs) || choice.id === activeId()) return;
   setActiveId(choice.id);
   applyRootAttribute(choice.id);
+}
+
+/**
+ * Load the stored choice into memory WITHOUT painting anything.
+ *
+ * The seasonal resolver decides what to paint, but it can only do that once the
+ * player's own choice is in memory — and nothing else puts it there. Missing this
+ * meant the resolver ran against a null choice at boot and every player silently
+ * lost their theme on reload; the browser suite caught it, the unit suite did not.
+ */
+export function loadStoredChoice(): void {
+  setChosen(readStoredChoice());
 }
 
 /**

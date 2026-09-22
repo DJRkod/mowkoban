@@ -12,6 +12,7 @@ import type { Direction, Level } from '@mowkoban/game-core/engine';
 import type { ApiError, ResultResponse, ScoreSubmitResponse } from '@mowkoban/api-contract';
 import { ROUTE_RECOVERY_END_DATE, isRouteRecoveryOpen } from '@mowkoban/api-contract';
 import { AttemptFlow } from '../src/attempt/AttemptFlow';
+import { isRunActive, resetRunPhaseForTest } from '../src/attempt/runPhase';
 import { TodayView } from '../src/attempt/TodayView';
 import {
   currentPuzzleDate,
@@ -183,6 +184,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  resetRunPhaseForTest();
 });
 
 function renderFlow() {
@@ -2148,5 +2150,39 @@ describe('scanOwnRoutes (own-route recovery, R5)', () => {
 
   it('is empty on a device holding no routes', () => {
     expect(scanOwnRoutes()).toEqual([]);
+  });
+});
+
+describe('the run phase this flow publishes (U4, KTD4)', () => {
+  it('is true only while the run is actually being played', async () => {
+    // The theme resolver holds a calendar change while this is true, so nothing
+    // repaints the lawn under a player mid-move. Without this test the flow could
+    // stop publishing altogether and every other test would still pass — the hold
+    // would simply never engage, which is invisible until a 31 October midnight.
+    //
+    // Note this flow is mounted with NO onBusyChange, which is exactly how
+    // ArchiveView mounts it. So this also covers the claim that an archive run is
+    // held the same as a today run: publishing reaches the resolver whichever
+    // parent mounted the flow.
+    const r = renderFlow();
+    await r.findByRole('button', { name: /start/i });
+    expect(isRunActive(), 'on the Ready screen').toBe(false);
+
+    await startAttempt(r);
+    expect(isRunActive(), 'playing').toBe(true);
+
+    solve();
+    await r.findByTestId('attempt-result');
+    expect(isRunActive(), 'after the result is recorded').toBe(false);
+  });
+
+  it('is false again once the flow unmounts mid-run', async () => {
+    // A player who navigates away mid-run must not leave the resolver held for
+    // the rest of the session.
+    const r = renderFlow();
+    await startAttempt(r);
+    expect(isRunActive()).toBe(true);
+    r.unmount();
+    expect(isRunActive()).toBe(false);
   });
 });
