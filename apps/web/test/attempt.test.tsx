@@ -12,6 +12,9 @@ import type { Direction, Level } from '@mowkoban/game-core/engine';
 import type { ApiError, ResultResponse, ScoreSubmitResponse } from '@mowkoban/api-contract';
 import { ROUTE_RECOVERY_END_DATE, isRouteRecoveryOpen } from '@mowkoban/api-contract';
 import { AttemptFlow } from '../src/attempt/AttemptFlow';
+import { isRunActive, resetRunPhaseForTest } from '../src/attempt/runPhase';
+import { isSeasonEarned, resetUnlockForTest } from '../src/styles/unlock';
+import { registerTheme, resetThemesForTest, type Theme } from '../src/styles/themes';
 import { TodayView } from '../src/attempt/TodayView';
 import {
   currentPuzzleDate,
@@ -183,6 +186,9 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  resetRunPhaseForTest();
+  resetUnlockForTest();
+  resetThemesForTest();
 });
 
 function renderFlow() {
@@ -2148,5 +2154,97 @@ describe('scanOwnRoutes (own-route recovery, R5)', () => {
 
   it('is empty on a device holding no routes', () => {
     expect(scanOwnRoutes()).toEqual([]);
+  });
+});
+
+describe('the run phase this flow publishes (U4, KTD4)', () => {
+  it('is true only while the run is actually being played', async () => {
+    // The theme resolver holds a calendar change while this is true, so nothing
+    // repaints the lawn under a player mid-move. Without this test the flow could
+    // stop publishing altogether and every other test would still pass — the hold
+    // would simply never engage, which is invisible until a 31 October midnight.
+    //
+    // Note this flow is mounted with NO onBusyChange, which is exactly how
+    // ArchiveView mounts it. So this also covers the claim that an archive run is
+    // held the same as a today run: publishing reaches the resolver whichever
+    // parent mounted the flow.
+    const r = renderFlow();
+    await r.findByRole('button', { name: /start/i });
+    expect(isRunActive(), 'on the Ready screen').toBe(false);
+
+    await startAttempt(r);
+    expect(isRunActive(), 'playing').toBe(true);
+
+    solve();
+    await r.findByTestId('attempt-result');
+    expect(isRunActive(), 'after the result is recorded').toBe(false);
+  });
+
+  it('is false again once the flow unmounts mid-run', async () => {
+    // A player who navigates away mid-run must not leave the resolver held for
+    // the rest of the session.
+    const r = renderFlow();
+    await startAttempt(r);
+    expect(isRunActive()).toBe(true);
+    r.unmount();
+    expect(isRunActive()).toBe(false);
+  });
+});
+
+describe('finishing the puzzle earns its seasonal theme (U9/F4, R24)', () => {
+  /** A seasonal theme whose activation month-day is the fixture date's. */
+  function seasonalForFixtureDate(): Theme {
+    const sprites = {
+      mowed1: '/tiles/spooky/mowed1.png',
+      grass1: '/tiles/spooky/grass1.png',
+      tallgrass1: '/tiles/spooky/tallgrass1.png',
+      rock1: '/tiles/spooky/rock1.png',
+      mowrioU: '/tiles/spooky/mowrio-u.png',
+      mowrioD: '/tiles/spooky/mowrio-d.png',
+      mowrioL: '/tiles/spooky/mowrio-l.png',
+      mowrioR: '/tiles/spooky/mowrio-r.png',
+      fenceLeft: '/tiles/spooky/fence-left.png',
+      fenceRight: '/tiles/spooky/fence-right.png',
+      fenceTop: '/tiles/spooky/fence-top.png',
+      fenceBottom: '/tiles/spooky/fence-bottom.png',
+    };
+    return {
+      id: 'spooky',
+      name: 'SPOOKY',
+      thumbnail: sprites.mowrioD,
+      variants: { rock: 1, mowed: 1, grass: 1, tallgrass: 1 },
+      sprites,
+      season: {
+        activation: DATE.slice(5),
+        // Listable from the fixture date itself, so this run is on the season.
+        firstListed: DATE,
+        policy: 'override',
+      },
+    };
+  }
+
+  it('a recorded result earns the season for that date', async () => {
+    // Without this wiring the theme would only appear after the next boot's server
+    // read — so an archive run finished months later would silently grant nothing
+    // until a reload, and nothing offline would grant it at all.
+    registerTheme(seasonalForFixtureDate());
+    expect(isSeasonEarned(DATE.slice(5))).toBe(false);
+
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    await r.findByTestId('attempt-result');
+
+    expect(isSeasonEarned(DATE.slice(5))).toBe(true);
+  });
+
+  it('earns nothing for a date no registered theme claims', async () => {
+    // The season list is what bounds this: an ordinary day must not become a
+    // durable earned-season entry just because it was finished.
+    const r = renderFlow();
+    await startAttempt(r);
+    solve();
+    await r.findByTestId('attempt-result');
+    expect(isSeasonEarned(DATE.slice(5))).toBe(false);
   });
 });

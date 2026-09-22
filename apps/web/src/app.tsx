@@ -9,10 +9,15 @@
  *   - The top bar date slot is `[data-slot="date"]`; U9 fills it with the
  *     puzzle date.
  */
-import { Component, Show, For, createSignal, onMount, onCleanup } from 'solid-js';
+import { Component, Show, For, createSignal, createEffect, onMount, onCleanup } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 import { adsEnabled } from './config';
 import { isBetaNow, localCalendarDate } from './attempt/date';
+import { useNowTick } from './attempt/NextPuzzle';
+import { resolveTheme } from './styles/season';
+import { confirmEarnedFromServer } from './styles/unlock';
+import { listableSeasons } from './styles/themes';
+import { fetchResults } from './archive/api';
 import { useCurrentView, viewHref, ViewName } from './router';
 import { AccountView } from './account/AccountView';
 import { AboutView } from './about/AboutView';
@@ -104,6 +109,35 @@ export const App: Component<{
 }> = (props) => {
   const view = useCurrentView();
   const views = { ...DEFAULT_VIEWS, ...props.views };
+
+  /* The ONE clock subscription for seasonal resolution (U4).
+   *
+   * It lives here rather than in season.ts because `useNowTick` arms its interval
+   * in onMount and is a per-caller factory: called from module scope it returns a
+   * signal that never advances, so an open session would never repaint. And it
+   * cannot live on an attempt screen — its existing callers are all attempt
+   * surfaces, so a player sitting on Archive or Leaderboard at midnight would
+   * have no subscriber at all.
+   *
+   * Boot resolution already happened in main.tsx before first render; this is
+   * what carries a session ACROSS a boundary. */
+  const nowMs = useNowTick();
+  createEffect(() => resolveTheme(nowMs()));
+
+  /* Confirm the unlock against the player's account once per session (R26).
+   *
+   * This is what carries an earned theme to a second device. It is deliberately a
+   * boot read rather than a hook into the Archive's existing fetch, which the plan
+   * preferred: the Archive only fetches if the player opens the Archive, so a
+   * signed-in player on a new phone who never goes there would never be offered a
+   * theme they had earned. The cost is bounded at both ends — `listableSeasons` is
+   * empty until a theme's first-listed date, and `confirmEarnedFromServer` skips
+   * the request entirely once every season it is asked about is already earned, so
+   * an earned theme costs no request ever again. */
+  onMount(() => {
+    void confirmEarnedFromServer(listableSeasons(), fetchResults);
+  });
+
   return (
     <div class="shell">
       <header class="topbar">
@@ -117,7 +151,7 @@ export const App: Component<{
             date slot. Empty = hidden, so it costs no space normally. */}
         <span class="topbar__mode" data-slot="mode" />
         <BetaBadge today={props.today} />
-        <ThemeSwitcher />
+        <ThemeSwitcher nowMs={nowMs()} />
         <nav class="topbar__nav" aria-label="Main">
           <For each={NAV_ITEMS}>{(item) => <a href={viewHref(item.name)}>{item.label}</a>}</For>
         </nav>

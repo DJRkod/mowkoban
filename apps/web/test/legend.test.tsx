@@ -45,7 +45,13 @@ describe('lawn legend', () => {
     expect(ids).toContain('mowrio');
   });
 
-  it('names only sprite slots the theme registry actually has', () => {
+  it('names only sprite slots the DEFAULT theme actually has', () => {
+    // Since U1, SPRITE_SLOTS is the default theme's own slot list rather than a
+    // set every theme must match, so this checks the rows against PH, not
+    // against "the registry". That is still the right check: every row names
+    // either a position-semantic slot (mandatory for all themes) or a variant-1
+    // slot (guaranteed, since a count below one is rejected), so a row valid for
+    // PH is valid under every registrable theme.
     for (const row of LEGEND_ROWS) {
       expect(SPRITE_SLOTS).toContain(row.slot);
     }

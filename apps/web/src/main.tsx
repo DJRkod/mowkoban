@@ -2,7 +2,7 @@
 import { render } from 'solid-js/web';
 import { App } from './app';
 import { reportBoot } from './analytics';
-import { applyStoredTheme } from './styles/themes';
+import { bootTheme } from './styles/season';
 
 // U17 boot analytics: detect a share-link landing (?s=share) before anything
 // reads the URL, then always fire the visit beacon (fire-and-forget).
@@ -13,7 +13,7 @@ reportBoot();
 void (async () => {
   if (import.meta.env.DEV) {
     // REMOVE-BEFORE-RELEASE (R11): dev-only inverted test theme. Awaited so a
-    // stored 'inverted' choice is registered before applyStoredTheme reads it.
+    // stored 'inverted' choice is registered before the resolver reads it.
     // A broken dev theme module must never block boot: log and continue on PH.
     try {
       await import('./styles/theme-inverted.dev');
@@ -21,7 +21,11 @@ void (async () => {
       console.error('Dev theme module failed to load:', error);
     }
   }
-  applyStoredTheme();
+  /* Resolve BEFORE first render, so there is no wrong-theme flash: resolving
+   * inside App paints the stored choice first and the seasonal theme a frame
+   * later. The resolver subsumes applyStoredTheme — it reads the same stored
+   * choice and then decides whether the calendar overrides it. */
+  bootTheme();
 
   const root = document.getElementById('root');
   if (root) {

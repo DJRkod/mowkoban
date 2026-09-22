@@ -4,7 +4,7 @@
  * imported exclusively inside main.tsx's `import.meta.env.DEV` branch, so Vite
  * drops it from production builds (R12/KTD5). Delete this file — and its
  * import and tests — when a real second theme lands. */
-import { PH_SPRITES, registerTheme, themeList, type Theme } from './themes';
+import { PH_SPRITES, PH_VARIANTS, registerTheme, themeList, type Theme } from './themes';
 
 /* Scoped style block (KTD3/KTD5, AE5):
  *  - sprite-bearing elements get `filter: invert(1)` (tiles, fences, player,
@@ -52,11 +52,14 @@ const INVERTED_CSS = `
 
 /** The dev-only inverted test theme entry. PH's sprite record is reused
  * verbatim: the inversion is pure CSS filter, so the preload union gains no
- * new fetches (KTD2). */
+ * new fetches (KTD2). Its variant counts are PH's for the same reason — it
+ * paints PH's art, so declaring anything else would promise drawings that do
+ * not exist. */
 export const invertedTheme: Theme = {
   id: 'inverted',
   name: 'Inverted (test)',
   thumbnail: PH_SPRITES.mowrioD,
+  variants: PH_VARIANTS,
   sprites: PH_SPRITES,
   css: INVERTED_CSS,
 };

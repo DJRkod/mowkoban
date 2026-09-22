@@ -37,7 +37,8 @@ import {
   type Level,
   type TileState,
 } from '@mowkoban/game-core/engine';
-import { tileClass, TILE_VARIANTS, type TileState as CssTileState } from '../styles/tiles';
+import { tileClass, type TileState as CssTileState } from '../styles/tiles';
+import { activeVariantCount } from '../styles/themes';
 import { ArrowPad } from './ArrowPad';
 import { directionBetween, directionFromKey, directionFromSwipe } from './input';
 import './board.css';
@@ -91,15 +92,23 @@ export const Board: Component<BoardProps> = (props) => {
   let shakeTimer: ReturnType<typeof setTimeout> | undefined;
 
   // Per-cell art variant rolls, fixed once per level so tiles don't re-roll
-  // mid-attempt: mowed cells pick one of 4 sprites at random (breaks up
-  // monotony on large mowed areas), rocks one of 2.
+  // mid-attempt: a mowed cell picks one of the active theme's mowed drawings
+  // at random (breaks up monotony on large mowed areas), a rock one of its
+  // rocks.
+  //
+  // The roll is stored as a raw FRACTION, not a resolved index, and the count
+  // it is multiplied by is read from the active theme at lookup time. So the
+  // rolls survive a theme switch but the resolved variants do not: a theme
+  // declaring a different count repaints the lawn. That is the reshuffle KTD4
+  // holds the calendar-driven switch to avoid mid-run, and the reason a
+  // player's own switch is never held.
   const variantRolls = createMemo(() =>
     Array.from({ length: props.level.size.rows }, () =>
       Array.from({ length: props.level.size.cols }, () => Math.random()),
     ),
   );
   const variantFor = (state: CssTileState, row: number, col: number): number =>
-    1 + Math.floor(variantRolls()[row]![col]! * TILE_VARIANTS[state]);
+    1 + Math.floor(variantRolls()[row]![col]! * activeVariantCount(state));
 
   // Mowrio faces the direction of the last attempted move (even a blocked
   // one — the mower turns toward a fence it bumps). Down = toward the viewer.

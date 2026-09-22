@@ -14,9 +14,23 @@
  * The bare state class carries variant 1; `tile--<state>-<n>` overrides.
  * States stay colorblind-safe: each sprite differs by drawn texture, not hue.
  *
- * To swap art: replace the PNGs in apps/web/public/tiles/ (same names/sizes),
- * rebuild, re-run bundle-guard, redeploy, invalidate. Markup and TS reference
- * only the class names via src/styles/tiles.ts.
+ * THESE RULES ARE THE DEFAULT THEME, and that is all they are (U2). They are
+ * deliberately unscoped, and no `data-theme` attribute is set while PH is
+ * active, so they apply untouched. Every other theme layers a generated
+ * `[data-theme='<id>'] …` block over them from its own sprite record — see
+ * `themeSpriteCss` in src/styles/themes.ts. A theme author supplies art, not
+ * CSS, and nothing here needs editing to add one.
+ *
+ * The variant counts below are PH's own, not a global: a theme declares how
+ * many drawings it provides and the board only asks within that range (U1).
+ *
+ * To swap the DEFAULT's art: replace the PNGs in apps/web/public/tiles/ (same
+ * names/sizes), rebuild, re-run bundle-guard, redeploy, invalidate. Markup and
+ * TS reference only the class names via src/styles/tiles.ts.
+ *
+ * Adding a sprite-painting class here means adding it to themes.ts's selector
+ * map too, or it is unthemeable — themes.test.tsx scrapes this file and fails
+ * when the two disagree.
  * ========================================================================== */
 
 .tile {

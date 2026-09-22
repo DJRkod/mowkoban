@@ -69,6 +69,9 @@ import {
   releaseInstantMs,
 } from './date';
 import { ClosingSoonNotice, NextPuzzleCountdown, useNowTick } from './NextPuzzle';
+import { publishRunActive } from './runPhase';
+import { noteFinishedDates } from '../styles/unlock';
+import { listableSeasons } from '../styles/themes';
 import { RoutePath } from '../board/RoutePath';
 import {
   setShowOptimalRoute,
@@ -196,12 +199,25 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
   const nowTick = useNowTick();
 
   /* A run is interruptible only while it is actually being played. Report it
-   * up so a release-instant rollover cannot pull the board out mid-move. */
+   * up so a release-instant rollover cannot pull the board out mid-move.
+   *
+   * Two readers, two predicates, on purpose (KTD4). `onBusyChange` guards board
+   * DISPOSAL in TodayView, which swaps the date this flow is keyed on, so it must
+   * keep the wider `active || submitting` — disposing a submitting board loses the
+   * run. `publishRunActive` guards REPAINTING, which loses nothing, so it takes
+   * the narrower `active`: trySubmit retries without a ceiling, and the wider
+   * predicate there would strand a player on the wrong skin for the session.
+   * Publishing rather than lifting also covers archive runs for free — this fires
+   * whichever parent mounted the flow, including one passing no onBusyChange. */
   createEffect(() => {
     const ph = phase();
     props.onBusyChange?.(ph === 'active' || ph === 'submitting');
+    publishRunActive(ph === 'active');
   });
-  onCleanup(() => props.onBusyChange?.(false));
+  onCleanup(() => {
+    props.onBusyChange?.(false);
+    publishRunActive(false);
+  });
   const [level, setLevel] = createSignal<Level | null>(null);
   const [board, setBoard] = createSignal<BoardState | null>(null);
   const [moveCount, setMoveCount] = createSignal(0);
@@ -768,6 +784,12 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     if (outcome.kind === 'recorded') {
       clearAttempt(props.date);
       saveOwnRoute(props.date, [...moves]);
+      /* Finishing IS the unlock (R24). Recorded here rather than waiting for the
+       * next boot's server read, so an archive run completed months later offers
+       * the theme from that moment (F4) — and so it works with no network at all
+       * beyond the submission that just succeeded. Late counts the same, which is
+       * why nothing here looks at the outcome's `late` flag. */
+      noteFinishedDates([{ date: props.date }], listableSeasons());
       if (disposed) return;
       recorded(outcome.result);
       return;

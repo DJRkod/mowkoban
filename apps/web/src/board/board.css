@@ -132,7 +132,12 @@
 /* Fences: half-fence sprites, one cell in size, whose art hugs the named edge
  * of the tile. Board.tsx always renders them in pairs (bottom+top for a
  * horizontal shared edge, right+left for a vertical one), so the two halves
- * meet on the grid line and read as one fence. */
+ * meet on the grid line and read as one fence.
+ *
+ * The four pieces are position-semantic: each hugs one named edge and there is
+ * no second drawing of "the left one", so every theme must supply all four
+ * (U1/KTD6). The sprite URLs below are the DEFAULT theme's; a non-default theme
+ * overrides them through its generated scoped block (themes.ts). */
 .board__fence {
   position: absolute;
   width: calc(100% / var(--cols));

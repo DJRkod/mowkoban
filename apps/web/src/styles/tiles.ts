@@ -3,21 +3,26 @@
 export const TILE_STATES = ['rock', 'mowed', 'grass', 'tallgrass'] as const;
 export type TileState = (typeof TILE_STATES)[number];
 
-/** How many art variants each state has (variant classes are 1-based). */
-export const TILE_VARIANTS: Record<TileState, number> = {
-  rock: 2,
-  mowed: 4,
-  grass: 1,
-  tallgrass: 1,
-};
-
 /**
  * Class list for a board tile, e.g. "tile tile--mowed tile--mowed-3".
  * The bare state class carries variant 1's art, so a variant is optional.
+ *
+ * How MANY variants exist is not knowable here: it is a property of the active
+ * theme, declared on the theme entry and read through `activeVariantCount`
+ * (themes.ts). This module stays registry-agnostic so the one-way dependency
+ * themes.ts -> tiles.ts holds.
  */
 export function tileClass(state: TileState, variant?: number): string {
   const base = `tile tile--${state}`;
-  return variant && variant > 1 ? `${base} tile--${state}-${variant}` : base;
+  return variant && variant > 1 ? `${base} ${tileVariantClass(state, variant)}` : base;
+}
+
+/** The single class carrying a given variant's art. Variant 1 lives on the bare
+ * state class, so there is deliberately no `tile--<state>-1` rule anywhere.
+ * themes.ts generates a theme's scoped overrides through this same function, so
+ * what the board paints and what a theme can restyle cannot drift apart. */
+export function tileVariantClass(state: TileState, variant: number): string {
+  return variant > 1 ? `tile--${state}-${variant}` : `tile--${state}`;
 }
 
 /** Every sprite the board can render (tiles.css + board.css).
