@@ -15,7 +15,7 @@ execution: code
 
 - **Objective.** Ship a Halloween skin that takes over the board on 31 October and remains a permanent theme-picker option afterwards. Making that possible means the theme system stops assuming every theme has the shipped default's exact sprite counts.
 - **Product authority.** This plan owns the theme and the theme contract it depends on. The hand-authored *board* for Halloween and the exact optimal solver are separate work and are not active scope here. Where this plan and the Product Contract disagree, the Product Contract wins; where the plan and the repo's existing conventions disagree, the conventions win.
-- **Execution profile.** Eight units, dependency-ordered, each landable on its own. U1 and U2 change a contract every theme depends on and should land first and separately. U8 is the only unit that can fail for reasons outside this plan.
+- **Execution profile.** Nine units, dependency-ordered, each landable on its own. U1 and U2 changed a contract every theme depends on and landed first and separately (PR #67). U9 owns the earned-the-theme question and is landable next, independently of everything else. U8 is the only unit that can fail for reasons outside this plan.
 - **Open blocker.** Two fence sprites are unexported (#62). Fence pieces are position-semantic, so a theme missing one cannot register at all — this blocks U6 and therefore the ship, and it is not work this plan does. The precache gap formerly tracked as #63 is now U7, in scope, because R16 cannot be met without it.
 - **Stop conditions.** Stop and ask if: the fence sprites do not arrive and the date approaches; the variant-count change in U1 forces a change to how boards are generated or scored (it should not — themes never affect playability); or U8 shows the existing no-new-sprite-requests assertion still cannot fail.
 - **Tail ownership.** This plan does not name a branch or landing strategy. Follow repo convention, and prefer landing U1 and U2 ahead of the rest so a contract change is reviewable without the art alongside it.
@@ -42,7 +42,9 @@ Halloween is also a date that cannot move. The puzzle calendar rolls at midnight
 
 - **Activation keys on the puzzle date, not the viewer's device date.** The skin then always matches the board on screen. Keying on the device date instead misaligns them on both evenings west of Central: the Halloween board arrives in ordinary art, and the Halloween art arrives over the following day's board.
 
-- **The theme is hidden until its first Halloween, then listed permanently** (session-settled: user-directed — chosen over listing it only during October, listing it from the moment it ships, or listing it only for players who saw it live: players who were there on the night keep it, without needing per-player state the theme system does not have).
+- **The theme is hidden until its first Halloween, and after that it is earned by finishing the puzzle** (session-settled: user-directed — chosen over listing it permanently to everyone from the first Halloween: finishing the board is what earns the look, and a player who never played it should not keep it). Finishing late counts; finishing on time is not required. On an activation day the theme is offered to everyone regardless of whether they have earned it, so nobody is trapped mid-puzzle by a look they tried and wanted back.
+
+  This supersedes an earlier version of this decision, which listed the theme permanently to everyone from its first Halloween on the grounds that doing so needed no per-player state. That rationale no longer applies: the unlock *is* per-player state, and the cost of holding it turned out to be small because the server already reports which dates a player has finished.
 
 - **The picker appears on the activation day, with a working escape hatch** (session-settled: user-directed — chosen over debuting the picker the following day or letting the override re-assert over a player's choice: a visible control that ignores the player would be worse than no control). A selection made during an activation day holds for the rest of that day.
 
@@ -57,7 +59,7 @@ Theme resolution, including the escape hatch:
 ```mermaid
 flowchart TB
   A[App boot, or midnight US Central rollover] --> B{Is the current puzzle date an activation date?}
-  B -->|No| C{Stored selection, and still registered?}
+  B -->|No| C{Stored selection, still registered AND still offered to this player?}
   C -->|Yes| D[Use the stored selection]
   C -->|No| E[Use the shipped default]
   B -->|Yes| F{Has the player chosen a theme today?}
@@ -79,8 +81,8 @@ flowchart TB
 **Picker availability**
 
 - R7. Before its first activation date, the Halloween theme is not offered in the picker.
-- R8. From its first activation date onward, the Halloween theme is a permanent picker option.
-- R9. During an activation day a player may select any offered theme, and that selection is active for the remainder of that day.
+- R8. From its first activation date onward, the Halloween theme is offered in the picker only to a player who has earned it, and once offered it stays offered permanently.
+- R9. During an activation day a player may select any offered theme, and that selection is active for the remainder of that day. On an activation day the seasonal theme counts as offered to every player, earned or not.
 - R10. A selection made during an activation day becomes that player's stored selection.
 
 **Theme contract**
@@ -90,6 +92,13 @@ flowchart TB
 - R13. A theme whose variant counts differ from the shipped default registers successfully and renders its own art, not the default's.
 - R14. Registration still fails loudly, naming the offender, when a position-semantic sprite is missing.
 - R15. The Halloween theme is complete on its own terms with three mowed variants, one unmowed, one tall, one rock, four player facings, and four fence pieces.
+
+**Earning the theme**
+
+- R24. The theme is earned by finishing a 31 October puzzle — a recorded result for that date. Finishing late counts exactly as much as finishing on time; only finishing at all is required.
+- R25. A player who has not earned it still sees it, and can switch freely to and from it, for the whole of an activation day. Losing it is what happens the following day, not during the day.
+- R26. Once earned, the theme stays offered when the app cannot reach the server, and follows a signed-in player to another device.
+- R27. A stored selection naming the seasonal theme is not honoured by a player who has not earned it. Such a player falls back to the default rather than keeping a theme they never finished for.
 
 **Offline and delivery**
 
@@ -115,9 +124,9 @@ flowchart TB
 
 - F1. Halloween arrives
   - **Trigger:** The puzzle date rolls over to 31 October at midnight US Central.
-  - **Steps:** The active theme resolves to Halloween for every player. Sessions already open re-resolve and change skin in place. The picker becomes visible, now offering two themes.
+  - **Steps:** The active theme resolves to Halloween for every player. Sessions already open re-resolve and change skin in place. The picker becomes visible, now offering two themes — to everyone, whether or not they have earned the theme yet, since nobody can have finished today's board before playing it.
   - **Outcome:** Every player sees the Halloween art over the day's board, with no message explaining it.
-  - **Covered by:** R1, R2, R3, R4, R8
+  - **Covered by:** R1, R2, R3, R4, R8, R25
 
 - F2. A player would rather have the ordinary art
   - **Trigger:** A player on the activation day opens the picker and selects the default theme.
@@ -127,16 +136,22 @@ flowchart TB
 
 - F3. Halloween ends
   - **Trigger:** The puzzle date rolls over to 1 November.
-  - **Steps:** The active theme resolves from the player's stored selection, untouched by the override. Halloween remains in the picker.
-  - **Outcome:** Players are back on their own selection and can return to Halloween whenever they like.
-  - **Covered by:** R5, R6, R8
+  - **Steps:** The active theme resolves from the player's stored selection, untouched by the override. Halloween remains in the picker for players who finished the puzzle, and disappears from it for players who did not.
+  - **Outcome:** Players are back on their own selection. Those who finished Halloween can return to its art whenever they like; those who did not no longer see it offered, and a stored selection naming it falls back to the default.
+  - **Covered by:** R5, R6, R8, R27
+
+- F4. Earning it afterwards
+  - **Trigger:** A player who skipped or never finished 31 October opens that date in the Archive and completes it, on any later day.
+  - **Steps:** The run records a result, late by definition. The theme becomes offered in the picker from that moment.
+  - **Outcome:** The player can wear the Halloween art from then on, without ever having played it on the night.
+  - **Covered by:** R24, R8
 
 ### Acceptance Examples
 
 - AE1. **Covers R2.** Given a player whose device clock reads 22:30 on 30 October in a timezone three hours behind US Central, when they open the app, then the current puzzle date is 31 October and the Halloween theme is active — the skin matches the board, though their own calendar still reads 30 October.
 - AE2. **Covers R5, R6.** Given a player who had selected a non-default theme before October and does not open the app between 30 October and 3 November, when they return on 3 November, then their selected theme is active and their stored selection is exactly what it was before Halloween.
 - AE3. **Covers R9, R10.** Given a player on 31 October who selects the default theme, when they continue playing and reload later the same day, then the default theme is still active and the override has not returned.
-- AE4. **Covers R7, R8.** Given the Halloween art has shipped but the puzzle date is 20 October, when a player looks for a theme control, then none is offered; and given the puzzle date is 5 November, then Halloween is offered alongside the default.
+- AE4. **Covers R7, R8.** Given the Halloween art has shipped but the puzzle date is 20 October, when a player looks for a theme control, then none is offered; and given the puzzle date is 5 November and the player finished the 31 October puzzle, then Halloween is offered alongside the default.
 - AE5. **Covers R11, R13, R15.** Given the Halloween theme provides three mowed variants and one rock variant, when a board with many mowed tiles and several rocks renders, then every tile shows Halloween art, no tile is blank, and no tile falls back to the default theme's art.
 - AE6. **Covers R16.** Given a player who opened the app at least once after the Halloween art shipped and has been offline since, when they open it offline on 31 October, then the Halloween theme renders from cache with no missing sprites. A player who never came online after the art shipped cannot have received it, and is out of reach by construction.
 - AE7. **Covers R18, R19.** Given the Halloween theme is active, when a player looks at the page around the board, then surfaces, background and text are themed, and the primary control and current navigation item use the theme's own accent rather than the default green.
@@ -147,6 +162,10 @@ flowchart TB
 - AE12. **Covers R4.** Given a player who stops playing just after the boundary and whose submission is still retrying against a dead network, when the run is no longer being played, then the held skin change applies without waiting for the submission to settle.
 - AE13. **Covers R20.** Given the Halloween theme is active, when text and interactive controls are measured against their own backgrounds, then every pair meets at least 4.5:1 for text and 3:1 for control boundaries, in both light and dark.
 - AE14. **Covers R23.** Given a board at the smallest tile size the calendar serves under the Halloween theme, when tall grass sits beside mowed and unmowed grass, then the three are distinguishable on a phone screen and under a colour-vision-deficiency simulation.
+- AE15. **Covers R8, R24, R27.** Given two players on 5 November, one holding a recorded result for 31 October and one holding none, when each opens the picker, then the first is offered Halloween and the second is offered only the default — and if the second has a stored selection naming Halloween, they are shown the default rather than the theme they never finished.
+- AE16. **Covers R24.** Given a player whose only result for 31 October is marked late, when they open the picker on any later date, then Halloween is offered — lateness is recorded but does not withhold the theme.
+- AE17. **Covers R25.** Given a player on 31 October who has not finished the day's puzzle, when they switch to the default theme and then back, then both switches succeed and the Halloween art returns — the earning rule does not apply during the activation day itself.
+- AE18. **Covers R26.** Given a player who earned the theme and has since gone offline, when they open the app on a later date with no network, then Halloween is still offered; and given that player signs in on a second device, then Halloween is offered there too once the app can reach the server.
 
 ### Success Criteria
 
@@ -159,10 +178,13 @@ flowchart TB
 - The hand-authored Halloween board itself. The placement machinery already exists; the board is art plus a corpus entry.
 - Any second seasonal theme. The activation rule should generalize so April Fool's needs only art and a date, but no other theme ships here.
 - Player-supplied or downloadable themes. Themes remain compiled into the app.
-- Server involvement in theming. Theme selection stays entirely client-side.
+- Server involvement in theming beyond reading what the player already finished. Theme *selection* stays entirely client-side and no theme state is ever stored server-side. The unlock reads the existing result list (`GET /results`), which the Archive already fetches; it adds no endpoint, no field, and no write.
 - A general per-theme asset-manifest format. Only what R11 through R15 require.
 
 ### Dependencies / Assumptions
+
+- **A 31 October puzzle must exist and be finishable**, because finishing it is what earns the theme (R24). The calendar serves a board on that date either way, so this does not make the hand-authored board a prerequisite — but it does mean the two plans now share a date, and withdrawing 31 October's board entirely would leave the theme unearnable.
+- **The unlock depends on an identity the server can resolve.** `GET /results` answers for a signed-in account by cookie and for an anonymous player by stored id, and anonymous rows expire on a TTL. An anonymous player who loses their stored id loses the server's memory of the result, which is why R26 keeps a device-local record as well.
 
 - **Two fence sprites are unexported** (#62). `Half Fence Right` and `Half Fence Top` exist only as editor sources. Fence pieces are position-semantic, so R14 makes these a hard blocker rather than a cosmetic gap.
 - **The service worker precaches only the default theme's art** (#63), from a hardcoded list, and its cache version must be bumped or existing clients never fetch the new list. R16 depends on both halves.
@@ -237,6 +259,12 @@ This plan owns the Halloween theme and the theme-contract change it requires. Th
 
 - KTD12. **A theme's seasonal data carries an override policy alongside its dates, and two dates rather than one.** The dates are different shapes and cannot be one field: activation is a recurring month-day (`'10-31'`, true every year), while listing is an absolute first-listed puzzle date (`2026-10-31`, true from then on). Collapsing them makes the picker vanish every 1 November, breaking R8. The policy field — overrides any choice, versus applies only when the player has no choice — exists because the plan already records the April Fool's override question as undecided while shipping override as the only expressible behaviour. Halloween declares override; a later theme declaring otherwise is then a value, not a resolver change. One cross-field invariant, enforced at registration: a theme's activation month-day must fall on or after its first-listed date, so activation implies listed. Without it a theme can take over every board while being absent from the picker — the override paints and the escape hatch is unreachable, which is the failure the escape hatch exists to prevent, in its worse form.
 
+**The unlock rule (R24) makes that invariant necessary but no longer sufficient**, and this is the subtlety most likely to be got wrong. On an activation day every player is painted the seasonal theme and no player can yet have finished that day's board, so an unlock-gated listing rule would make the escape hatch one-way on exactly the day it matters most — the precise failure the paragraph above exists to forbid, arriving through a different door. Listing therefore has two independent sufficient conditions, not one: the current puzzle date is an activation date for this theme, **or** the player has earned it. Read the two as `||`, never as `&&`, and never collapse them into a single date comparison.
+
+- KTD13. **Earned means the server recorded a result for a 31 October date, and the rule is written against the month-day rather than the literal 2026 date.** `GET /results` already returns one row per played date with a `late` flag (`packages/api-contract/src/score.ts`, `ResultListEntry`), and the Archive already fetches exactly that list — so the unlock needs no new endpoint, no new field and no write. Match on the month-day so a player who first arrives in 2027 can earn the theme from that year's Halloween rather than only from the Archive's 2026 entry, which keeps the rule the same shape as KTD2's recurring activation test. Ignore `late` entirely: R24 makes it irrelevant, and reading it would be the easiest way to accidentally require an on-time finish.
+
+- KTD14. **The unlock is remembered on the device and confirmed from the account, and the two are combined as `or`, never as `and`** (session-settled: user-directed — chosen over asking the server every time, and over trusting the device alone: the theme must survive a lost connection and must follow a signed-in player to a new phone). A device that has ever seen the result records a durable flag; the server's list is authoritative when it answers. Combining them with `and` would fail both halves of R26 at once — offline the server does not answer, and on a new device the flag is absent. Note what this deliberately does not do: it never *revokes* on a negative server answer. An absent row can mean a TTL-expired anonymous identity rather than a result that never existed, and revoking a theme a player already earned is worse than leaving it granted, so the local flag is set by evidence and cleared by nothing.
+
 - KTD10. **Every date-dependent test pins the clock.** `apps/web/vite.config.ts:53` pins `TZ` for the unit suite; the browser suite was never pinned, and `docs/solutions/best-practices/a-suite-that-does-not-pin-a-variable-is-sampling-it.md:174-183` records a rollover defect shipping through that gap thirteen days after the same lesson was learned elsewhere. An unpinned date-gated theme test is green on one machine and red on another, at random.
 
 - KTD11. **The dev-only test theme stays this round.** `apps/web/src/styles/theme-inverted.dev.ts:1-6` asks to be deleted when a real second theme lands, and Halloween is that theme. Deleting it also deletes the tests that exercise switching, and it is the only theme that reuses another's sprite record. Retire it in its own change, not inside a deadline-bound one.
@@ -254,7 +282,7 @@ flowchart TB
   M -->|Yes| E[Keep what is painted; mark the calendar change pending]
   E -.->|play stops, unless the player chose meanwhile| F
   D -->|No| F{Current puzzle date is an activation date?}
-  F -->|No| G{Stored choice, still registered?}
+  F -->|No| G{Stored choice, still registered and still offered?}
   G -->|Yes| H[Paint the stored choice]
   G -->|No| I[Paint the default theme]
   F -->|Yes| J{Stored choice stamped with this puzzle date, still registered and listed?}
@@ -263,6 +291,8 @@ flowchart TB
 ```
 
 A player's own choice clears any pending calendar change: their tap is the more recent instruction, and re-resolving over it when the run ends would undo a deliberate action with no event they could attribute it to. The `M` node matters for the same reason — without it, every tick of every run marks a change pending, so the release at run end is unconditional rather than boundary-triggered and the revert path is reachable from any mid-run pick. Note also that the escape-hatch branch asks the same still-registered question the ordinary branch does; a stamp matching today is not on its own reason to paint a theme this build does not carry.
+
+Both stored-choice branches ask whether the theme is still *offered* to this player, not merely whether it is registered, and that is what implements R27: a player who chose Halloween on the night but never finished the board falls back to the default on 1 November rather than keeping it. On the activation day itself the question is trivially yes for everyone (U3's `or`), so the escape hatch is unaffected — which is the whole reason listing has two sufficient conditions rather than one.
 
 Three further things this diagram makes visible that prose kept burying. The player's own choice enters on its own path and never passes the hold — drawing both entries through one gate is what made an earlier revision of this plan silently swallow a mid-run tap. Deactivation is not an event: 1 November simply fails the activation test, so nothing fires and nothing is restored. And the escape hatch is not a separate mode; it is the same stored-choice lookup with a date comparison attached.
 
@@ -274,7 +304,9 @@ Three further things this diagram makes visible that prose kept burying. The pla
 
 ### Sequencing
 
-U1 and U2 are the contract change and must land before any Halloween art is registered; a theme with three mowed drawings cannot register or paint until both are done. U3 and U5 are independent of each other and of the art. U4 depends on U3 (it needs a listing rule to drive) and on U5 (it needs to know whether a choice was made today). U6 registers the real theme and depends on U1, U2, U3 and #62. U7 depends on U6, because the manifest test compares the shell list against what is registered. U8 lands last and is the only unit that can fail for reasons outside this plan.
+U1 and U2 are the contract change and must land before any Halloween art is registered; a theme with three mowed drawings cannot register or paint until both are done. **Both are done** — they landed together in PR #67, with per-theme variant counts and generated scoped sprite CSS.
+
+U9 is independent of everything and can land first; U3 reads it. U3 and U5 are independent of each other and of the art. U4 depends on U3 (it needs a listing rule to drive) and on U5 (it needs to know whether a choice was made today). U6 registers the real theme and depends on U1, U2, U3 and #62. U7 depends on U6, because the manifest test compares the shell list against what is registered. U8 lands last and is the only unit that can fail for reasons outside this plan.
 
 ### Risks
 
@@ -323,10 +355,10 @@ U1 and U2 are the contract change and must land before any Halloween art is regi
 ### U3. Listing a theme separately from registering it
 
 - **Goal.** A theme can be fully registered — styles in the document, art warmed and precached — without appearing in the picker.
-- **Requirements.** R7, R8, R17.
-- **Dependencies.** None.
+- **Requirements.** R7, R8, R17, R25, R27.
+- **Dependencies.** U9 (the listing rule reads the unlock; U3 can be built first against a stubbed unlock and wired to U9 when it lands).
 - **Files.** `apps/web/src/styles/themes.ts`, `apps/web/src/layout/ThemeSwitcher.tsx`, `apps/web/src/app.tsx`, `apps/web/test/themes.test.tsx`, `apps/web/test/themeswitcher.test.tsx`.
-- **Approach.** Add an availability rule to a theme and a separate accessor for the themes a player may currently pick. The picker consumes the listed set; the preloader and precache keep consuming every registered theme. The existing rule that hides the picker below two themes now counts listed themes, which is what makes the control appear on 31 October rather than at deploy. The availability rule is an **absolute first-listed puzzle date** (`2026-10-31`), evaluated as "the current puzzle date is on or after it" — deliberately a different shape from KTD2's recurring month-day activation equality (see KTD12). Reusing the recurring shape here makes the picker vanish every 1 November and reappear each October, which breaks R8. The listed set now depends on the current puzzle date as well as the registry, and a date read is not reactive on its own — so the accessor takes the date from the same tick `App` owns in U4. Without that, a session open across midnight changes skin but the picker stays absent until a reload, contradicting F1's own steps.
+- **Approach.** Add an availability rule to a theme and a separate accessor for the themes a player may currently pick. The picker consumes the listed set; the preloader and precache keep consuming every registered theme. The existing rule that hides the picker below two themes now counts listed themes, which is what makes the control appear on 31 October rather than at deploy. The availability rule has two parts and they combine with `or`. A theme is listed when its **absolute first-listed puzzle date** (`2026-10-31`) has arrived — "the current puzzle date is on or after it", deliberately a different shape from KTD2's recurring month-day activation equality (see KTD12) — **and** either the current puzzle date is one of its activation dates **or** the player has earned it (U9). Reusing the recurring shape for the first-listed threshold makes the picker vanish every 1 November and reappear each October, which breaks R8; collapsing the second part to `and` instead of `or` makes the escape hatch one-way on Halloween itself, which breaks R25 and is the failure KTD12's amendment describes at length. The listed set now depends on the current puzzle date as well as the registry, and a date read is not reactive on its own — so the accessor takes the date from the same tick `App` owns in U4. Without that, a session open across midnight changes skin but the picker stays absent until a reload, contradicting F1's own steps.
 - **Execution note.** Express the rule as data on the theme, not a branch naming Halloween — a second seasonal theme should need art and a date and nothing else (see Scope Boundaries).
 - **Test scenarios.**
   - Covers AE4. With an unlisted second theme registered, the picker renders nothing and the switcher is absent from the document.
@@ -334,10 +366,32 @@ U1 and U2 are the contract change and must land before any Halloween art is regi
   - An unlisted theme's styles are still in the document and its art is still in the preload union.
   - A theme with no availability rule is listed, so the default theme's behaviour is unchanged.
   - An unlisted theme cannot be activated by a stored choice naming it.
+  - Covers AE15, R27. With the clock at 5 November and the unlock absent, the theme is not listed and a stored choice naming it resolves to the default. With the unlock present, it is listed and the stored choice is honoured.
+  - Covers AE17, R25. With the clock on 31 October and the unlock absent, the theme IS listed — and a mutation changing the rule's `or` to `and` reddens exactly this scenario while leaving every other listing test green.
   - Covers R8. With the clock pinned to 5 November 2026, and again to 1 June 2027, a theme first listed on 2026-10-31 is still listed. Without a later-year assertion the recurring-shape mistake stays green.
   - With the switcher mounted and the clock advanced across the activation instant, the picker appears without a reload.
   - A theme whose activation month-day falls before its first-listed date is rejected at registration.
-- **Verification.** `pnpm --filter @mowkoban/web run test` passes, including the existing switcher tests unchanged. Mutating the availability rule from an absolute threshold to a recurring month-day reddens the 2027 scenario.
+- **Verification.** `pnpm typecheck`, `pnpm lint` and `pnpm test` pass (run as written, per `AGENTS.md`; a filtered subset is not the gate, and its exit status is the signal rather than its output). Three mutations, each proving a different thing: changing the absolute threshold to a recurring month-day reddens the 2027 scenario; changing the activation-or-earned `or` to `and` reddens the 31 October scenario and nothing else; and forcing the unlock to always-true reddens the 5 November unearned scenario. Run all three — the first alone leaves the new rule untested, and the second alone would pass against a rule that ignores the unlock entirely.
+
+### U9. Has this player earned the theme
+
+- **Goal.** One reactive answer to "has this player finished a 31 October puzzle", true offline and on a second device, that the listing rule can read without knowing where it came from.
+- **Requirements.** R24, R26.
+- **Dependencies.** None. Landable before U3 and independently testable.
+- **Files.** `apps/web/src/styles/unlock.ts` (new), `apps/web/src/archive/api.ts`, `apps/web/src/app.tsx`, `apps/web/test/unlock.test.ts` (new).
+- **Approach.** A small module owning one signal: earned, or not yet known to be. Two independent sources write it and neither can clear it (KTD14). A durable device flag is read synchronously at boot so the first paint is already correct offline. The account's result list — `GET /results`, which the Archive already fetches — is consulted when the app can reach it, and a matching row sets both the signal and the device flag. Match on the month-day of each row's `date`, not on the literal `2026-10-31`, and do not read `late` at all.
+- **Patterns to follow.** `apps/web/src/styles/themes.ts`'s module-level signal plus a `resetForTest` export is the shape to copy, including the try/catch around every storage access. `apps/web/src/attempt/storage.ts` is the reference for validating a value on the way OUT of storage rather than trusting what the browser holds.
+- **Execution note.** Reuse the Archive's existing fetch rather than adding a second call on boot — two requests for the same list is the kind of duplication that gets noticed in review and is easy to avoid by having the Archive's fetch feed this module. If that coupling turns out to be awkward, a single dedicated fetch is an acceptable fallback; say which was chosen and why.
+- **Test scenarios.**
+  - A stored device flag makes the signal true synchronously at boot, with no network call.
+  - A result list containing a 31 October row sets the signal and writes the device flag.
+  - A result list containing a 31 October row marked late sets it just the same (covers AE16).
+  - A result list containing no 31 October row leaves an already-true signal TRUE — the absent row never revokes (covers KTD14's no-revoke rule).
+  - A result list containing a 2027-10-31 row sets it, proving the rule matches the month-day rather than one literal date.
+  - A result list containing 2026-10-30 and 2026-11-01 rows does NOT set it — the neighbouring dates are the ones a month-day match written loosely would wrongly accept.
+  - Storage throwing on read and on write is survivable in both directions.
+  - A failed or never-answered fetch leaves the signal at whatever the device flag said.
+- **Verification.** `pnpm typecheck`, `pnpm lint` and `pnpm test` pass, checked by exit status. Two mutations: deleting the device-flag read reddens the offline scenario, and narrowing the month-day match to the literal `2026-10-31` reddens the 2027 scenario. A third is worth running once because it is the rule most likely to be "simplified" later — making an absent row clear the signal reddens the no-revoke scenario.
 
 ### U4. Seasonal activation on the puzzle date
 
@@ -449,7 +503,7 @@ U1 and U2 are the contract change and must land before any Halloween art is regi
 |---|---|---|---|
 | Types | `pnpm -r typecheck` | All units | Exit 0 |
 | Lint | `eslint .` | All units | Exit 0 |
-| Unit and component tests | `pnpm -r test` | U1–U7 | Exit 0, no new skips |
+| Unit and component tests | `pnpm test` | U1–U7, U9 | Exit 0, no new skips |
 | Browser tests | `pnpm --filter @mowkoban/web run e2e` | U6, U7, U8 | Exit 0 across all three harnesses |
 | Bundle budget | `pnpm --filter @mowkoban/web run bundle-guard` | U6 | Initial JS stays under the 50KB gzip budget |
 
@@ -462,8 +516,8 @@ Two gates are not commands and cannot be skipped:
 
 ## Definition of Done
 
-- Every requirement R1–R23 is met or explicitly carried in Scope Boundaries.
-- Every acceptance example AE1–AE13 has a test that fails without the behaviour it describes. AE14 is the exception and is satisfied by the R23 gate in the Verification Contract — a phone and a colour-vision simulation, not an automated check.
+- Every requirement R1–R27 is met or explicitly carried in Scope Boundaries.
+- Every acceptance example AE1–AE13 and AE15–AE18 has a test that fails without the behaviour it describes. AE14 is the exception and is satisfied by the R23 gate in the Verification Contract — a phone and a colour-vision simulation, not an automated check.
 - All five gates in the Verification Contract pass.
 - Each guard named in a unit's Verification has been mutation-checked once, and the mutation reddened it.
 - The Halloween art is registered, unlisted before its date, and precached, with `CACHE_VERSION` bumped.
