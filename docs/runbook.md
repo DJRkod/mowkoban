@@ -942,14 +942,33 @@ ever AI-generated — a new production theme enters only when real art exists
    and the union are both derived from the same sprite record, so that half is
    consistent by construction rather than by test.
 5. **Service worker.** Add the new theme's sprite URLs to `SHELL_URLS` in
-   `apps/web/src/sw.ts` and bump `CACHE_VERSION`, so offline players get the
-   theme precached.
+   `apps/web/src/sw-shell.ts` and bump `CACHE_VERSION` in the same file, so
+   offline players get the theme precached. Both are plain literals and that file
+   imports NOTHING — the worker is a separate Rollup entry registered as a classic
+   worker, so an import there becomes an `import` in the emitted `sw.js`,
+   registration fails with a SyntaxError, and `main.tsx` only warns. The list is
+   hand-maintained for that reason and `apps/web/test/sw-shell.test.ts` enforces it
+   against the theme registry, so forgetting this step fails the suite rather than
+   shipping art nobody precaches.
+
+   The `CACHE_VERSION` bump is not optional bookkeeping: an installed client keeps
+   serving its existing cache until the cache NAME changes, so new art without a
+   bump means returning players never fetch it.
 6. **Budget.** Rebuild and re-run
    `pnpm --filter @mowkoban/web run bundle-guard`.
 7. **At release of the first real second theme:** REMOVE the inverted test
    theme — delete `apps/web/src/styles/theme-inverted.dev.ts`, its dev-gated
    import in `apps/web/src/main.tsx`, and its tests, per the file's
    REMOVE-BEFORE-RELEASE signpost (R11).
+
+   > **Deliberately deferred for the Halloween release (KTD11 of
+   > `docs/plans/2026-09-18-001-feat-halloween-theme-plan.md`).** Halloween IS that
+   > first real second theme, so this step now applies — and is being skipped on
+   > purpose. Deleting the inverted theme also deletes the only tests that exercise
+   > theme SWITCHING end to end, and it is the only theme that reuses another's
+   > sprite record. Retiring it belongs in its own change, not inside a
+   > deadline-bound one. The signpost stays until then; this note is here so the
+   > contradiction reads as a decision rather than as an oversight.
 
 ---
 
