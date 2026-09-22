@@ -1,0 +1,134 @@
+{
+  "01-ph-light": {
+    "counts": {
+      "mowed": 4,
+      "grass": 1,
+      "tallgrass": 1,
+      "rock": 2
+    },
+    "lawn": {
+      "w": 388,
+      "h": 388
+    },
+    "tile": {
+      "w": 32.3,
+      "h": 32.3
+    },
+    "tokens": {
+      "bg": "#f2f0e6",
+      "accent": "#4a8f3c",
+      "tileBase": "#6aa84f"
+    },
+    "sawMowedSelectors": [
+      ".tile--mowed",
+      ".tile--mowed-2",
+      ".tile--mowed-3",
+      ".tile--mowed-4",
+      "[data-theme=halloween] .tile--mowed",
+      "[data-theme=halloween] .tile--mowed-2",
+      "[data-theme=halloween] .tile--mowed-3",
+      "[data-theme=inverted] .tile--mowed"
+    ],
+    "rockSprite": "url(\"http://localhost:4188/tiles/rock1.png\")",
+    "tallSprite": "url(\"http://localhost:4188/tiles/tallgrass1.png\")"
+  },
+  "02-ph-dark": {
+    "counts": {
+      "mowed": 4,
+      "grass": 1,
+      "tallgrass": 1,
+      "rock": 2
+    },
+    "lawn": {
+      "w": 388,
+      "h": 388
+    },
+    "tile": {
+      "w": 32.3,
+      "h": 32.3
+    },
+    "tokens": {
+      "bg": "#131810",
+      "accent": "#7cc465",
+      "tileBase": "#4c7a38"
+    },
+    "sawMowedSelectors": [
+      ".tile--mowed",
+      ".tile--mowed-2",
+      ".tile--mowed-3",
+      ".tile--mowed-4",
+      "[data-theme=halloween] .tile--mowed",
+      "[data-theme=halloween] .tile--mowed-2",
+      "[data-theme=halloween] .tile--mowed-3",
+      "[data-theme=inverted] .tile--mowed"
+    ],
+    "rockSprite": "url(\"http://localhost:4188/tiles/rock1.png\")",
+    "tallSprite": "url(\"http://localhost:4188/tiles/tallgrass1.png\")"
+  },
+  "03-halloween-light": {
+    "counts": {
+      "mowed": 3,
+      "grass": 1,
+      "tallgrass": 1,
+      "rock": 1
+    },
+    "lawn": {
+      "w": 388,
+      "h": 388
+    },
+    "tile": {
+      "w": 32.3,
+      "h": 32.3
+    },
+    "tokens": {
+      "bg": "#f7efe4",
+      "accent": "#a8481a",
+      "tileBase": "#df7026"
+    },
+    "sawMowedSelectors": [
+      ".tile--mowed",
+      ".tile--mowed-2",
+      ".tile--mowed-3",
+      ".tile--mowed-4",
+      "[data-theme=halloween] .tile--mowed",
+      "[data-theme=halloween] .tile--mowed-2",
+      "[data-theme=halloween] .tile--mowed-3",
+      "[data-theme=inverted] .tile--mowed"
+    ],
+    "rockSprite": "url(\"http://localhost:4188/tiles/halloween/rock1.png\")",
+    "tallSprite": "url(\"http://localhost:4188/tiles/halloween/tallgrass1.png\")"
+  },
+  "04-halloween-dark": {
+    "counts": {
+      "mowed": 3,
+      "grass": 1,
+      "tallgrass": 1,
+      "rock": 1
+    },
+    "lawn": {
+      "w": 388,
+      "h": 388
+    },
+    "tile": {
+      "w": 32.3,
+      "h": 32.3
+    },
+    "tokens": {
+      "bg": "#14101a",
+      "accent": "#df7026",
+      "tileBase": "#df7026"
+    },
+    "sawMowedSelectors": [
+      ".tile--mowed",
+      ".tile--mowed-2",
+      ".tile--mowed-3",
+      ".tile--mowed-4",
+      "[data-theme=halloween] .tile--mowed",
+      "[data-theme=halloween] .tile--mowed-2",
+      "[data-theme=halloween] .tile--mowed-3",
+      "[data-theme=inverted] .tile--mowed"
+    ],
+    "rockSprite": "url(\"http://localhost:4188/tiles/halloween/rock1.png\")",
+    "tallSprite": "url(\"http://localhost:4188/tiles/halloween/tallgrass1.png\")"
+  }
+}

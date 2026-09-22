@@ -1,0 +1,218 @@
+{
+  "source": "Algorithm/Mowkoban 2.0.nb, subsection \"Halloween Level\" ($MowEditedLevel)",
+  "subject": "A jack-o-lantern: cut corners round the pumpkin, rocks form two eyes and a toothy grin.",
+  "level": {
+    "size": {
+      "rows": 12,
+      "cols": 12
+    },
+    "grid": [
+      [
+        "Mowed",
+        "TallGrass",
+        "TallGrass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "TallGrass",
+        "Rock",
+        "Rock"
+      ],
+      [
+        "TallGrass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Rock"
+      ],
+      [
+        "Grass",
+        "Grass",
+        "Rock",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Rock",
+        "Grass",
+        "Grass"
+      ],
+      [
+        "Grass",
+        "Grass",
+        "Rock",
+        "Rock",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Rock",
+        "Rock",
+        "Grass",
+        "Grass"
+      ],
+      [
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass"
+      ],
+      [
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass"
+      ],
+      [
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass"
+      ],
+      [
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass"
+      ],
+      [
+        "Grass",
+        "Grass",
+        "Rock",
+        "Rock",
+        "Grass",
+        "Rock",
+        "Rock",
+        "Grass",
+        "Rock",
+        "Rock",
+        "Grass",
+        "Grass"
+      ],
+      [
+        "Grass",
+        "Grass",
+        "Grass",
+        "Rock",
+        "Rock",
+        "Rock",
+        "Rock",
+        "Rock",
+        "Rock",
+        "Grass",
+        "Grass",
+        "Grass"
+      ],
+      [
+        "Rock",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Rock"
+      ],
+      [
+        "Rock",
+        "Rock",
+        "TallGrass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "Grass",
+        "TallGrass",
+        "Rock",
+        "Rock"
+      ]
+    ],
+    "start": {
+      "row": 0,
+      "col": 0
+    },
+    "fences": [
+      [
+        {
+          "row": 0,
+          "col": 5
+        },
+        {
+          "row": 0,
+          "col": 6
+        }
+      ],
+      [
+        {
+          "row": 1,
+          "col": 5
+        },
+        {
+          "row": 1,
+          "col": 6
+        }
+      ]
+    ]
+  },
+  "route": {
+    "directions": "RDLRLRURDURRRDLLDRDDLDRDLDLULURULUULDDDDDRDLDRRLDRDRLRURDRURDRURDRUDURULRRULURUUULURULULUDULDDLUULDDLDRRDLLDRRRURDRDLDLULDDULULDLD",
+    "moves": 130
+  },
+  "verifiedAgainstEngine": {
+    "illegalSteps": 0,
+    "completesBoard": true,
+    "unmowedRemaining": 0,
+    "wastedMoves": 8,
+    "optimalLowerBound": 122,
+    "note": "Route is legal and completes the lawn. 130 moves against a 122 lower bound, so this board has NO perfect route -- see issue #61."
+  }
+}
