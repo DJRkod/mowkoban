@@ -16,6 +16,10 @@
 import { render } from 'solid-js/web';
 import { App } from '../app';
 import { bootTheme } from '../styles/season';
+/* The bench never imports main.tsx (bench-side-effects.test.ts pins that), so
+ * registration has to be reached here too — otherwise the theme is absent from
+ * the one production-mode surface someone would open on a phone for R23. */
+import '../styles/theme-halloween';
 import { Denied } from './Denied';
 import { installFakeBackend, scenarioFromSearch } from './fakeBackend';
 import { installFakeStorage } from './fakeStorage';
