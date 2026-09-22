@@ -134,6 +134,8 @@ One of the named art positions a Theme fills — a tile state, a fence edge, a f
 
 Slots come in two kinds, and the difference decides what a partial theme means. A **position-semantic** slot carries exactly one meaning — the fence hugging the left edge, the mower facing up — so there is no second drawing of it, every theme must supply all of them, and registration is refused by name when one is missing. A **variant-bearing** slot is one of several interchangeable drawings of the same tile state, and how many exist is each theme's own declaration: a theme offering three mowed drawings where another offers four is complete, not partial. What registration enforces there is honesty rather than completeness — a declared count with no art behind it is refused.
 
+Slots are not all the same kind of thing, and the difference decides what a Theme may vary. A *position-semantic* slot has one meaning that no other slot can serve — a fence's top half, the mower facing left — so every Theme owes exactly one of each. A *variant* slot is one of several interchangeable drawings of the same tile state, picked per cell to break up large flat areas, so how many a Theme provides is a property of that Theme's art rather than a fact about the game. Nothing is canonical about the original Theme having four mowed tiles and two rocks; that is simply what it happened to be drawn with. The count is currently a single global shared by every Theme, which is why a differently-shaped art set cannot yet be registered.
+
 ## Puzzle Supply
 
 ### Bank
@@ -168,6 +170,8 @@ The weekly refit of the difficulty model against recorded results, which then re
 The rolling window of upcoming dates whose puzzle files are published to the CDN ahead of time. The nightly publish job tops the Horizon up and verifies it; a gap in the Horizon is a failure, not a backlog. Publishing ahead is safe because the edge date-gate keeps a date's file unfetchable until its Release instant.
 
 A date that enters the Horizon is frozen: its published file is immutable, so the puzzle it serves can never change afterward. The freeze begins when the file is uploaded, not when the date is marked published — a publish interrupted between those two steps leaves a date effectively frozen without carrying the mark. Anything that rewrites future dates therefore treats the whole window as untouchable rather than trusting the mark.
+
+Keeping rewrites out has a second consequence that is easy to miss: it left the publishing job as the only thing writing to dates inside the window. So the obligation runs both ways. A process that deliberately writes inside the Horizon inherits the job of checking what is already writing there, because every writer that predates it was built expecting to be alone.
 
 ### Reassignment
 Rewriting the levels already assigned to future dates so they match a changed size rule — distinct from assignment, which only fills empty dates and never overwrites one. A Reassignment swaps a date's level for one drawn from the correct size's Pool and returns the displaced level to its own Pool as spare. Its sibling is Refresh, which rewrites dates for a different reason; both are Calendar rewrites and share the same safety rules.

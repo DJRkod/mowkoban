@@ -69,6 +69,17 @@ export interface AuthoredBoard {
   readonly directions: readonly Direction[];
   /** Length of `directions`; equals grass + 2 * tallGrass by construction. */
   readonly moves: number;
+  /**
+   * A board that exists to prove the pipeline, not to be played.
+   *
+   * Placement refuses these. Without the flag the only thing standing
+   * between a scaffolding board and a real holiday is remembering to delete
+   * it before the placement command is ever run against that date — and the
+   * placeholders below deliberately claim real dates so the corpus's
+   * one-board-per-date rule is exercised. Making them structurally
+   * unplaceable removes the class rather than the instance.
+   */
+  readonly placeholder?: true;
 }
 
 const R = 'Rock' as const;
@@ -114,6 +125,7 @@ export const CORRIDOR: AuthoredBoard = {
   },
   directions: run('R', 6),
   moves: 6,
+  placeholder: true,
 };
 
 /**
@@ -161,6 +173,7 @@ export const HOLLOW: AuthoredBoard = {
     ...run('U', 2), // (3,1),(2,1)   up the inner left
   ],
   moves: 31,
+  placeholder: true,
 };
 
 /** Every authored board, in no particular order. The suite asserts this is

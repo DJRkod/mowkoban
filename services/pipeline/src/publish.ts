@@ -93,10 +93,14 @@ export async function runPublish(deps: PipelineDeps, opts: PublishOpts): Promise
      * silently reverted, and because the condition only asks about
      * `publishedAt` it still held, so there was no failure to react to.
      *
-     * Nothing wrote a day item inside the publish horizon until placement
-     * existed: the rewrite engine fences the horizon off deliberately. That
-     * is why this never lost anything and why it has to change in the same
-     * unit that introduces the first writer which can race it. */
+     * Nothing had ever MUTATED a day item inside the publish horizon, which
+     * is why this never lost anything. The rewrite engine fences the horizon
+     * off deliberately; `assign` writes in there but only ever creates.
+     * `recalibrate` is the exception that proves the rule — it walks
+     * unpublished days from today+1 and Puts whole items under this same
+     * condition, and is held out only by never having run (issue #51). So
+     * this had to change in the same unit that introduced the first writer
+     * which can actually race it. */
     await send(
       deps.bank,
       new UpdateCommand({

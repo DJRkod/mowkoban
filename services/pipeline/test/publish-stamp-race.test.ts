@@ -8,9 +8,11 @@
  * old value, and because the condition only ever asked about `publishedAt`,
  * it still held: no cancellation, no error, nothing to react to.
  *
- * WHY IT HAD NEVER BITTEN. Nothing wrote a day item inside the publish
- * horizon. `rewriteCalendar` fences the horizon off explicitly, so every
- * other writer stayed outside it and the lost update had no second party.
+ * WHY IT HAD NEVER BITTEN. Nothing had ever mutated a day item inside the
+ * publish horizon. `rewriteCalendar` fences the horizon off explicitly;
+ * `assign` writes in there but only creates; `recalibrate` would mutate in
+ * there but has never run (issue #51). So the lost update had no second
+ * party.
  * Placing a hand-authored board is the first operation that writes inside
  * that window, which is what turns a latent bug into a reachable one — and
  * why this test lives beside that unit rather than with publish's own.

@@ -32,8 +32,8 @@ export const REWRITE_FLAGS: readonly string[] = [
 
 export const USAGE =
   'usage: cli.ts <generate|assign-calendar|publish|verify|depth-report|recalibrate|' +
-  'reassign-calendar|refresh-calendar|all> [flags]\n' +
+  'reassign-calendar|refresh-calendar|place-authored|all> [flags]\n' +
   'flags: --dry-run --count N --seed N --size N --years X --start YYYY-MM-DD --min-days N ' +
-  '--min-results N --today YYYY-MM-DD --table T --bucket B\n' +
+  '--min-results N --today YYYY-MM-DD --date YYYY-MM-DD --board NAME --table T --bucket B\n' +
   `note: for ${[...REAL_CLIENT_DRY_RUN].join(' and ')}, --dry-run is a read-only pass over ` +
   'the REAL table (zero writes), not the in-memory-fake swap the other commands use';
