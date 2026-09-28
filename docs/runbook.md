@@ -1019,12 +1019,11 @@ proof was wrong or the wrong number was transcribed.
    A timed-out solve reports a lower bound instead, which is how a wrong number
    gets carried in the first place.
 
-   **That notebook is not in the repository.** It is a 620 KB Mathematica file
-   kept out of version control and held by the maintainer; only the older
-   `Algorithm/Mowkoban.nb` is tracked, and it has no exact solver. So this step
-   needs both the notebook and a Mathematica licence — if you do not have them,
-   you cannot compute the true optimum here, and the honest interim action is
-   step 3's stop-gap rather than a guessed number.
+   The notebook is tracked, alongside the older `Algorithm/Mowkoban.nb` which
+   has no exact solver — so the file is here, but this step still needs a
+   Mathematica licence to run it. Without one you cannot compute the true
+   optimum, and the honest interim action is step 3's stop-gap rather than a
+   guessed number.
 3. **Leave the live date alone.** Do not try to correct the number while the
    date is current. Two reasons, and the first is not negotiable: an authored
    board cannot be changed from an hour before its release onwards —
