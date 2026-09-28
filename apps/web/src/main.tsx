@@ -3,6 +3,11 @@ import { render } from 'solid-js/web';
 import { App } from './app';
 import { reportBoot } from './analytics';
 import { bootTheme } from './styles/season';
+/* A real production theme, so a plain top-level import rather than the dev-only
+ * dynamic one below. Importing IS registering, and it must happen before
+ * bootTheme() so a stored 'halloween' choice — or its activation date — resolves
+ * against a registry that already carries it. */
+import './styles/theme-halloween';
 
 // U17 boot analytics: detect a share-link landing (?s=share) before anything
 // reads the URL, then always fire the visit beacon (fire-and-forget).

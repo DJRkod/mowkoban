@@ -27,6 +27,20 @@ export function sharedE2eConfig(port: number) {
       baseURL: `http://localhost:${port}`,
       serviceWorkers: 'block',
       permissions: ['clipboard-read', 'clipboard-write'],
+      /* Pin the browser timezone (KTD10). Puzzles release at one global instant
+       * (midnight US Central) while several surfaces read the viewer's own date,
+       * so an unpinned suite is green on one machine and red on another, at
+       * random. The unit suite has pinned TZ since the fixed-release change; the
+       * browser suite never did, and a rollover defect shipped through that gap.
+       *
+       * Deliberately WEST of Central, so the puzzle date and the viewer's own
+       * calendar date genuinely diverge every evening here. A test claiming to
+       * observe that divergence can then actually observe it.
+       *
+       * It lives in the SHARED config, not in playwright.config.ts, because that
+       * config carries `testIgnore: ['**\/theme.spec.ts', ...]` — putting the pin
+       * there would leave the very specs it exists for running unpinned. */
+      timezoneId: 'America/Los_Angeles',
     },
     projects: [
       {
