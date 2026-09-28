@@ -40,6 +40,33 @@ function realBoard(name: string, date: string): AuthoredBoard {
     level: HOLLOW.level,
     directions: HOLLOW.directions,
     moves: HOLLOW.moves,
+    optimalMoves: HOLLOW.optimalMoves,
+  };
+}
+
+/**
+ * A board with no perfect route: a 1x3 line started in the middle.
+ *
+ * Both ends must be reached and the only way between them is back through the
+ * centre, so every completing route steps on an already-mowed tile exactly
+ * once. The floor is 2 and the optimum is 3. Before the perfection setting
+ * existed this shape could not be placed at all, which is the whole point of
+ * exercising it here rather than relying on the corpus.
+ */
+function imperfectBoard(name: string, date: string): AuthoredBoard {
+  return {
+    name,
+    date,
+    subject: 'A line started in the middle -- no route mows it without retracing.',
+    level: {
+      size: { rows: 1, cols: 3 },
+      grid: [['Grass', 'Mowed', 'Grass']],
+      start: { row: 0, col: 1 },
+      fences: [],
+    },
+    directions: ['L', 'R', 'R'],
+    moves: 3,
+    optimalMoves: 3,
   };
 }
 
@@ -102,6 +129,56 @@ describe('place-authored', () => {
       expect(after['bucket']).toBeUndefined();
       // The displaced board returns to the pool, available to another date.
       expect(raw(bank, poolKeyOf)['scheduled']).toBeUndefined();
+    });
+  });
+
+  it('places a board whose best route retraces a step', async () => {
+    // The capability this feature exists for. Nothing about the placement path
+    // changes for such a board: it displaces the pool board and records the
+    // same provenance as any other authored day.
+    const { deps, bank } = await seed();
+
+    await withBoard(imperfectBoard('retracer', FAR_DATE), async () => {
+      const report = await runAuthoredCalendar(deps, {
+        date: FAR_DATE,
+        boardName: 'retracer',
+        action: 'place',
+        nowMs: NOW,
+      });
+      expect(report.outcome).toBe('placed');
+
+      const after = raw(bank, FAR_DATE);
+      expect(after['provenance']).toBe('authored');
+      expect(after['authoredName']).toBe('retracer');
+      // The stored optimum is the route's length, above the 2-move floor --
+      // this is the number the referee will score every player against.
+      expect(after['moves']).toBe(3);
+      expect(after['optimalMoves']).toBe(3);
+    });
+  });
+
+  it('refuses a board whose stored optimum is below its route length', async () => {
+    // The unproven-optimum shape: the solver reported a lower bound it never
+    // reached. Placing it would score the whole day against a number no route
+    // achieves, so it is refused on validity, not on imperfection.
+    const { deps, bank } = await seed();
+    const before = raw(bank, FAR_DATE);
+
+    const unproven: AuthoredBoard = {
+      ...realBoard('unproven', FAR_DATE),
+      optimalMoves: HOLLOW.moves - 1,
+    };
+
+    await withBoard(unproven, async () => {
+      const report = await runAuthoredCalendar(deps, {
+        date: FAR_DATE,
+        boardName: 'unproven',
+        action: 'place',
+        nowMs: NOW,
+      });
+      expect(report.outcome).toBe('refusedInvalidBoard');
+      // Refused means nothing was written: the day still holds its pool board.
+      expect(raw(bank, FAR_DATE)).toEqual(before);
     });
   });
 

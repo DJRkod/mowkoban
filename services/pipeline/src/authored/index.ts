@@ -7,19 +7,25 @@
  *
  * WHY BOARD AND ROUTE TRAVEL TOGETHER. The generator builds a level FROM
  * its solution (`packages/game-core/src/generate/generate.ts`), so nothing
- * in this repo can solve a board. An authored board is admissible only if
- * some route mows every grass tile exactly once and every tall-grass tile
- * exactly twice with no re-crossing; the author supplies that route and the
- * validator replays it. The optimal count is then `grass + 2 * tallGrass`,
- * a floor no route can beat, so a replayed perfect run is provably optimal
- * and no solver is required.
+ * in this repo can solve a board. The author supplies the route; the
+ * validator replays it and proves it is legal and completes the lawn.
  *
- * That bound is also a constraint on what can be DRAWN. A shape whose only
- * solutions traverse a corridor more than its tile cost -- a narrow neck
- * between two lobes, tall grass on a dead end -- is a perfectly good puzzle
- * that cannot ship here. Without a solver the author cannot tell "this is
- * unsolvable" from "I have not found it yet", so authoring is redraw until
- * the suite goes green.
+ * WHY THE OPTIMAL COUNT TRAVELS TOO. Replaying a route proves it works. It
+ * cannot prove no shorter route exists -- that is a search, and this repo
+ * does not have one. A drawn shape need not admit a route that mows every
+ * grass tile once and every tall-grass tile twice, so `grass + 2 *
+ * tallGrass` is a floor the true optimum may sit above, and on such a board
+ * the floor is not the number a player should be scored against. So
+ * `optimalMoves` carries the figure an external solver proved
+ * (`Algorithm/Mowkoban 2.0.nb`), and the validator checks it equals the
+ * route's length: the route shipped here IS the best one, so a mismatch
+ * means the number was never proven.
+ *
+ * WHAT CAN BE DRAWN. Anything legal and completable. A shape whose only
+ * solutions retrace a corridor -- a narrow neck between two lobes, tall
+ * grass on a dead end -- used to be unshippable here, because the validator
+ * required a route with no wasted step. It no longer does: the wasted steps
+ * are simply part of that board's optimum.
  */
 import type { Cell, Direction, Level } from '@mowkoban/game-core/engine';
 
@@ -67,8 +73,21 @@ export interface AuthoredBoard {
   readonly level: Level;
   /** The route that solves it, from `level.start`. */
   readonly directions: readonly Direction[];
-  /** Length of `directions`; equals grass + 2 * tallGrass by construction. */
+  /** Length of `directions`. */
   readonly moves: number;
+  /**
+   * The fewest moves anyone can finish this board in, as proved by the
+   * external solver -- NOT derived here, and not `grass + 2 * tallGrass`,
+   * which is only a floor. This is the number the referee scores every
+   * player against, so it is the single most consequential field in this
+   * file.
+   *
+   * It must equal `moves`: the route shipped alongside it is the proven-best
+   * one. The validator enforces that, which is what catches a board whose
+   * optimum the solver never actually proved -- the notebook reports a
+   * lower figure than the achieved route in exactly that case.
+   */
+  readonly optimalMoves: number;
   /**
    * A board that exists to prove the pipeline, not to be played.
    *
@@ -125,6 +144,8 @@ export const CORRIDOR: AuthoredBoard = {
   },
   directions: run('R', 6),
   moves: 6,
+  // Perfect by inspection: six grass tiles, six moves, no tile entered twice.
+  optimalMoves: 6,
   placeholder: true,
 };
 
@@ -173,6 +194,8 @@ export const HOLLOW: AuthoredBoard = {
     ...run('U', 2), // (3,1),(2,1)   up the inner left
   ],
   moves: 31,
+  // Perfect by inspection: 31 grass tiles, 31 moves, spiral never re-crosses.
+  optimalMoves: 31,
   placeholder: true,
 };
 
