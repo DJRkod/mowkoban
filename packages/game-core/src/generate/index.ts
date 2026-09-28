@@ -14,5 +14,6 @@ export {
 export {
   validateLevel,
   type ValidatableLevel,
+  type ValidateOptions,
   type ValidationResult,
 } from '../validate.js';
