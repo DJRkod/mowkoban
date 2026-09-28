@@ -230,6 +230,7 @@ export function registerCounterRoutes(router: Router<CounterDeps>): void {
         archiveStandingsOpens: num(archiveOpen, 'count'),
         plays,
         signedInPlays: num(agg, 'signedInCount'),
+        belowOptimalRuns: num(agg, 'belowOptimalCount'),
         ...(plays > 0
           ? { avgOverOptimal: Math.round((num(agg, 'deviationSum') / plays) * 100) / 100 }
           : {}),
@@ -269,6 +270,7 @@ export function renderOwnerStatsHtml(stats: OwnerStatsResponse): string {
   <td>${d.plays}</td>
   <td>${d.signedInPlays}</td>
   <td>${d.avgOverOptimal === undefined ? '—' : `+${d.avgOverOptimal}`}</td>
+  <td>${d.belowOptimalRuns === 0 ? '—' : `<strong>${d.belowOptimalRuns}</strong>`}</td>
   <td>${d.day2Returns}</td>
   <td>${d.shareTaps}</td>
   <td>${d.archiveStandingsOpens}</td>
@@ -292,9 +294,13 @@ Totals: <strong>${total((d) => d.plays)}</strong> plays
 <strong>${total((d) => d.day2Returns)}</strong> day-2 returns,
 <strong>${total((d) => d.shareTaps)}</strong> share taps,
 <strong>${total((d) => d.archiveStandingsOpens)}</strong> archive standings opens,
-<strong>${stats.flaggedResults}</strong> flagged results.</p>
+<strong>${stats.flaggedResults}</strong> flagged results,
+<strong>${total((d) => d.belowOptimalRuns)}</strong> runs below a stated optimum.</p>
+<p>A run below a stated optimum means that date's stored best is wrong and
+everyone who played it afterwards was scored against a number no route needs.
+Any figure above zero is a board to correct, not a statistic to watch.</p>
 <table>
-<thead><tr><th>Date</th><th>Plays</th><th>Signed-in</th><th>Avg over optimal</th><th>Day-2 returns</th><th>Share taps</th><th>Archive opens</th></tr></thead>
+<thead><tr><th>Date</th><th>Plays</th><th>Signed-in</th><th>Avg over optimal</th><th>Below optimum</th><th>Day-2 returns</th><th>Share taps</th><th>Archive opens</th></tr></thead>
 <tbody>
 ${rows}
 </tbody>

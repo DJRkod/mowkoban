@@ -443,8 +443,8 @@ describe("jobs stack", () => {
     expect(expressions.every((e) => e.startsWith("cron("))).toBe(true);
   });
 
-  it("has bank-depth, publish-failure, billing, route-upload, and 11 pool-spare alarms", () => {
-    templates.jobs.resourceCountIs("AWS::CloudWatch::Alarm", 15);
+  it("has bank-depth, publish-failure, billing, route-upload, below-optimal, and 11 pool-spare alarms", () => {
+    templates.jobs.resourceCountIs("AWS::CloudWatch::Alarm", 16);
     // One spare-pool alarm per size bucket (0..6 weekdays, 7..10 the extra
     // Sunday sizes 13x13..16x16), <=10 threshold, missing data breaches.
     for (let bucket = 0; bucket < 11; bucket++) {
@@ -482,6 +482,21 @@ describe("jobs stack", () => {
       ComparisonOperator: "GreaterThanThreshold",
       TreatMissingData: "notBreaching",
     });
+    /* Below-optimal runs. The only correctness alarm here rather than a volume
+       one: a puzzle's stored optimum being beatable is wrong, not busy, so a
+       SINGLE datapoint is the event. Threshold 0 with GreaterThanThreshold is
+       what encodes that, and pinning it is the point -- raising the threshold
+       to "a few" would be reasonable-looking for a volume metric and silently
+       wrong for this one. NOT_BREACHING because the expected rate is zero
+       forever: a generated board's optimum is its floor and cannot be beaten,
+       so absence of data is the healthy state, not a dead emitter. */
+    templates.jobs.hasResourceProperties("AWS::CloudWatch::Alarm", {
+      Namespace: "Mowkoban",
+      MetricName: "BelowOptimalRuns",
+      Threshold: 0,
+      ComparisonOperator: "GreaterThanThreshold",
+      TreatMissingData: "notBreaching",
+    });
   });
 
   /* Leg (b) of the three an alarm needs: something must actually emit the
@@ -492,7 +507,7 @@ describe("jobs stack", () => {
      pattern no line matches yields no datapoints and an alarm that can never
      fire, which is the failure this pins. */
   it("derives the route-upload metric from the API log group", () => {
-    templates.jobs.resourceCountIs("AWS::Logs::MetricFilter", 1);
+    templates.jobs.resourceCountIs("AWS::Logs::MetricFilter", 2);
     templates.jobs.hasResourceProperties("AWS::Logs::MetricFilter", {
       /* A TERM pattern, and the assertion says so on purpose.
        *
@@ -522,6 +537,31 @@ describe("jobs stack", () => {
         Match.objectLike({
           MetricNamespace: "Mowkoban",
           MetricName: "RouteUploadRequests",
+          MetricValue: "1",
+        }),
+      ],
+    });
+  });
+
+  /* Same leg (b) for the below-optimal alarm, and it matters more here than for
+     route uploads: that metric carried real datapoints during the 2026-09-15
+     incident, so its filter is proven live. This one's expected rate is zero
+     forever, which means production will never demonstrate that the pattern
+     works -- a filter watching the wrong log group, or matching a term the API
+     never logs, would look exactly like the healthy state it is supposed to
+     represent. The synth assertion is the only routine evidence there is.
+     `below-optimal-run` is asserted as the event the API really logs in
+     services/api/test/score.test.ts. */
+  it("derives the below-optimal metric from the API log group", () => {
+    templates.jobs.hasResourceProperties("AWS::Logs::MetricFilter", {
+      FilterPattern: '"below-optimal-run"',
+      LogGroupName: Match.objectLike({
+        "Fn::ImportValue": Match.stringLikeRegexp("MowkobanApi.*ApiFnLogs"),
+      }),
+      MetricTransformations: [
+        Match.objectLike({
+          MetricNamespace: "Mowkoban",
+          MetricName: "BelowOptimalRuns",
           MetricValue: "1",
         }),
       ],

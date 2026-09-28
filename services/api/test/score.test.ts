@@ -129,7 +129,7 @@ interface Harness {
   clock: { now: number };
 }
 
-function makeHarness(): Harness {
+function makeHarness(opts: { log?: ReturnType<typeof createLogger> } = {}): Harness {
   const ddb = new FakeDdb();
   ddb.addTable('users', { pk: 'userId' });
   ddb.addTable('sessions', { pk: 'sessionId', indexes: [{ name: 'byUserId', pk: 'userId' }] });
@@ -147,7 +147,7 @@ function makeHarness(): Harness {
     config,
     ddb,
     verifier: stubVerifier,
-    log: createLogger({ write: () => {} }),
+    log: opts.log ?? createLogger({ write: () => {} }),
     now: () => clock.now,
     mintLimiter: createMintLimiter(),
   });
@@ -372,6 +372,91 @@ describe('POST /score/submit — a run below the day\'s stated optimum', () => {
     const rows = h.ddb.items('results');
     expect(rows[0]!['moves']).toBe(SOLUTION.length);
     expect(rows[0]!['optimalMoves']).toBe(SOLUTION.length);
+  });
+
+  it('counts the run in the date\'s below-optimal tally', async () => {
+    const h = makeHarness();
+    withInflatedOptimum(h);
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+
+    const agg = h.ddb.items('counters').find((i) => i.counterId === `agg#${TODAY}`);
+    expect(agg).toMatchObject({ resultCount: 1, belowOptimalCount: 1 });
+  });
+
+  /* The tally is a VALUE on the single aggregate expression, not a branch. An
+   * ordinary run must still write the attribute as 0, and the rest of the
+   * aggregate must still increment -- a ConditionExpression or a second update
+   * would abort or skip the whole bump for every ordinary submit, which is the
+   * failure this assertion exists for. */
+  it('writes the tally as zero for an ordinary run rather than skipping the bump', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+
+    const agg = h.ddb.items('counters').find((i) => i.counterId === `agg#${TODAY}`);
+    expect(agg).toMatchObject({ resultCount: 1, belowOptimalCount: 0 });
+  });
+
+  it('does not count a run that merely matches the stated optimum', async () => {
+    // Strict inequality: matching the best route is the ordinary achievement,
+    // not evidence the stored number is wrong.
+    const h = makeHarness();
+    withInflatedOptimum(h, 0);
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+
+    const agg = h.ddb.items('counters').find((i) => i.counterId === `agg#${TODAY}`);
+    expect(agg).toMatchObject({ belowOptimalCount: 0 });
+  });
+
+  it('counts two such runs by different identities separately', async () => {
+    const h = makeHarness();
+    withInflatedOptimum(h);
+    const first = await signIn(h, 'ok:sub-1:Mo Ward');
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie: first });
+    const second = await signIn(h, 'ok:sub-2:Other Player');
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie: second });
+
+    const agg = h.ddb.items('counters').find((i) => i.counterId === `agg#${TODAY}`);
+    expect(agg).toMatchObject({ resultCount: 2, belowOptimalCount: 2 });
+  });
+
+  it('logs the affected date, and no identity alongside it', async () => {
+    const lines: Record<string, unknown>[] = [];
+    const h = makeHarness({
+      log: createLogger({ write: (line) => lines.push(line as Record<string, unknown>) }),
+    });
+    withInflatedOptimum(h);
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+
+    const emitted = lines.filter((l) => l['event'] === 'below-optimal-run');
+    expect(emitted).toHaveLength(1);
+    // The date must SURVIVE the field allowlist. Asserting only the event name
+    // would pass over a line carrying nothing, which is the defect the logger's
+    // own history records: an unlisted field is dropped silently.
+    expect(emitted[0]!['date']).toBe(TODAY);
+    // Deliberately no identity here, even though the adjacent score-recorded
+    // line carries one. A date beside an identityHash is the pairing the
+    // allowlist used to make structurally impossible.
+    expect(emitted[0]).not.toHaveProperty('identityHash');
+    expect(emitted[0]).not.toHaveProperty('userHash');
+    expect(emitted[0]).not.toHaveProperty('sessionHash');
+  });
+
+  it('logs nothing for an ordinary run', async () => {
+    const lines: Record<string, unknown>[] = [];
+    const h = makeHarness({
+      log: createLogger({ write: (line) => lines.push(line as Record<string, unknown>) }),
+    });
+    const cookie = await signIn(h);
+    await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+
+    expect(lines.filter((l) => l['event'] === 'below-optimal-run')).toHaveLength(0);
+    // The vacuity pin for the test above: this harness DOES capture submit-path
+    // lines, so an empty result there would have meant a broken sink.
+    expect(lines.filter((l) => l['event'] === 'score-recorded')).toHaveLength(1);
   });
 
   it('still refuses an incomplete route on such a day', async () => {

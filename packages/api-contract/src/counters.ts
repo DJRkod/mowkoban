@@ -43,6 +43,17 @@ export interface OwnerStatsDay {
   signedInPlays: number;
   /** Mean (moves - optimalMoves) across the date's plays; absent when 0 plays. */
   avgOverOptimal?: number;
+  /**
+   * Plays that finished in FEWER moves than the date's stored optimum, which
+   * means that stored number is wrong and everyone who played the date after
+   * the first such run was scored against it.
+   *
+   * Required and 0 when there are none, matching `archiveStandingsOpens`
+   * rather than `avgOverOptimal`: a count has a correct value at zero, so a
+   * missing item must be readable as "none" instead of as "unknown". Any
+   * non-zero value here is a defect to act on, not a statistic to watch.
+   */
+  belowOptimalRuns: number;
 }
 
 /** GET /api/v1/owner/stats — session-required, allowlisted owner sub only. */

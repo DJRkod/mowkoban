@@ -281,6 +281,51 @@ export class JobsStack extends Stack {
         "Route-upload requests exceeded the expected ceiling; POST /routes has no per-identity limit",
     }));
 
+    /* A player finished a puzzle in FEWER moves than its stored optimum.
+     *
+     * Unlike every other alarm here this is not a volume or capacity signal --
+     * it is a correctness one, and a single occurrence is the whole event.
+     * The stored number is wrong, so everyone who plays that date afterwards is
+     * scored against a figure no route needs, and the score already recorded
+     * for the early finishers is not rescored (the board's number is corrected
+     * going forward, not retroactively). That makes the window between the
+     * first such run and someone noticing the only thing anyone can shorten,
+     * which is why this pages rather than waiting on the owner stats page.
+     *
+     * Reachable at all only because authored boards carry an externally proved
+     * optimum rather than deriving one; a generated board's optimum is its
+     * floor and cannot be beaten. So the expected rate is zero, forever, and
+     * threshold 0 with NOT_BREACHING is the honest encoding: fire on the first
+     * datapoint, stay silent while the metric is absent.
+     *
+     * A TERM match for the same reasons as RouteUploadFilter above -- correct
+     * whether or not the stored event is valid JSON, survives any runtime
+     * prefix, and `below-optimal-run` appears nowhere else in the API's output.
+     * Verify the pattern against a REAL line pulled from the log group, with a
+     * control line that must not match, before trusting it:
+     *
+     *   aws logs test-metric-filter --filter-pattern '"below-optimal-run"' --log-event-messages '<a real prefixed line>' '<a line that must NOT match>'
+     */
+    const belowOptimalRuns = new logs.MetricFilter(this, "BelowOptimalRunFilter", {
+      logGroup: props.apiLogGroup,
+      metricNamespace: "Mowkoban",
+      metricName: "BelowOptimalRuns",
+      filterPattern: logs.FilterPattern.literal('"below-optimal-run"'),
+      metricValue: "1",
+    });
+    notify(new cloudwatch.Alarm(this, "BelowOptimalRunAlarm", {
+      metric: belowOptimalRuns.metric({
+        statistic: "Sum",
+        period: Duration.minutes(5),
+      }),
+      threshold: 0,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+      alarmDescription:
+        "A player finished below a puzzle's stored optimum; that board's optimal count is wrong and needs correcting",
+    }));
+
     // Per-bucket spare-pool alarms: Monday–Saturday each serve one fixed
     // board size (6x6..11x11), and Sundays draw from five size pools by
     // month ordinal (first Sunday 12x12 ... fifth Sunday 16x16), so a
