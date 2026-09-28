@@ -25,10 +25,15 @@ import { describe, expect, it } from 'vitest';
 import { optimalLowerBound, replay } from '@mowkoban/game-core/engine';
 import type { Level, TileState } from '@mowkoban/game-core/engine';
 import { validateLevel } from '@mowkoban/game-core/generate';
+/* The extract the 31 October board was transcribed from. Imported rather than
+ * read at runtime: this package has no node types by design, and a static
+ * import makes the comparison below type-checked against the real file. */
+import extract from '../../../mockups/halloween-board/board.json';
 import {
   AUTHORED_BOARDS,
   CORRIDOR,
   HOLLOW,
+  JACK_O_LANTERN,
   MAX_AUTHORED_DIMENSION,
   MIN_AUTHORED_OPTIMAL,
   type AuthoredBoard,
@@ -75,8 +80,14 @@ describe('the authored corpus', () => {
     // A corpus that matched nothing would let every assertion below pass
     // vacuously -- the classic empty-glob green.
     expect(AUTHORED_BOARDS.length).toBeGreaterThan(0);
-    expect(AUTHORED_BOARDS).toEqual(expect.arrayContaining([CORRIDOR, HOLLOW]));
-    expect(AUTHORED_BOARDS).toHaveLength(2);
+    expect(AUTHORED_BOARDS).toEqual(expect.arrayContaining([CORRIDOR, HOLLOW, JACK_O_LANTERN]));
+    expect(AUTHORED_BOARDS).toHaveLength(3);
+  });
+
+  it('holds exactly one board for 2026-10-31, and it is not a placeholder', () => {
+    const halloween = AUTHORED_BOARDS.filter((b) => b.date === '2026-10-31');
+    expect(halloween).toEqual([JACK_O_LANTERN]);
+    expect(JACK_O_LANTERN.placeholder).toBeUndefined();
   });
 
   it('claims each date at most once', () => {
@@ -169,6 +180,57 @@ describe('the authored corpus', () => {
       return false;
     };
     expect(AUTHORED_BOARDS.some((b) => hasInteriorRock(b.level))).toBe(true);
+  });
+});
+
+describe("the 31 October jack-o'-lantern", () => {
+  /* The assertion the literals below cannot make. Mirroring or rotating the
+   * grid AND the route together preserves the move count, the wasted count, the
+   * floor, legality and completion -- every derived fact stays right while the
+   * grin lands above the eyes. Equality with the source is the only check that
+   * notices, which is why the extract is read rather than restated. */
+  it('is deep-equal to the extract it was transcribed from', () => {
+    expect(JACK_O_LANTERN.level.size).toEqual(extract.level.size);
+    expect(JACK_O_LANTERN.level.grid).toEqual(extract.level.grid);
+    expect(JACK_O_LANTERN.level.start).toEqual(extract.level.start);
+    expect(JACK_O_LANTERN.level.fences).toEqual(extract.level.fences);
+    expect(JACK_O_LANTERN.directions.join('')).toBe(extract.route.directions);
+    expect(JACK_O_LANTERN.moves).toBe(extract.route.moves);
+  });
+
+  /* Literals, not values read back from the board under test. Deriving the
+   * expected numbers from the thing being checked would make this pass for any
+   * board at all. */
+  it('replays to exactly the facts the extract recorded', () => {
+    const result = replay(JACK_O_LANTERN.level, [...JACK_O_LANTERN.directions]);
+    expect(result.legal).toBe(true);
+    expect(result.complete).toBe(true);
+    expect(result.moves).toBe(130);
+    expect(result.wasted).toBe(8);
+    expect(optimalLowerBound(JACK_O_LANTERN.level)).toBe(122);
+
+    // And the extract agrees, so the two sources cannot drift apart silently.
+    expect(extract.verifiedAgainstEngine.illegalSteps).toBe(0);
+    expect(extract.verifiedAgainstEngine.completesBoard).toBe(true);
+    expect(extract.verifiedAgainstEngine.unmowedRemaining).toBe(0);
+    expect(extract.verifiedAgainstEngine.wastedMoves).toBe(8);
+    expect(extract.verifiedAgainstEngine.optimalLowerBound).toBe(122);
+  });
+
+  /* The pin that this board is genuinely the case the feature exists for. If a
+   * future edit made it perfect, every other assertion here would still pass
+   * and the suite would silently stop covering the imperfect path. */
+  it('has no perfect route: its optimum sits above the floor', () => {
+    expect(JACK_O_LANTERN.optimalMoves).toBe(130);
+    expect(optimalLowerBound(JACK_O_LANTERN.level)).toBe(122);
+    expect(JACK_O_LANTERN.optimalMoves).toBeGreaterThan(
+      optimalLowerBound(JACK_O_LANTERN.level),
+    );
+  });
+
+  it('is refused as generator output, and accepted as a drawn board', () => {
+    expect(validateLevel(validatable(JACK_O_LANTERN)).valid).toBe(false);
+    expect(validateLevel(validatable(JACK_O_LANTERN), AS_AUTHORED).valid).toBe(true);
   });
 });
 

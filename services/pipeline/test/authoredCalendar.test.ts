@@ -12,7 +12,12 @@ import { runGenerate } from '../src/generate.js';
 import { runAssignCalendar } from '../src/assign.js';
 import { runPublish } from '../src/publish.js';
 import { runAuthoredCalendar, PRE_RELEASE_MARGIN_MS } from '../src/authoredCalendar.js';
-import { AUTHORED_BOARDS, HOLLOW, type AuthoredBoard } from '../src/authored/index.js';
+import {
+  AUTHORED_BOARDS,
+  HOLLOW,
+  JACK_O_LANTERN,
+  type AuthoredBoard,
+} from '../src/authored/index.js';
 import { puzzleObjectKey } from '../src/layout.js';
 import { makeDeps, raw } from './helpers.js';
 
@@ -155,6 +160,32 @@ describe('place-authored', () => {
       expect(after['moves']).toBe(3);
       expect(after['optimalMoves']).toBe(3);
     });
+  });
+
+  it("places the real jack-o'-lantern on 2026-10-31", async () => {
+    // The outcome this whole plan exists for, exercised on the actual board and
+    // the actual date rather than a fixture. The calendar has to reach that far
+    // out, which is why this test seeds its own longer horizon.
+    const made = makeDeps();
+    await runGenerate(made.deps, { count: 200, baseSeed: 909 });
+    const assigned = await runAssignCalendar(made.deps, { startDate: TODAY, days: 70 });
+    expect(assigned.shortages).toHaveLength(0);
+
+    const report = await runAuthoredCalendar(made.deps, {
+      date: JACK_O_LANTERN.date,
+      boardName: JACK_O_LANTERN.name,
+      action: 'place',
+      nowMs: NOW,
+    });
+    expect(report.outcome).toBe('placed');
+
+    const after = raw(made.bank, '2026-10-31');
+    expect(after['provenance']).toBe('authored');
+    expect(after['authoredName']).toBe('jack-o-lantern');
+    // 130, above the 122 floor: the proven optimum, carried rather than derived.
+    expect(after['moves']).toBe(130);
+    expect(after['optimalMoves']).toBe(130);
+    expect((after['level'] as { size: unknown }).size).toEqual({ rows: 12, cols: 12 });
   });
 
   it('refuses a board whose stored optimum is below its route length', async () => {

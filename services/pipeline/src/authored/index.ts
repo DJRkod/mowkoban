@@ -104,6 +104,7 @@ export interface AuthoredBoard {
 const R = 'Rock' as const;
 const M = 'Mowed' as const;
 const G = 'Grass' as const;
+const T = 'TallGrass' as const;
 
 /** `dir` repeated `n` times. Authoring routes by hand is error-prone; runs
  * are the part most likely to be miscounted, so they are built rather than
@@ -114,6 +115,24 @@ function run(dir: Direction, n: number): Direction[] {
 
 function cell(row: number, col: number): Cell {
   return { row, col };
+}
+
+/**
+ * Split a route written as one string into directions.
+ *
+ * A long route with no repeated runs is all transcription risk, and writing it
+ * twice -- once as a string and once as a hand-grouped array -- would be a
+ * second place for it to be wrong. This refuses any character that is not a
+ * direction rather than casting, so a typo in a 130-character literal fails
+ * loudly at module load instead of becoming a silently illegal move.
+ */
+function route(s: string): Direction[] {
+  return [...s].map((c) => {
+    if (c !== 'U' && c !== 'D' && c !== 'L' && c !== 'R') {
+      throw new Error(`authored route contains ${JSON.stringify(c)}, which is not a direction`);
+    }
+    return c;
+  });
 }
 
 /* ------------------------------------------------------------------ *
@@ -168,8 +187,11 @@ export const CORRIDOR: AuthoredBoard = {
  */
 export const HOLLOW: AuthoredBoard = {
   name: 'hollow',
-  date: '2026-10-31',
-  subject: 'A square field with a hollow centre -- placeholder for the Halloween board.',
+  // Held 2026-10-31 until the real jack-o'-lantern below was ready. Moved to a
+  // far Halloween rather than deleted: placement's placeholder refusal needs a
+  // live fixture, and this is the board that exercises it.
+  date: '2027-10-31',
+  subject: 'A square field with a hollow centre -- the interior-obstacle placeholder.',
   level: {
     size: { rows: 6, cols: 6 },
     grid: [
@@ -199,7 +221,85 @@ export const HOLLOW: AuthoredBoard = {
   placeholder: true,
 };
 
+/* ------------------------------------------------------------------ *
+ * REAL BOARDS.
+ * ------------------------------------------------------------------ */
+
+/**
+ * The 31 October board: a jack-o'-lantern.
+ *
+ *   M T T . . . . . . T # #     M  start (already mowed)
+ *   T . . . . . . . . . . #     .  grass
+ *   . . # . . . . . . # . .     T  tall grass
+ *   . . # # . . . . # # . .     #  rock
+ *   . . . . . . . . . . . .
+ *   . . . . . . . . . . . .
+ *   . . . . . . . . . . . .
+ *   . . . . . . . . . . . .
+ *   . . # # . # # . # # . .
+ *   . . . # # # # # # . . .
+ *   # . . . . . . . . . . #
+ *   # # T . . . . . . T # #
+ *
+ * The cut corners round the pumpkin, the rocks in rows 2-3 are its eyes, the
+ * band in rows 8-9 is a toothy grin, and the fence pair at the top reads as
+ * the stem. 12x12: 110 grass, 6 tall grass, 27 rock.
+ *
+ * THIS BOARD HAS NO PERFECT ROUTE, and is the reason the validator gained a
+ * perfection setting. Its floor is 110 + 2 * 6 = 122; its best route is 130
+ * moves, retracing 8 of them. The 130 is not derived here -- it is the figure
+ * the notebook's exact solver proved (`Algorithm/Mowkoban 2.0.nb`, subsection
+ * "Halloween Level"), carried as `optimalMoves`.
+ *
+ * Grid, start, fences and route are transcribed from
+ * `mockups/halloween-board/board.json`, which also records the engine replay
+ * that verified them. `authored.test.ts` asserts this board is deep-equal to
+ * that extract: a mirrored or rotated transcription would preserve the move
+ * count, the wasted count and the floor while putting the grin above the eyes,
+ * so equality with the source is the only check that catches it.
+ *
+ * The face reads as a picture only under the Halloween theme, whose rocks butt
+ * flush together; the default theme draws separate boulders with gaps and the
+ * silhouette scatters. 31 October applies that theme to everyone.
+ */
+export const JACK_O_LANTERN: AuthoredBoard = {
+  name: 'jack-o-lantern',
+  date: '2026-10-31',
+  subject: "A jack-o'-lantern: cut corners round the pumpkin, rocks form two eyes and a toothy grin.",
+  level: {
+    size: { rows: 12, cols: 12 },
+    grid: [
+      [M, T, T, G, G, G, G, G, G, T, R, R],
+      [T, G, G, G, G, G, G, G, G, G, G, R],
+      [G, G, R, G, G, G, G, G, G, R, G, G],
+      [G, G, R, R, G, G, G, G, R, R, G, G],
+      [G, G, G, G, G, G, G, G, G, G, G, G],
+      [G, G, G, G, G, G, G, G, G, G, G, G],
+      [G, G, G, G, G, G, G, G, G, G, G, G],
+      [G, G, G, G, G, G, G, G, G, G, G, G],
+      [G, G, R, R, G, R, R, G, R, R, G, G],
+      [G, G, G, R, R, R, R, R, R, G, G, G],
+      [R, G, G, G, G, G, G, G, G, G, G, R],
+      [R, R, T, G, G, G, G, G, G, T, R, R],
+    ],
+    start: cell(0, 0),
+    fences: [
+      [cell(0, 5), cell(0, 6)],
+      [cell(1, 5), cell(1, 6)],
+    ],
+  },
+  directions: route(
+    'RDLRLRURDURRRDLLDRDDLDRDLDLULURULUULDDDDDRDLDRRLDRDRLRURDRURDRURDRUDUR' +
+      'ULRRULURUUULURULULUDULDDLUULDDLDRRDLLDRRRURDRDLDLULDDULULDLD',
+  ),
+  moves: 130,
+  // Proved by the notebook's integer program, not derived from the board. The
+  // floor is 122; this sits 8 above it, which is what makes the board legal
+  // here and what the referee scores every player against.
+  optimalMoves: 130,
+};
+
 /** Every authored board, in no particular order. The suite asserts this is
  * non-empty -- an index that matched nothing would let an empty corpus pass
  * as a green gate. */
-export const AUTHORED_BOARDS: readonly AuthoredBoard[] = [CORRIDOR, HOLLOW];
+export const AUTHORED_BOARDS: readonly AuthoredBoard[] = [CORRIDOR, HOLLOW, JACK_O_LANTERN];
