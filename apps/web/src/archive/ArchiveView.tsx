@@ -29,6 +29,7 @@ import type { ResultListEntry } from '@mowkoban/api-contract';
 import { AttemptFlow } from '../attempt/AttemptFlow';
 import { currentPuzzleDate } from '../attempt/date';
 import { recoverOwnRoutes } from '../attempt/routeRecovery';
+import { shownScore } from '../attempt/share';
 import { fetchSignedIn } from '../leaderboard/api';
 import { useCurrentRoute } from '../router';
 import { fetchResults } from './api';
@@ -132,7 +133,9 @@ const ArchiveList: Component = () => {
                   >
                     {(r) => (
                       <span class="archive__result">
-                        +{r.moves - r.optimalMoves}
+                        {/* Clamped: a run that beat the stored optimum must
+                            not render `+-1` here either. */}
+                        +{shownScore(r.moves, r.optimalMoves).over}
                         <Show when={r.beta}>
                           {' '}
                           <span class="archive__beta">beta</span>

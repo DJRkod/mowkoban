@@ -361,9 +361,15 @@ async function bumpAggregate(
         // applies ONLY to this new attribute — `:dev` above stays uncapped
         // because GET /owner/stats reads deviationSum and R8/AE7 require its
         // meaning unchanged.
+        /* Floored at zero as well as capped above. A run BELOW the stated
+         * optimum contributes a negative deviation otherwise, dragging the
+         * player-facing all-player average below zero -- a figure no player
+         * could interpret, on a surface that is supposed to answer "how did
+         * everyone do". The uncapped `:dev` above stays unfloored on purpose:
+         * that one is the operator's signal (KTD6). */
         ':onTimeDev': row.late
           ? 0
-          : Math.min(row.moves - row.optimalMoves, MAX_COUNTED_DEVIATION),
+          : Math.max(0, Math.min(row.moves - row.optimalMoves, MAX_COUNTED_DEVIATION)),
       },
       // KTD7: the increment already happens inside this request, so returning
       // the updated item gives the submit response its post-bump totals for

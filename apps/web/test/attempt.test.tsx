@@ -1944,6 +1944,86 @@ describe('own route capture (R13 / KTD1)', () => {
   });
 });
 
+/* ---- U6: a run that came in below the day's stated optimum -------------- */
+
+/**
+ * Reachable only on a hand-authored board, whose optimum is carried from an
+ * external solver rather than being a floor the board cannot beat. The raw
+ * figures render as a contradiction -- `+-1  2 moves · optimal 3` -- so both
+ * are clamped together (see shownScore in src/attempt/share).
+ */
+describe('a score below the stated optimum (R12, KTD7)', () => {
+  const beaten = { date: DATE, moves: 2, optimalMoves: 3, wasted: 0, timeMs: 130000, late: false };
+
+  it('shows +0 and brings the stated best down to the player\'s own count', async () => {
+    resultResponse = beaten;
+    const r = renderFlow();
+    const recap = await r.findByTestId('attempt-recap');
+    const score = recap.querySelector('.attempt__score')!;
+
+    expect(score.textContent).toContain('+0');
+    expect(score.textContent).not.toContain('+-');
+    // The real move count is never clamped -- it is the one figure that is theirs.
+    expect(score.textContent).toMatch(/2\s*moves/);
+    expect(score.textContent).toMatch(/optimal\s*2/);
+    // The stated 3 must not appear beside a 2-move run.
+    expect(score.textContent).not.toContain('3');
+  });
+
+  /* The non-vacuity pin. Without it, clamps that returned 0 and the player's
+   * own moves unconditionally would satisfy every assertion above. */
+  it('leaves an ordinary result alone', async () => {
+    resultResponse = { date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 130000, late: false };
+    const r = renderFlow();
+    const recap = await r.findByTestId('attempt-recap');
+    const score = recap.querySelector('.attempt__score')!;
+
+    expect(score.textContent).toContain('+1');
+    expect(score.textContent).toMatch(/3\s*moves/);
+    expect(score.textContent).toMatch(/optimal\s*2/);
+  });
+
+  it('clamps the share card as well as the screen', async () => {
+    resultResponse = beaten;
+    const r = renderFlow();
+    await r.findByTestId('attempt-recap');
+    fireEvent.click(r.getByRole('button', { name: /copy share card/i }));
+    await vi.waitFor(() => expect(clipboardWrites).toHaveLength(1));
+    expect(clipboardWrites[0]).toBe(`Mowkoban ${DATE}\n+0 (2:10)\nhttps://mowkoban.com/?s=share`);
+  });
+
+  /* The replay overlay needed its BRANCH changed, not just its numbers, and it
+   * is the more reachable surface of the two: undo and restart are allowed
+   * here, so this is where a player hunting a shorter route actually finds one.
+   * With the old `===` a 2-move practice run against a stated 3 fell to the
+   * else-branch and read `+-1 over optimal 3`. */
+  it('treats a practice run under the stated optimum as the optimal route', async () => {
+    resultResponse = { date: DATE, moves: 3, optimalMoves: 3, wasted: 1, timeMs: 130000, late: false };
+    const r = renderFlow();
+    await r.findByTestId('attempt-recap');
+    fireEvent.click(r.getByRole('button', { name: /replay/i }));
+
+    solve(); // two moves on the 1x3 board, under the stated three
+    const card = await r.findByTestId('replay-complete');
+    expect(card.textContent).toMatch(/optimal route/i);
+    expect(card.textContent).not.toContain('+-');
+    expect(card.textContent).not.toMatch(/over optimal/i);
+  });
+
+  /* The pin that `<=` did not become always-true. */
+  it('still reports a practice run above the stated optimum as over it', async () => {
+    resultResponse = { date: DATE, moves: 1, optimalMoves: 1, wasted: 0, timeMs: 130000, late: false };
+    const r = renderFlow();
+    await r.findByTestId('attempt-recap');
+    fireEvent.click(r.getByRole('button', { name: /replay/i }));
+
+    solve(); // two moves against a stated one
+    const card = await r.findByTestId('replay-complete');
+    expect(card.textContent).toMatch(/over optimal/i);
+    expect(card.textContent).toContain('+1');
+  });
+});
+
 describe('all-player average (003 U3)', () => {
   it('R7/AE6: a date with no average renders byte-identically to before this shipped', async () => {
     resultResponse = { date: DATE, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 130000, late: false };

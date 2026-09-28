@@ -96,7 +96,7 @@ import {
   type FinalPose,
   type StoredAttempt,
 } from './storage';
-import { copyText, formatClock, formatTime, shareCardText } from './share';
+import { copyText, formatClock, formatTime, shareCardText, shownScore } from './share';
 import { viewHref } from '../router';
 import { preloadAllThemeArt } from '../styles/themes';
 import './attempt.css';
@@ -857,7 +857,7 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     const r = displayResult();
     if (!r) return;
     const ok = await copyText(
-      shareCardText(props.date, r.moves - r.optimalMoves, r.timeMs, r.streak),
+      shareCardText(props.date, shownScore(r.moves, r.optimalMoves).over, r.timeMs, r.streak),
     );
     setCopied(ok);
   }
@@ -930,12 +930,15 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
 
   const ResultSummary: Component<{ testid: string; onViewBoard?: () => void }> = (p) => {
     const r = () => displayResult()!;
+    // Both figures clamped together, so a run that beat the stored optimum
+    // cannot render `+-1 ... optimal 130`. See shownScore in ./share.
+    const shown = () => shownScore(r().moves, r().optimalMoves);
     return (
       <section data-testid={p.testid} class="attempt__result">
         <p class="attempt__date">{props.date}</p>
         <p class="attempt__score">
-          <strong>+{r().moves - r().optimalMoves}</strong> {r().moves} moves · optimal{' '}
-          {r().optimalMoves}
+          <strong>+{shown().over}</strong> {r().moves} moves · optimal{' '}
+          {shown().optimal}
         </p>
         <p>Time {formatTime(r().timeMs)}</p>
         {/* Beta note ONLY from the server's wire field; when both beta and
@@ -1366,7 +1369,15 @@ const Replay: Component<{
               </p>
               <Show when={typeof props.optimalMoves === 'number'}>
                 <p>
-                  {count() === props.optimalMoves
+                  {/* `<=`, not `===`. A practice run CAN come in under the
+                      stored optimum on a hand-authored board, and replay is
+                      where that actually happens -- undo and restart are
+                      allowed here, so this is the surface a player hunting a
+                      shorter route uses. With `===` such a run fell to the
+                      else-branch and read `+0 over optimal 130` beneath a lower
+                      move count. Matching or beating the best route is the same
+                      achievement. */}
+                  {count() <= props.optimalMoves!
                     ? 'Optimal route. Perfect mow! 🏆'
                     : `+${count() - props.optimalMoves!} over optimal ${props.optimalMoves}`}
                 </p>

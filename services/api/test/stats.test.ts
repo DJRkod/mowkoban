@@ -451,6 +451,30 @@ describe('GET /stats', () => {
     });
   });
 
+  /* U6/R12: a result recorded below its date's stated optimum.
+   *
+   * This endpoint already floored each contribution at zero, so no change was
+   * needed here -- which is exactly why it is worth a test. The floor was
+   * unguarded, and it is the reason the player-facing stats view needs nothing
+   * from this feature. Remove it and `averageOverOptimal` and `best` both go
+   * negative, and the distribution bucket index goes out of range. */
+  it('floors a below-optimum result at zero in the average, best, and buckets', async () => {
+    const h = makeHarness();
+    seedResult(h.ddb, ANON, '2026-09-13', { moves: 8, optimalMoves: 10 });
+    seedResult(h.ddb, ANON, '2026-09-14', { moves: 12, optimalMoves: 10 });
+
+    const stats = await call(h.app, 'GET', '/stats', { headers: { 'x-anon-id': ANON } });
+    expect(stats.status).toBe(200);
+    expect(stats.body).toMatchObject({
+      gamesPlayed: 2,
+      // (0 + 2) / 2, not (-2 + 2) / 2 = 0 by cancellation -- the asymmetric
+      // pair is what makes the floor visible rather than coincidental.
+      averageOverOptimal: 1,
+      best: 0,
+      distribution: [1, 0, 1, 0, 0, 0],
+    });
+  });
+
   it('excludes the claim marker row from streak, counts, and buckets (no 500)', async () => {
     const h = makeHarness();
     const nowSec = Math.floor(NOW / 1000);

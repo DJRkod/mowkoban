@@ -1310,6 +1310,25 @@ describe('per-date aggregate — on-time counters (003 U1)', () => {
     expect(agg(h)).toMatchObject({ onTimeCount: 1, onTimeDeviationSum: 0 });
   });
 
+  /* A run BELOW the stated optimum contributes zero, not a negative.
+   *
+   * `onTimeDeviationSum` feeds the all-player average, which players read. A
+   * negative contribution drags that figure below zero -- a number nobody can
+   * interpret on a surface answering "how did everyone do". The cap above
+   * already existed; this is the matching floor. */
+  it('floors a below-optimum run at zero in the on-time deviation sum', async () => {
+    const h = makeHarness();
+    h.ddb.seed('bank', dayItem(TODAY, gen.level, SOLUTION.length + 5));
+    const cookie = await signIn(h);
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+    expect(res.body.late, 'fixture must be on time or this proves nothing').toBe(false);
+
+    expect(agg(h)).toMatchObject({ onTimeCount: 1, onTimeDeviationSum: 0 });
+    // The operator-facing sum is deliberately NOT floored (KTD6): a negative
+    // there is the signal that the stored optimum is wrong.
+    expect(agg(h)!['deviationSum']).toBe(-5);
+  });
+
   it('AE7/R8: the five pre-existing attributes are untouched on a mixed date', async () => {
     // The owner stats page reads these on trust. If this feature changed any
     // of them, that page would silently start reporting different numbers.
