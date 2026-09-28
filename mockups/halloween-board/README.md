@@ -73,12 +73,12 @@ notebook:
 - **Board completes**, nothing left unmowed.
 - **130 moves**, of which **8 are wasted** (steps onto an already-mowed tile).
 
-## The blocker this render surfaced
+## The blocker this render surfaced — since lifted
 
 `optimalLowerBound` for this board is `110 + 2×6 = 122`. The route is **130**.
 
-The board has **no perfect route**, and `validateLevel` rejects it for exactly
-that:
+The board has **no perfect route**, and at the time of this render
+`validateLevel` rejected it for exactly that:
 
 ```
   - 8 wasted step(s): not a perfect run
@@ -86,11 +86,19 @@ that:
   - stored optimal move count disagrees with grass + 2 * tallGrass
 ```
 
-So it cannot be placed by the authored-board machinery as it stands. That is
-issue **#61** — adopt an exact optimal solver so authored boards need not have a
-perfect route — and the 2.0 notebook's Rural Postman solver is what computes the
-true optimum of 130. Until #61 lands, the calendar entry for 2026-10-31 stays the
-`HOLLOW` placeholder.
+So it could not be placed by the authored-board machinery as it stood. That was
+the first half of issue **#61**, and this render is what surfaced it.
+
+**Resolved** by `docs/plans/2026-09-27-001-feat-imperfect-authored-boards-plan.md`.
+Validation gained a perfection setting: hand-drawn boards are checked with it
+off, which drops the first two complaints, and the third now compares the stored
+optimum against the route's length rather than the floor. The board carries the
+130 the notebook's integer program proved, and it holds 2026-10-31; `HOLLOW`
+moved to 2027-10-31 and stays as the placeholder-refusal fixture.
+
+The other half of #61 — computing a board's optimum inside the repo rather than
+carrying it — is still open and still needs a mixed-integer solver the
+TypeScript stack does not have.
 
 ## How this set was produced
 

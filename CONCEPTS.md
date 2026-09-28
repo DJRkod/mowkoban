@@ -22,7 +22,11 @@ The window exists because the boundary is unforgiving by design: finishing after
 The pre-attempt gate for an unplayed date. The board is deliberately hidden here — no previewing the lawn before the clock — and reading the how-to-play instructions never starts the timer. Idle work that must not be charged to the clock (such as warming board art) belongs in this phase.
 
 ### Optimal
-The known-minimal move count for a level, guaranteed by construction at generation time — never estimated. A player's score is their move count relative to it.
+The known-minimal move count for a level — never estimated. A player's score is their move count relative to it.
+
+Known by one of two routes, and the difference matters. A generated level is built from its own route, so its optimum is the floor `grass + 2 × tallGrass` and is guaranteed by construction. A hand-drawn board need not admit a route that reaches that floor, so its optimum may sit above it and is carried from an external solver that proved it; validation checks the carried number equals the length of the route shipped with the board, which is what catches a number that was never actually proven.
+
+So the floor and the optimum are the same thing on a generated board and two different things on a drawn one. Anything treating `grass + 2 × tallGrass` as the answer rather than as a lower bound is correct only for generated levels.
 *Avoid:* par
 
 The optimal count is hidden until a recorded result exists for that identity and date: no pre-result payload or UI may reveal it. The rule is scoped to dated puzzles — an undated board such as the Tutorial's carries no result to spoil and may show its optimal freely. The optimal route itself (not just the count) may be revealed on a completed board once the date's successor has been Released and the viewing identity holds a result for it. Those are the same instant the date leaves the current-puzzle slot and enters the Archive, so an archived date with a recorded result always has its route: there is no waiting state, by construction rather than by two constants agreeing.
@@ -158,7 +162,11 @@ The monthly difficulty arc for Sundays: the nth Sunday of a calendar month serve
 ### Authored board
 A board drawn by hand and placed on a chosen calendar date, instead of one the generator produced. It is a deliberate picture — the shape is the point — and it plays and scores exactly like any other day, with no on-screen marking.
 
-The board and the route that solves it are supplied together, because nothing in the project can solve a board. That constrains what can be drawn: only a silhouette admitting a route that mows every grass tile once and every tall-grass tile twice with no re-crossing is placeable. A board stays changeable until shortly before its date could first be served, and is fixed after that.
+The board, the route that solves it, and that route's proven length are all supplied together, because nothing in the project can solve a board. Replaying a route proves it works; it cannot prove no shorter route exists, which is a search.
+
+What can be drawn is any legal, completable shape. A silhouette whose best route retraces steps — a narrow neck between two lobes, tall grass on a dead end — is placeable, and those retraced steps are simply part of that board's Optimal. That was not always so: placement once required a route with no wasted step, which silently restricted the drawable shapes to those satisfying a mathematical property the artist could not see while drawing.
+
+A board stays changeable until shortly before its date could first be served, and is fixed after that.
 
 ### Provenance
 How a day got the board it carries: placed by the calendar from a Pool, or hand-authored. Maintenance commands act only on days they placed, judged by provenance rather than by whether the board looks wrong — so an unrecognised provenance is an error rather than something to treat as ordinary.
