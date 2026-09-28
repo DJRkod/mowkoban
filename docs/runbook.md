@@ -1006,13 +1006,49 @@ proof was wrong or the wrong number was transcribed.
    needs both the notebook and a Mathematica licence — if you do not have them,
    you cannot compute the true optimum here, and the honest interim action is
    step 3's stop-gap rather than a guessed number.
-3. Correct `optimalMoves` on that board in `services/pipeline/src/authored/`
-   and re-place it. **Check the publish horizon first** — if the date is inside
-   it, replacing the board re-uploads the puzzle object but does not invalidate
-   the edge cache (issue #57), so players may keep getting the old payload.
-4. Results already recorded against the wrong number are **not** rescored. The
-   correction stops the bleeding; it does not repair it. That is why the alarm
-   pages rather than waiting to be noticed.
+3. **Leave the live date alone.** Do not try to correct the number while the
+   date is current. Two reasons, and the first is not negotiable: an authored
+   board cannot be changed from an hour before its release onwards —
+   `place-authored` refuses every such date with `refusedLocked`, permanently,
+   and that lock exists so a board cannot change under someone mid-run. The
+   second is that correcting mid-day would leave one date with two different
+   stated bests depending on when each player finished. Nothing about play is
+   wrong: the grid and the route are correct and the board is winnable exactly
+   as drawn. Only a score number is off.
+
+4. **Once the date is no longer current**, correct it in two places. Neither is
+   `place-authored` — its lock covers past dates too.
+
+   - `services/pipeline/src/authored/` — fix `optimalMoves` on the board so the
+     corpus and its tests carry the right number going forward.
+   - The bank day item — a targeted single-attribute update, so nothing else on
+     the item can be clobbered:
+
+     ```bash
+     aws dynamodb update-item --table-name mowkoban-bank \
+       --key '{"date":{"S":"<YYYY-MM-DD>"}}' \
+       --update-expression 'SET optimalMoves = :v' \
+       --expression-attribute-values '{":v":{"N":"<true optimum>"}}'
+     ```
+
+   **No cache invalidation is needed**, and that is worth knowing rather than
+   assuming: the published puzzle object carries only `size`, `grid`, `start`
+   and `fences` (`clientPayload` in `services/pipeline/src/publish.ts`, asserted
+   structurally). The optimum never ships to a client — the API serves it from
+   the day item after a result exists — so issue #57's stale-edge hazard does not
+   reach this procedure.
+
+5. Results already recorded against the wrong number are **not** rescored, on
+   the live day or after. The correction fixes the archive, the revealed optimal,
+   and every later replay of the date; it does not repair the scores it already
+   produced.
+
+6. **Then ask why it happened at all.** The solver in the notebook is exact and
+   deterministic — it returns a genuine best route for any solvable board. So a
+   beaten optimum is not the maths being approximate; it is a number that was
+   carried wrong, or an algorithm from the notebook implemented wrong on the way
+   in. Check the transcription first, then the implementation. This alarm exists
+   because that number is hand-carried, not because the solve is unreliable.
 
 The per-date tally behind the owner-page column is written by a best-effort
 aggregate update and can be lost. The result rows cannot: each stores the
