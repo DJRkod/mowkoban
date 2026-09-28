@@ -27,6 +27,7 @@
  * required a route with no wasted step. It no longer does: the wasted steps
  * are simply part of that board's optimum.
  */
+import { isDirection } from '@mowkoban/game-core/engine';
 import type { Cell, Direction, Level } from '@mowkoban/game-core/engine';
 
 /**
@@ -128,7 +129,7 @@ function cell(row: number, col: number): Cell {
  */
 function route(s: string): Direction[] {
   return [...s].map((c) => {
-    if (c !== 'U' && c !== 'D' && c !== 'L' && c !== 'R') {
+    if (!isDirection(c)) {
       throw new Error(`authored route contains ${JSON.stringify(c)}, which is not a direction`);
     }
     return c;
