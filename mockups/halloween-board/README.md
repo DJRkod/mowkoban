@@ -17,6 +17,15 @@ form two eyes and a toothy grin, and the fence pair at the top reads as the stem
 | `04-halloween-dark.png` | Halloween | dark | `#14101a` | 388×388 | 32.3px | mowed 3, rock 1 |
 | `contact-sheet.png` | all four | — | — | — | — | — |
 | `board.json` | the level and its route, extracted from the notebook | | | | | |
+
+> **`board.json` is a load-bearing dependency, not just evidence.**
+> `services/pipeline/test/authored.test.ts` imports it and asserts the shipped
+> `JACK_O_LANTERN` board is deep-equal to it — grid, size, start, fences and the
+> 130-character route. That is the only check that catches a transcription which
+> preserves every derived fact (move count, wasted count, floor) while getting
+> the picture wrong, such as a mirrored or rotated grid. Editing or removing this
+> file breaks `pnpm test`, which is the intended behaviour; changing the board
+> means changing both this file and the corpus entry together.
 | `measurements.json` | everything read off the DOM, including the sprite URLs each theme resolved to | | | | | |
 
 Four renders rather than two because each theme ships a light and a dark palette

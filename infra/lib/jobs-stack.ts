@@ -298,22 +298,37 @@ export class JobsStack extends Stack {
      * threshold 0 with NOT_BREACHING is the honest encoding: fire on the first
      * datapoint, stay silent while the metric is absent.
      *
-     * A TERM match for the same reasons as RouteUploadFilter above -- correct
-     * whether or not the stored event is valid JSON, survives any runtime
-     * prefix, and `below-optimal-run` appears nowhere else in the API's output.
-     * Verify the pattern against a REAL line pulled from the log group, with a
-     * control line that must not match, before trusting it:
+     * A TERM match, for the same prefix-proof reasons as RouteUploadFilter
+     * above -- but matching the STRUCTURED FIELD, not the bare event name.
      *
-     *   aws logs test-metric-filter --filter-pattern '"below-optimal-run"' --log-event-messages '<a real prefixed line>' '<a line that must NOT match>'
+     * The bare term would be forgeable from the public internet. `http.ts`
+     * logs every request's path verbatim, including on a 404
+     * (`route: route ?? fullPath`), so `GET /api/v1/below-optimal-run` puts
+     * that exact string into this very log group and fires a
+     * threshold-0 alarm. Matching `"event":"below-optimal-run"` closes it:
+     * a path only ever reaches the line as a `route` value, and JSON escaping
+     * renders an attacker's embedded quotes as `\"`, which this pattern does
+     * not match.
+     *
+     * Verify against a REAL line pulled from the log group, with a request
+     * line for `/below-optimal-run` as the control that must NOT match:
+     *
+     *   aws logs test-metric-filter --filter-pattern '"\"event\":\"below-optimal-run\""' --log-event-messages '<a real below-optimal-run line>' '<a request line whose route is /below-optimal-run>'
      */
     const belowOptimalRuns = new logs.MetricFilter(this, "BelowOptimalRunFilter", {
       logGroup: props.apiLogGroup,
       metricNamespace: "Mowkoban",
       metricName: "BelowOptimalRuns",
-      filterPattern: logs.FilterPattern.literal('"below-optimal-run"'),
+      filterPattern: logs.FilterPattern.literal('"\\"event\\":\\"below-optimal-run\\""'),
       metricValue: "1",
     });
-    notify(new cloudwatch.Alarm(this, "BelowOptimalRunAlarm", {
+    /* NOT wrapped in notify(), and that is the point: notify() also attaches an
+     * OK action, which every other alarm here wants because a drained pool or a
+     * traffic spike really does recover. A wrong stored optimum does not. The
+     * metric returns to zero as soon as nobody else beats the number that day,
+     * so notify() would email an all-clear within minutes while the board was
+     * still wrong -- the most misleading signal this mechanism could send. */
+    const belowOptimalAlarm = new cloudwatch.Alarm(this, "BelowOptimalRunAlarm", {
       metric: belowOptimalRuns.metric({
         statistic: "Sum",
         period: Duration.minutes(5),
@@ -324,7 +339,8 @@ export class JobsStack extends Stack {
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
       alarmDescription:
         "A player finished below a puzzle's stored optimum; that board's optimal count is wrong and needs correcting",
-    }));
+    });
+    belowOptimalAlarm.addAlarmAction(new cloudwatchActions.SnsAction(alarmTopic));
 
     // Per-bucket spare-pool alarms: Monday–Saturday each serve one fixed
     // board size (6x6..11x11), and Sundays draw from five size pools by

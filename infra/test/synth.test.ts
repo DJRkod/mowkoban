@@ -1,6 +1,9 @@
 import { App } from "aws-cdk-lib";
 /* eslint-disable @typescript-eslint/no-explicit-any -- CFN template JSON is untyped */
 import { Match, Template } from "aws-cdk-lib/assertions";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import { buildStacks } from "../lib/stacks";
 
@@ -552,9 +555,34 @@ describe("jobs stack", () => {
      represent. The synth assertion is the only routine evidence there is.
      `below-optimal-run` is asserted as the event the API really logs in
      services/api/test/score.test.ts. */
+  /* The filter pattern and the emitter live in different packages with no
+     compiler relationship, so a rename on either side leaves both suites green
+     while the alarm goes permanently dead -- and because the expected rate is
+     zero forever, production never reveals it. This ties them: the event name
+     the API actually logs must appear in the filter this stack declares. */
+  it("matches the event name the API actually emits", () => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const apiSource = readFileSync(
+      path.join(here, "..", "..", "services", "api", "src", "score", "routes.ts"),
+      "utf8",
+    );
+    expect(apiSource).toContain("'below-optimal-run'");
+    const stackSource = readFileSync(
+      path.join(here, "..", "lib", "jobs-stack.ts"),
+      "utf8",
+    );
+    expect(stackSource).toContain("below-optimal-run");
+  });
+
   it("derives the below-optimal metric from the API log group", () => {
     templates.jobs.hasResourceProperties("AWS::Logs::MetricFilter", {
-      FilterPattern: '"below-optimal-run"',
+      /* The STRUCTURED FIELD, not the bare event name, and the assertion says so
+         because the bare form was forgeable: services/api/src/lib/http.ts logs
+         every request's path verbatim including on a 404, so a public
+         `GET /api/v1/below-optimal-run` would put that term into this same log
+         group and fire a threshold-0 alarm. Pinning the field form means a
+         well-meaning simplification back to the short term fails here. */
+      FilterPattern: '"\\"event\\":\\"below-optimal-run\\""',
       LogGroupName: Match.objectLike({
         "Fn::ImportValue": Match.stringLikeRegexp("MowkobanApi.*ApiFnLogs"),
       }),

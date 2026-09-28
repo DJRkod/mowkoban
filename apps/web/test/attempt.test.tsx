@@ -1981,7 +1981,12 @@ describe('a matched optimum is never called perfect (R7, R8, R9)', () => {
     expect(rendered[0]).toBe(rendered[1]);
   });
 
-  it('never renders the wasted count on the archive row either', async () => {
+  /* The recap, not the archive row — the name used to say "archive row" and this
+   * renders AttemptFlow, so it never touched ArchiveView. The archive row is
+   * safe for a structural reason instead: `ResultListEntry` carries no `wasted`
+   * field at all, so there is nothing for that row to render. If the field is
+   * ever added to that type, this test will not catch it. */
+  it('never names a wasted or retraced step on the recap', async () => {
     resultResponse = { date: DATE, moves: 3, optimalMoves: 3, wasted: 8, timeMs: 130000, late: false };
     const r = renderFlow();
     const recap = await r.findByTestId('attempt-recap');

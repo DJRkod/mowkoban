@@ -1374,9 +1374,10 @@ const Replay: Component<{
                       where that actually happens -- undo and restart are
                       allowed here, so this is the surface a player hunting a
                       shorter route uses. With `===` such a run fell to the
-                      else-branch and read `+0 over optimal 130` beneath a lower
-                      move count. Matching or beating the best route is the same
-                      achievement. */}
+                      else-branch and read `+-1 over optimal 3` beneath a lower
+                      move count -- the else-branch is never clamped, so the
+                      negative reached the screen raw. Matching or beating the
+                      best route is the same achievement. */}
                   {/* "Perfect mow" is gone, and this was the only place the
                       product said it. On a hand-authored board the best
                       possible route can step on grass it has already cut, so

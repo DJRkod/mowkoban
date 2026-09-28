@@ -269,7 +269,7 @@ export function renderOwnerStatsHtml(stats: OwnerStatsResponse): string {
   <td>${d.date}</td>
   <td>${d.plays}</td>
   <td>${d.signedInPlays}</td>
-  <td>${d.avgOverOptimal === undefined ? '—' : `+${d.avgOverOptimal}`}</td>
+  <td>${d.avgOverOptimal === undefined ? '—' : `${d.avgOverOptimal < 0 ? '' : '+'}${d.avgOverOptimal}`}</td>
   <td>${d.belowOptimalRuns === 0 ? '—' : `<strong>${d.belowOptimalRuns}</strong>`}</td>
   <td>${d.day2Returns}</td>
   <td>${d.shareTaps}</td>

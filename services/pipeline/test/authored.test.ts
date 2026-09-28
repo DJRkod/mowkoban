@@ -115,6 +115,23 @@ describe('the authored corpus', () => {
     },
   );
 
+  /* The vacuity guard for the strict check below.
+   *
+   * That check early-returns for a genuinely imperfect board, which is correct
+   * -- but it means the whole body is skipped for every board when no board is
+   * perfect. Both boards supplying the case today are placeholders whose own
+   * comments say they are "meant to be REPLACED rather than kept", so the
+   * corpus really could lose them. Without this assertion the strict check
+   * would then execute nothing and still report green, taking with it the only
+   * remaining enforcement that a perfect board's move count equals its floor
+   * exactly (the sibling assertion below is a `>=`). */
+  it('contains at least one board with a perfect route, so the strict check is not vacuous', () => {
+    const perfect = AUTHORED_BOARDS.filter(
+      (b) => replay(b.level, [...b.directions]).wasted === 0,
+    );
+    expect(perfect.length).toBeGreaterThan(0);
+  });
+
   /* Without this, relaxing the setting would leave NO board here checked
    * strictly: every board validates permissively by construction, so a
    * wasteful typo in a route that is supposed to be perfect would stop being

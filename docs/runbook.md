@@ -995,10 +995,17 @@ proof was wrong or the wrong number was transcribed.
 
 1. Read the date off the alarm's log line (`below-optimal-run`), or the
    `Below optimum` column on `GET /api/v1/owner/stats`.
-2. Get the board's true optimum: re-solve it in `Algorithm/Mowkoban 2.0.nb`
-   (`MowSolveLevel`), and confirm the result reports `Optimal -> True`. A
-   timed-out solve reports a lower bound, which is how a wrong number gets
-   carried in the first place.
+2. Get the board's true optimum: re-solve it with `MowSolveLevel` in
+   `Algorithm/Mowkoban 2.0.nb`, and confirm the result reports `Optimal -> True`.
+   A timed-out solve reports a lower bound instead, which is how a wrong number
+   gets carried in the first place.
+
+   **That notebook is not in the repository.** It is a 620 KB Mathematica file
+   kept out of version control and held by the maintainer; only the older
+   `Algorithm/Mowkoban.nb` is tracked, and it has no exact solver. So this step
+   needs both the notebook and a Mathematica licence — if you do not have them,
+   you cannot compute the true optimum here, and the honest interim action is
+   step 3's stop-gap rather than a guessed number.
 3. Correct `optimalMoves` on that board in `services/pipeline/src/authored/`
    and re-place it. **Check the publish horizon first** — if the date is inside
    it, replacing the board re-uploads the puzzle object but does not invalidate

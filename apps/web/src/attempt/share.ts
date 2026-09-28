@@ -1,4 +1,8 @@
-/* Share card (R13): a fixed, board-spoiler-free text block, one tap to copy. */
+/* Share card (R13): a fixed, board-spoiler-free text block, one tap to copy --
+ * plus the small formatting helpers the result surfaces share with it, which
+ * live here because the share card was their first consumer and the leaderboard
+ * already imports from this module. `shownScore` below is used by the result
+ * screen, the archive row and the share card alike. */
 
 /** M:SS (share card and result display: minutes unpadded). */
 export function formatTime(ms: number): string {

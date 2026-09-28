@@ -1,0 +1,11 @@
+When playing or viewing a puzzle in the archive:
+
+"Archive play. Results record as late and never count as official." <- Remove this entirely.
+
+"Everyone who finished on time" -> "Average above optimal"
+
+"The gold line traces the optimal route." -> "One optimal route is shown."
+
+Add an ability to toggle on and off the suggested optimal path and a separate toggle for your own path.
+
+Change tile visibility on such results to show grass and tall grass, not just mowed.

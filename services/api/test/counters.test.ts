@@ -400,6 +400,11 @@ describe('GET /owner/stats', () => {
     expect(html).toContain('Below optimum');
     expect(html).toContain('<td><strong>3</strong></td>');
     expect(html).toContain("that date's stored best is wrong");
+    /* The zero case renders a dash, and that branch is the whole point of the
+     * column reading 0 rather than going absent: it is what lets an operator
+     * tell "no such runs" from "no data". Every other date in this 30-day
+     * window has no aggregate item at all, so the dash must appear. */
+    expect(html).toContain('<td>—</td>');
     // CSP-compliant: stylesheet link, no inline style blocks or attributes.
     expect(html).toContain('href="/owner-stats.css"');
     expect(html).not.toContain('<style');
@@ -507,6 +512,19 @@ describe('GET /owner/stats', () => {
     // Deliberately NOT floored: a mean below zero is the operator's signal that
     // the stored optimum is wrong, and only an Owner reads this figure.
     expect(days[29]!.avgOverOptimal).toBe(-2);
+
+    /* And it renders as `-2`, not `+-2`. The cell prefixes a literal `+` for an
+     * ordinary mean, which is exactly the defect fixed on the player-facing
+     * surfaces; leaving it here would have shipped the operator version of the
+     * same thing on the one row that matters most. */
+    const html = String(
+      (await call(h.app, 'GET', '/owner/stats', {
+        cookie,
+        headers: { accept: 'text/html,application/xhtml+xml' },
+      })).rawBody,
+    );
+    expect(html).toContain('<td>-2</td>');
+    expect(html).not.toContain('+-2');
   });
 
   it('403s even the owner sub when config has no ownerSub allowlisted', async () => {
