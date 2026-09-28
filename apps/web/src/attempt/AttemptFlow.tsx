@@ -1377,8 +1377,15 @@ const Replay: Component<{
                       else-branch and read `+0 over optimal 130` beneath a lower
                       move count. Matching or beating the best route is the same
                       achievement. */}
+                  {/* "Perfect mow" is gone, and this was the only place the
+                      product said it. On a hand-authored board the best
+                      possible route can step on grass it has already cut, so
+                      calling a matched optimum perfect would be false on
+                      exactly the boards this copy is most likely to appear on.
+                      "Optimal route" is true on every board and matches the
+                      tutorial's existing wording. */}
                   {count() <= props.optimalMoves!
-                    ? 'Optimal route. Perfect mow! 🏆'
+                    ? 'Optimal route. 🏆'
                     : `+${count() - props.optimalMoves!} over optimal ${props.optimalMoves}`}
                 </p>
               </Show>

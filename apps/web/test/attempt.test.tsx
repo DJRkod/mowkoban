@@ -1944,6 +1944,51 @@ describe('own route capture (R13 / KTD1)', () => {
   });
 });
 
+/* ---- U7: "perfect" leaves the product ----------------------------------- */
+
+describe('a matched optimum is never called perfect (R7, R8, R9)', () => {
+  it('the replay overlay names the optimal route without claiming perfection', async () => {
+    resultResponse = { date: DATE, moves: 2, optimalMoves: 2, wasted: 0, timeMs: 130000, late: false };
+    const r = renderFlow();
+    await r.findByTestId('attempt-recap');
+    fireEvent.click(r.getByRole('button', { name: /replay/i }));
+
+    solve();
+    const card = await r.findByTestId('replay-complete');
+    // The claim that would be false on a board with no perfect route.
+    expect(card.textContent).not.toMatch(/perfect/i);
+    // The true part stays, and so does the trophy.
+    expect(card.textContent).toMatch(/optimal route/i);
+    expect(card.textContent).toContain('🏆');
+  });
+
+  /* R7: the same score reads the same on a board with a perfect route and one
+   * without. `wasted` is the only wire field that distinguishes them, so the
+   * test drives both values through the same result and compares the rendered
+   * recap. Identical output is the requirement; the reason it holds is that
+   * nothing reads the field, and this is what would notice if something did. */
+  it('renders a matched optimum identically whether or not the board had a perfect route', async () => {
+    const rendered: string[] = [];
+    for (const wasted of [0, 8]) {
+      resultResponse = { date: DATE, moves: 3, optimalMoves: 3, wasted, timeMs: 130000, late: false };
+      const r = renderFlow();
+      const recap = await r.findByTestId('attempt-recap');
+      rendered.push(recap.outerHTML);
+      cleanup();
+    }
+    // Byte-identical output IS the proof that the wasted count never reaches
+    // the DOM: the two results differ in nothing else.
+    expect(rendered[0]).toBe(rendered[1]);
+  });
+
+  it('never renders the wasted count on the archive row either', async () => {
+    resultResponse = { date: DATE, moves: 3, optimalMoves: 3, wasted: 8, timeMs: 130000, late: false };
+    const r = renderFlow();
+    const recap = await r.findByTestId('attempt-recap');
+    expect(recap.textContent).not.toMatch(/wasted|retrace/i);
+  });
+});
+
 /* ---- U6: a run that came in below the day's stated optimum -------------- */
 
 /**
