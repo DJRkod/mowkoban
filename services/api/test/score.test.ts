@@ -310,6 +310,86 @@ describe('POST /score/submit — happy path', () => {
   });
 });
 
+/*
+ * A run that finishes below the day's stated optimum.
+ *
+ * This is already the referee's behaviour and these tests change no production
+ * code -- they exist because nothing stated it. The handler copies the day's
+ * `optimalMoves` onto the result row and never compares it to the player's
+ * move count, so such a run is recorded exactly as played. That is what the
+ * wrong-optimum signal depends on: the row is the durable evidence that a
+ * board's stated best was beaten.
+ *
+ * Without a pin here, someone adding a plausibility guard beside the existing
+ * `flagged` computation has no reason to know it matters, and a clamp would
+ * look like a tidy-up rather than the loss of the only record.
+ */
+describe('POST /score/submit — a run below the day\'s stated optimum', () => {
+  /** Re-seed TODAY with an optimum one move above what the route achieves. */
+  function withInflatedOptimum(h: Harness, by = 1) {
+    h.ddb.seed('bank', dayItem(TODAY, gen.level, SOLUTION.length + by));
+  }
+
+  it('records the run as played rather than rejecting it', async () => {
+    const h = makeHarness();
+    withInflatedOptimum(h);
+    const cookie = await signIn(h);
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+
+    expect(res.status).toBe(200);
+    const rows = h.ddb.items('results');
+    expect(rows).toHaveLength(1);
+    // The player's real count, not clamped up to the stated optimum.
+    expect(rows[0]!['moves']).toBe(SOLUTION.length);
+    // The day's stated number, unaltered by the run that beat it.
+    expect(rows[0]!['optimalMoves']).toBe(SOLUTION.length + 1);
+  });
+
+  it('returns the real move count and the stated optimum in the response', async () => {
+    const h = makeHarness();
+    withInflatedOptimum(h);
+    const cookie = await signIn(h);
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+
+    expect(res.body).toMatchObject({
+      moves: SOLUTION.length,
+      optimalMoves: SOLUTION.length + 1,
+    });
+  });
+
+  /* Vacuity pin. Without it, a fixture that silently failed to submit would
+   * satisfy "no clamp was applied" by recording nothing at all. Same route,
+   * same harness, an honest optimum -- the row must still say the same thing
+   * about `moves`, which is what proves the assertions above are about the
+   * recorded value. */
+  it('records the same move count when the stated optimum is honest', async () => {
+    const h = makeHarness();
+    withInflatedOptimum(h, 0);
+    const cookie = await signIn(h);
+    const res = await call(h.app, 'POST', '/score/submit', { body: submitBody(), cookie });
+
+    expect(res.status).toBe(200);
+    const rows = h.ddb.items('results');
+    expect(rows[0]!['moves']).toBe(SOLUTION.length);
+    expect(rows[0]!['optimalMoves']).toBe(SOLUTION.length);
+  });
+
+  it('still refuses an incomplete route on such a day', async () => {
+    // The relaxation is about the stored number, never about what counts as a
+    // finished lawn. An inflated optimum does not make a short route pass.
+    const h = makeHarness();
+    withInflatedOptimum(h);
+    const cookie = await signIn(h);
+    const res = await call(h.app, 'POST', '/score/submit', {
+      body: submitBody({ directions: SOLUTION.slice(0, -1) }),
+      cookie,
+    });
+
+    expect(res.status).toBe(422);
+    expect(h.ddb.items('results')).toHaveLength(0);
+  });
+});
+
 describe('POST /score/submit — replay rejections', () => {
   it('rejects a route crossing a fence with 422 illegal-route; nothing recorded, attempt row intact (AE5)', async () => {
     const h = makeHarness();
