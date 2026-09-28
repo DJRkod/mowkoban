@@ -212,6 +212,28 @@ function navigate(hash: string) {
 }
 
 describe('archive list', () => {
+  /* U6/R12: a row for a run that beat the date's stated optimum. Reachable only
+   * on a hand-authored board, whose optimum is carried rather than being a floor
+   * the board cannot beat. Unclamped this renders `+-1`. */
+  it('clamps a below-optimum row to +0 rather than rendering a negative', async () => {
+    listEntries = [
+      { date: YESTERDAY, moves: 2, optimalMoves: 3, late: false },
+      // The non-vacuity pin: an ordinary row in the same list must still show
+      // its real deviation, so a clamp that always returned 0 fails here.
+      { date: '2026-09-11', moves: 5, optimalMoves: 2, late: false },
+    ];
+    const r = renderArchive();
+    const list = await r.findByTestId('archive-list');
+    const rows = [...list.querySelectorAll('[data-date]')];
+
+    const beaten = rows.find((row) => row.getAttribute('data-date') === YESTERDAY)!;
+    expect(beaten.textContent).toContain('+0');
+    expect(beaten.textContent).not.toContain('+-');
+
+    const ordinary = rows.find((row) => row.getAttribute('data-date') === '2026-09-11')!;
+    expect(ordinary.textContent).toContain('+3');
+  });
+
   it('renders played rows with +N (late tagged) and unplayed rows, descending, today absent', async () => {
     listEntries = [
       { date: YESTERDAY, moves: 4, optimalMoves: 2, late: false },

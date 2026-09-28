@@ -1,0 +1,39 @@
+Initial screen:
+
+Today's lawn is waiting. Mow it as efficiently as possible.
+
+
+
+
+How to play:
+
+Move onto regular grass to mow it. (Picture of grass tile.)
+Tall grass takes two passes. (Picture of tall grass tile.)
+Rocks (picture) and fences (picture) block your way.
+New puzzle at midnight central time every day.
+
+Tutorial (link).
+
+
+
+
+
+Tutorial:
+
+Mow the whole lawn in 9 moves to match the optimal route.
+
+Remove all descriptions of tiles and objects. Not necessary.
+
+"neighbouring" -> "neighboring". We are not British.
+
+
+
+
+Privacy page: Mostly OK, remove "at launch" from the "Counters, not tracking" section.
+
+
+
+
+Stats:
+
+Remove "No games yet." (Not necessary.)

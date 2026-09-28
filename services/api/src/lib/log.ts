@@ -29,6 +29,17 @@ const ALLOWED_FIELDS: ReadonlySet<string> = new Set([
   'skipped',
   'rejected',
   'over_cap',
+  /* A puzzle date. Needed by `below-optimal-run`, which names the date whose
+   * stored optimum a player beat so an alarm can fire on it.
+   *
+   * ADDING THIS REMOVED A BACKSTOP, and the comment above is what it removed:
+   * a date could not previously be emitted beside an `identityHash` because no
+   * date field existed, so no call site could pair them even by accident. That
+   * is now call-site discipline only. The route-recovery tallies above still
+   * pass no date, and `below-optimal-run` passes no identity; both are asserted
+   * in test/score.test.ts rather than left to the reader. A new call site
+   * emitting both is a review question, not a rejected field. */
+  'date',
 ]);
 
 /** Short, stable, non-reversible token for an identifier (12 hex chars). */

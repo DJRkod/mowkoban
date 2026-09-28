@@ -375,6 +375,7 @@ describe('GET /owner/stats', () => {
       anonCount: 6,
       signedInCount: 4,
       flaggedCount: 2,
+      belowOptimalCount: 3,
     });
     h.ddb.seed('counters', { counterId: `archive-standings-open#${TODAY}`, count: 7 });
     const res = await call(h.app, 'GET', '/owner/stats', {
@@ -392,6 +393,18 @@ describe('GET /owner/stats', () => {
     // The archive panel-open column is readable here too, not JSON-only.
     expect(html).toContain('Archive opens');
     expect(html).toContain('<td>7</td>');
+    /* Below-optimum runs. Emphasised rather than plain, and the page says what
+     * the figure means, because it is the one column here that is a defect
+     * report rather than a statistic -- an operator who reads it as traffic
+     * will not go and correct the board. */
+    expect(html).toContain('Below optimum');
+    expect(html).toContain('<td><strong>3</strong></td>');
+    expect(html).toContain("that date's stored best is wrong");
+    /* The zero case renders a dash, and that branch is the whole point of the
+     * column reading 0 rather than going absent: it is what lets an operator
+     * tell "no such runs" from "no data". Every other date in this 30-day
+     * window has no aggregate item at all, so the dash must appear. */
+    expect(html).toContain('<td>—</td>');
     // CSP-compliant: stylesheet link, no inline style blocks or attributes.
     expect(html).toContain('href="/owner-stats.css"');
     expect(html).not.toContain('<style');
@@ -413,6 +426,10 @@ describe('GET /owner/stats', () => {
       anonCount: 6,
       signedInCount: 4,
       flaggedCount: 2,
+      // Only today carries this: yesterday's absence proves the field reads 0
+      // rather than going missing, which is what lets an operator tell "no
+      // such runs" from "no data".
+      belowOptimalCount: 1,
     });
     h.ddb.seed('counters', {
       counterId: `agg#${YESTERDAY}`,
@@ -441,6 +458,7 @@ describe('GET /owner/stats', () => {
       plays: 10,
       signedInPlays: 4,
       avgOverOptimal: 0.4,
+      belowOptimalRuns: 1,
     });
     expect(days[28]).toEqual({
       date: YESTERDAY,
@@ -450,8 +468,11 @@ describe('GET /owner/stats', () => {
       plays: 8,
       signedInPlays: 0,
       avgOverOptimal: 0.13,
+      belowOptimalRuns: 0,
     });
-    // Zero-play day: avgOverOptimal is omitted, not 0 or NaN.
+    // Zero-play day: avgOverOptimal is omitted, not 0 or NaN. belowOptimalRuns
+    // is present and 0 -- a count has a correct value at zero, so it follows
+    // archiveStandingsOpens rather than the mean.
     expect(days[0]).toEqual({
       date: '2026-08-16',
       shareTaps: 0,
@@ -459,8 +480,51 @@ describe('GET /owner/stats', () => {
       archiveStandingsOpens: 0,
       plays: 0,
       signedInPlays: 0,
+      belowOptimalRuns: 0,
     });
     expect(res.body.flaggedResults).toBe(3);
+  });
+
+  /* A date with exactly one play is the shape the Owner-grant argument turns
+   * on, and it is worth an explicit case rather than an inference: on such a
+   * date the row's own `avgOverOptimal` already IS that single player's exact
+   * deviation, so the disclosure question for any new field here has to be
+   * asked over the whole row and not the field alone. This pins that the new
+   * count behaves correctly there and adds nothing an operator could not
+   * already read off the row. */
+  it('reports a below-optimal run on a date with a single play', async () => {
+    const h = makeHarness();
+    const cookie = await signIn(h, `ok:${OWNER_SUB}:Owner`);
+    h.ddb.seed('counters', {
+      counterId: `agg#${TODAY}`,
+      resultCount: 1,
+      deviationSum: -2,
+      anonCount: 1,
+      signedInCount: 0,
+      flaggedCount: 0,
+      belowOptimalCount: 1,
+    });
+
+    const res = await call(h.app, 'GET', '/owner/stats', { cookie });
+    expect(res.status).toBe(200);
+    const days = res.body.days as { date: string; belowOptimalRuns: number; avgOverOptimal?: number }[];
+    expect(days[29]).toMatchObject({ date: TODAY, plays: 1, belowOptimalRuns: 1 });
+    // Deliberately NOT floored: a mean below zero is the operator's signal that
+    // the stored optimum is wrong, and only an Owner reads this figure.
+    expect(days[29]!.avgOverOptimal).toBe(-2);
+
+    /* And it renders as `-2`, not `+-2`. The cell prefixes a literal `+` for an
+     * ordinary mean, which is exactly the defect fixed on the player-facing
+     * surfaces; leaving it here would have shipped the operator version of the
+     * same thing on the one row that matters most. */
+    const html = String(
+      (await call(h.app, 'GET', '/owner/stats', {
+        cookie,
+        headers: { accept: 'text/html,application/xhtml+xml' },
+      })).rawBody,
+    );
+    expect(html).toContain('<td>-2</td>');
+    expect(html).not.toContain('+-2');
   });
 
   it('403s even the owner sub when config has no ownerSub allowlisted', async () => {

@@ -1000,6 +1000,80 @@ U10 flags (never rejects) results faster than the plausibility threshold
   check the throttles (D11) and the recalibration cohort filters before the
   weekly recalibration consumes the data.
 
+### 5.1 Below-optimal runs — a board to correct, not a figure to watch
+
+`BelowOptimalRunAlarm` fires the first time any player finishes a puzzle in
+FEWER moves than its stored optimum. Unlike every other alarm here this is a
+correctness signal, not a volume one: one datapoint is the whole event, and the
+expected rate is zero forever.
+
+It can only happen on a hand-authored board. A generated board's optimum is its
+floor (`grass + 2 * tallGrass`) and cannot be beaten; an authored board carries
+a figure proved by the notebook's solver, so a beaten figure means either that
+proof was wrong or the wrong number was transcribed.
+
+1. Read the date off the alarm's log line (`below-optimal-run`), or the
+   `Below optimum` column on `GET /api/v1/owner/stats`.
+2. Get the board's true optimum: re-solve it with `MowSolveLevel` in
+   `Algorithm/Mowkoban 2.0.nb`, and confirm the result reports `Optimal -> True`.
+   A timed-out solve reports a lower bound instead, which is how a wrong number
+   gets carried in the first place.
+
+   **That notebook is not in the repository.** It is a 620 KB Mathematica file
+   kept out of version control and held by the maintainer; only the older
+   `Algorithm/Mowkoban.nb` is tracked, and it has no exact solver. So this step
+   needs both the notebook and a Mathematica licence — if you do not have them,
+   you cannot compute the true optimum here, and the honest interim action is
+   step 3's stop-gap rather than a guessed number.
+3. **Leave the live date alone.** Do not try to correct the number while the
+   date is current. Two reasons, and the first is not negotiable: an authored
+   board cannot be changed from an hour before its release onwards —
+   `place-authored` refuses every such date with `refusedLocked`, permanently,
+   and that lock exists so a board cannot change under someone mid-run. The
+   second is that correcting mid-day would leave one date with two different
+   stated bests depending on when each player finished. Nothing about play is
+   wrong: the grid and the route are correct and the board is winnable exactly
+   as drawn. Only a score number is off.
+
+4. **Once the date is no longer current**, correct it in two places. Neither is
+   `place-authored` — its lock covers past dates too.
+
+   - `services/pipeline/src/authored/` — fix `optimalMoves` on the board so the
+     corpus and its tests carry the right number going forward.
+   - The bank day item — a targeted single-attribute update, so nothing else on
+     the item can be clobbered:
+
+     ```bash
+     aws dynamodb update-item --table-name mowkoban-bank \
+       --key '{"date":{"S":"<YYYY-MM-DD>"}}' \
+       --update-expression 'SET optimalMoves = :v' \
+       --expression-attribute-values '{":v":{"N":"<true optimum>"}}'
+     ```
+
+   **No cache invalidation is needed**, and that is worth knowing rather than
+   assuming: the published puzzle object carries only `size`, `grid`, `start`
+   and `fences` (`clientPayload` in `services/pipeline/src/publish.ts`, asserted
+   structurally). The optimum never ships to a client — the API serves it from
+   the day item after a result exists — so issue #57's stale-edge hazard does not
+   reach this procedure.
+
+5. Results already recorded against the wrong number are **not** rescored, on
+   the live day or after. The correction fixes the archive, the revealed optimal,
+   and every later replay of the date; it does not repair the scores it already
+   produced.
+
+6. **Then ask why it happened at all.** The solver in the notebook is exact and
+   deterministic — it returns a genuine best route for any solvable board. So a
+   beaten optimum is not the maths being approximate; it is a number that was
+   carried wrong, or an algorithm from the notebook implemented wrong on the way
+   in. Check the transcription first, then the implementation. This alarm exists
+   because that number is hand-carried, not because the solve is unreliable.
+
+The per-date tally behind the owner-page column is written by a best-effort
+aggregate update and can be lost. The result rows cannot: each stores the
+player's moves and the optimum they were scored against, so the underlying fact
+is always recoverable even when the summary is not.
+
 ## 6. Log-hygiene spot-check (PENDING-DEPLOY)
 
 Structured logs use a field allowlist; identifiers appear only as short
@@ -1014,6 +1088,20 @@ log groups for the session's window and grep for values that must be ABSENT:
 
 All five searches must return zero hits, and every log group must show
 30-day retention (set in U6, asserted by the infra synth snapshot).
+
+A sixth search, different in kind — this one is about a pairing rather than a
+value. `below-optimal-run` is the only submit-path line that carries a puzzle
+date, and it must carry no identity beside it:
+
+```
+fields @message | filter @message like /below-optimal-run/ | filter @message like /Hash/
+```
+
+Zero hits. `date` had to be allowlisted in `services/api/src/lib/log.ts` for
+that line to say anything at all, which removed the structural guarantee that
+no call site could emit a date next to an `identityHash`. A unit test asserts
+the pairing is absent at this call site; this search is what catches a *new*
+call site that reintroduces it.
 
 ---
 

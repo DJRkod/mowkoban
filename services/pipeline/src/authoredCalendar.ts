@@ -119,14 +119,28 @@ function isLocked(date: string, nowMs: number): boolean {
  * not about the bytes this command is holding. The stored optimal is what
  * the referee scores every player against, so a run from a dirty tree would
  * score the whole day wrong — cheap to rule out here.
+ *
+ * `perfect: false` because these boards are drawn as pictures. Whether a
+ * silhouette admits a route with no wasted step is a property of the drawing,
+ * so requiring one would restrict what can be drawn rather than catch a
+ * defect. Everything else still applies: the route must be legal, must start
+ * on the start cell, must finish the lawn, and must have the stored length.
+ *
+ * `board.optimalMoves` is passed, NOT `board.moves`. They are required to be
+ * equal, and that is exactly the point — passing one field for both sides
+ * would compare a number to itself and could never disagree, which is how a
+ * board whose optimum the solver never proved would slip through.
  */
 function boardIsValid(board: AuthoredBoard): boolean {
-  const result = validateLevel({
-    level: board.level,
-    solution: { directions: [...board.directions] },
-    moves: board.moves,
-    optimalMoves: board.moves,
-  });
+  const result = validateLevel(
+    {
+      level: board.level,
+      solution: { directions: [...board.directions] },
+      moves: board.moves,
+      optimalMoves: board.optimalMoves,
+    },
+    { perfect: false },
+  );
   return result.valid;
 }
 
@@ -140,7 +154,7 @@ function authoredItem(board: AuthoredBoard, date: string, assignedAt: string): A
     level: board.level,
     solution: { cells: [], directions: [...board.directions] },
     moves: board.moves,
-    optimalMoves: board.moves,
+    optimalMoves: board.optimalMoves,
   };
 }
 
@@ -300,7 +314,7 @@ export async function runAuthoredCalendar(
     );
   }
   if (!boardIsValid(board)) {
-    return done('refusedInvalidBoard', `"${board.name}" does not replay perfectly`);
+    return done('refusedInvalidBoard', `"${board.name}" failed validation`);
   }
   const claimed = AUTHORED_BOARDS.find((b) => b.date === date && b.name !== board.name);
   if (claimed !== undefined) {

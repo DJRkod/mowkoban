@@ -30,6 +30,12 @@ export default tseslint.config(
         __dirname: 'readonly',
         console: 'readonly',
         process: 'readonly',
+        // Also Node globals, and omitted from this hand-list until a capture
+        // script needed them to poll a dev server it had just spawned. Listed
+        // here rather than declared per-file: they are genuinely Node's, so a
+        // local `/* global */` would imply they were something special.
+        fetch: 'readonly',
+        setTimeout: 'readonly',
       },
     },
     rules: { '@typescript-eslint/no-require-imports': 'off' },

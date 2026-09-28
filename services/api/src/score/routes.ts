@@ -339,7 +339,8 @@ async function bumpAggregate(
       // failure this unit exists to prevent.
       UpdateExpression:
         'ADD resultCount :one, deviationSum :dev, anonCount :anon, signedInCount :signed, ' +
-        'flaggedCount :flag, onTimeCount :onTime, onTimeDeviationSum :onTimeDev',
+        'flaggedCount :flag, onTimeCount :onTime, onTimeDeviationSum :onTimeDev, ' +
+        'belowOptimalCount :below',
       ExpressionAttributeValues: {
         ':one': 1,
         ':dev': row.moves - row.optimalMoves,
@@ -347,14 +348,28 @@ async function bumpAggregate(
         ':signed': anonymous ? 0 : 1,
         ':flag': row.flagged ? 1 : 0,
         ':onTime': row.late ? 0 : 1,
+        /* Runs that finished in FEWER moves than the day's stated optimum,
+         * which means the stored number is wrong (see below-optimal-run).
+         * Strict inequality: matching the optimum is the ordinary achievement.
+         *
+         * A VALUE, not a branch, per KTD2 above — an ordinary run contributes
+         * zero rather than skipping the update. A ConditionExpression here
+         * would abort the whole aggregate for every ordinary submit. */
+        ':below': row.moves < row.optimalMoves ? 1 : 0,
         // Capped (KTD11 / MAX_COUNTED_DEVIATION). Still a VALUE, not a branch,
         // so KTD2's one-expression-on-every-path shape is unchanged. The cap
         // applies ONLY to this new attribute — `:dev` above stays uncapped
         // because GET /owner/stats reads deviationSum and R8/AE7 require its
         // meaning unchanged.
+        /* Floored at zero as well as capped above. A run BELOW the stated
+         * optimum contributes a negative deviation otherwise, dragging the
+         * player-facing all-player average below zero -- a figure no player
+         * could interpret, on a surface that is supposed to answer "how did
+         * everyone do". The uncapped `:dev` above stays unfloored on purpose:
+         * that one is the operator's signal (KTD6). */
         ':onTimeDev': row.late
           ? 0
-          : Math.min(row.moves - row.optimalMoves, MAX_COUNTED_DEVIATION),
+          : Math.max(0, Math.min(row.moves - row.optimalMoves, MAX_COUNTED_DEVIATION)),
       },
       // KTD7: the increment already happens inside this request, so returning
       // the updated item gives the submit response its post-bump totals for
@@ -700,6 +715,24 @@ export function registerScoreRoutes(router: Router<ScoreDeps>): void {
           );
 
     ctx.log.info('score-recorded', { identityHash: hashId(identityId) });
+
+    /* A run that finished BELOW the day's stated optimum. The stored number is
+     * wrong and every later player that day is scored against it, so this is
+     * the one submit-path event worth waking someone for: the metric filter in
+     * infra/lib/jobs-stack.ts turns this term into an alarm, and the per-date
+     * `belowOptimalCount` above puts it on the owner stats page.
+     *
+     * Both of those are summaries. The durable evidence is the result row,
+     * which stores the player's moves and the optimum they were scored against
+     * for as long as the result lives.
+     *
+     * NO identity field, deliberately, and not merely because none is needed:
+     * the `score-recorded` line above emits an identityHash, and a date beside
+     * one is the pairing lib/log.ts could previously make impossible. Keeping
+     * this line to the date alone is what holds that line. */
+    if (row.moves < row.optimalMoves) {
+      ctx.log.warn('below-optimal-run', { date: row.date });
+    }
 
     // 8. Post-result response: first reveal of optimalMoves, never the
     //    solution — plus the streak the share card consumes (U13).
