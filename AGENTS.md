@@ -23,6 +23,7 @@ Keep the capture harness disposable — it is scratch, not a deliverable — but
 ## Invariants that trip newcomers
 
 - The optimal move count is hidden until a recorded result exists — no pre-result payload or UI may reveal it, and no solution data ever ships in client puzzle payloads.
+- The solvers are operator-only. `packages/game-core/src/solve/` is on the bundle guard's forbidden list beside `generate/`, `difficulty/` and `signature`, and the integer program lives in `services/pipeline` so its WebAssembly solver cannot enter a package `apps/web` imports. Both methods in `Algorithm/Mowkoban 2.0.nb` are ported and both are needed: the search is blind on an open silhouette, the integer program settles one in seconds (see `docs/solutions/best-practices/`).
 - Date-window math intentionally exists in two runtimes, pinned by `packages/game-core/src/window-vectors.json` — do not consolidate.
 - Replay mode renders no annotations of any kind.
 - Every sprite referenced in CSS — static files, a theme's own `css` block, or the scoped rules generated from a theme's sprite record — must appear in the theme registry's sprite-URL union (`apps/web/src/styles/themes.ts`; PH's list stays `TILE_SPRITE_URLS` in `apps/web/src/styles/tiles.ts`) — a test enforces this for the hand-written sources (see docs/solutions/ui-bugs/); the generated rules draw from the same record the union does, so they agree by construction rather than by test.

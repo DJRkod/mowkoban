@@ -158,6 +158,9 @@ importers:
       '@mowkoban/game-core':
         specifier: workspace:*
         version: link:../../packages/game-core
+      highs:
+        specifier: ^1.15.3
+        version: 1.15.3
     devDependencies:
       tsx:
         specifier: ^4.19.0
@@ -1525,6 +1528,10 @@ packages:
   has-flag@4.0.0:
     resolution: {integrity: sha512-EykJT/Q1KjTWctppgIAgfSO0tKVuZUjhgMr17kqTumMl6Afv3EISleU7qZUzoXDFTAHTDC4NOoG/ZxU3EvlMPQ==}
     engines: {node: '>=8'}
+
+  highs@1.15.3:
+    resolution: {integrity: sha512-5rzjBlAkqRxr7FOv+iZjxF8nNfKsEt8uOaP3S6gls6yRf4+Jv4BqBIE3iPFsgfOHutQBMNxRE9jWhxRAM7Oycw==}
+    engines: {node: '>=18'}
 
   html-encoding-sniffer@4.0.0:
     resolution: {integrity: sha512-Y22oTqIU4uuPgEemfz7NDJz6OeKf12Lsu+QC+s3BVpda64lTiMYCyGwg5ki4vFxkMwQdeZDl2adZoqUgdFuTgQ==}
@@ -3554,6 +3561,8 @@ snapshots:
       - supports-color
 
   has-flag@4.0.0: {}
+
+  highs@1.15.3: {}
 
   html-encoding-sniffer@4.0.0:
     dependencies:
