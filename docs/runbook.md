@@ -1014,10 +1014,21 @@ proof was wrong or the wrong number was transcribed.
 
 1. Read the date off the alarm's log line (`below-optimal-run`), or the
    `Below optimum` column on `GET /api/v1/owner/stats`.
-2. Get the board's true optimum: re-solve it with `MowSolveLevel` in
-   `Algorithm/Mowkoban 2.0.nb`, and confirm the result reports `Optimal -> True`.
-   A timed-out solve reports a lower bound instead, which is how a wrong number
-   gets carried in the first place.
+2. Get the board's true optimum. The repo now solves this itself -- see
+   [section 5.2](#52-proving-an-authored-boards-optimum) -- and that is the
+   first thing to run, because it needs no Mathematica licence and no
+   credentials:
+
+   ```sh
+   pnpm --filter @mowkoban/pipeline exec tsx src/cli.ts solve-authored      --board <name> --show-route
+   ```
+
+   Only a line reading `OK -- N moves is optimal, proven` settles the number.
+   `INCONCLUSIVE` means the solvers ran out of time and reports the interval
+   the answer lies in -- which is exactly how a wrong number gets carried in
+   the first place, so never transcribe from one. `MowSolveLevel` in
+   `Algorithm/Mowkoban 2.0.nb` remains the reference and should agree; it
+   needs a Mathematica licence.
 
    The notebook is tracked, alongside the older `Algorithm/Mowkoban.nb` which
    has no exact solver — so the file is here, but this step still needs a
@@ -1072,6 +1083,43 @@ The per-date tally behind the owner-page column is written by a best-effort
 aggregate update and can be lost. The result rows cannot: each stores the
 player's moves and the optimum they were scored against, so the underlying fact
 is always recoverable even when the summary is not.
+
+### 5.2 Proving an authored board's optimum
+
+An authored board's `optimalMoves` is the number every player on that day is
+scored against. `validateLevel` checks it equals the stored route's length --
+which catches a number transcribed wrong, and **cannot** tell whether the route
+is the best one. Only solving the board answers that.
+
+```sh
+# every real board in the corpus
+pnpm --filter @mowkoban/pipeline exec tsx src/cli.ts solve-authored
+
+# one board, with the proven route printed (needed only to correct a board)
+pnpm --filter @mowkoban/pipeline exec tsx src/cli.ts solve-authored   --board jack-o-lantern --show-route
+```
+
+Run this **before `place-authored`**, for any board whose route is not perfect.
+A board is perfect when its stored `moves` equals `grass + 2 * tallGrass`; the
+command prints both, so the gap is visible either way.
+
+- It touches no AWS service and reads no table, so it runs with no credentials.
+- Exit 0 means every board examined was **proven**. Anything else -- including
+  `INCONCLUSIVE` -- exits 1. A board with no verdict is not a board that passed.
+- Routes are withheld unless `--show-route` is passed: a proven route is the
+  answer to the puzzle.
+- `--placeholders` includes the scaffolding boards, which placement refuses
+  anyway.
+
+Two solvers run, as `MowSolveLevel` runs them: the integer program first with
+three quarters of the budget, then the depth-first search. They are complements,
+not primary and backup, and the command reports which one answered. If a board
+comes back `INCONCLUSIVE`, raise `--time-limit-ms` before concluding anything
+about the board -- and if only the search ran (`--search-only`, or the
+WebAssembly solver failed to load), expect an open silhouette to defeat it:
+the jack-o'-lantern takes the search over fifteen minutes without settling and
+the integer program about two seconds. See
+`docs/solutions/best-practices/porting-half-an-algorithm-passes-every-test.md`.
 
 ## 6. Log-hygiene spot-check (PENDING-DEPLOY)
 

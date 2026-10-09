@@ -100,6 +100,7 @@ describe('the dry-run pre-flight gate', () => {
       'verify',
       'depth-report',
       'place-authored',
+      'solve-authored',
       'all',
     ]) {
       expect(REAL_CLIENT_DRY_RUN.has(command), `${command} must keep the fake swap`).toBe(false);
@@ -111,7 +112,7 @@ describe('the dry-run pre-flight gate', () => {
       expect(USAGE, `${command} is missing from the usage note`).toContain(command);
     }
     expect(USAGE).toContain('read-only pass over the REAL table');
-    expect(USAGE).toContain('refresh-calendar|place-authored|all');
+    expect(USAGE).toContain('refresh-calendar|place-authored|solve-authored|all');
   });
 
   /* Every subcommand the CLI dispatches must appear in the usage text.
@@ -132,6 +133,7 @@ describe('the dry-run pre-flight gate', () => {
       'reassign-calendar',
       'refresh-calendar',
       'place-authored',
+      'solve-authored',
       'all',
     ]) {
       expect(USAGE, `${command} is missing from the usage text`).toContain(command);

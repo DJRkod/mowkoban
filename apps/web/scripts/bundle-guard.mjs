@@ -11,8 +11,13 @@
  *         - the dist JS contains none of the generator/signature identifiers
  *           ('generateLevel', 'attachLoops', 'splitmix32', 'levelSignature'),
  *         - no source map's `sources` reaches into game-core's generate/,
- *           difficulty/, or signature module (robust against minification
- *           renaming the identifiers away).
+ *           difficulty/, solve/, or signature module (robust against
+ *           minification renaming the identifiers away).
+ *
+ *       solve/ is the exact solver. Shipping it would hand every player the
+ *       optimal count the product withholds until a result is recorded --
+ *       the same reason generate/ is on this list, reached from the other
+ *       direction.
  *
  * Check (b) applies to EVERY shipped bundle, the admin bench included: the
  * bench's files are publicly fetchable, so it is a client and the
@@ -50,6 +55,7 @@ const FORBIDDEN_SOURCE_PATTERNS = [
   /game-core\/src\/difficulty\//,
   /game-core\/src\/signature\.ts$/,
   /game-core\/src\/validate\.ts$/,
+  /game-core\/src\/solve\//,
 ];
 
 /* Source-map paths that must never reach the LIVE bundle. The bench build

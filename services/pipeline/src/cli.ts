@@ -8,6 +8,8 @@
  *   tsx src/cli.ts depth-report   [--min-days N] [--dry-run]
  *   tsx src/cli.ts recalibrate    [--dry-run --min-results N --today YYYY-MM-DD]
  *   tsx src/cli.ts reassign-calendar [--today YYYY-MM-DD] [--dry-run]
+ *   tsx src/cli.ts solve-authored  [--board NAME] [--time-limit-ms N]
+ *                                  [--show-route] [--placeholders] [--search-only]
  *   tsx src/cli.ts all            (generate -> assign -> publish -> verify -> depth)
  *
  * With flags but no subcommand (the Verification Contract gate:
@@ -32,6 +34,7 @@ import { REAL_CLIENT_DRY_RUN, REWRITE_FLAGS, USAGE } from './commands.js';
 import { runReassignCalendar } from './reassign.js';
 import { runRefreshCalendar } from './refresh.js';
 import { runAuthoredCalendar } from './authoredCalendar.js';
+import { runSolveAuthored } from './solveAuthored.js';
 import { MIN_RESULTS_DEFAULT, runRecalibrate, type RecalibrateDeps } from './recalibrate/index.js';
 
 interface Flags {
@@ -52,6 +55,14 @@ interface Flags {
   date: string | undefined;
   /** place-authored only: which corpus board to place. Omit to withdraw. */
   board: string | undefined;
+  /** solve-authored only: per-board wall-clock ceiling for the solver. */
+  timeLimitMs: number;
+  /** solve-authored only: print a proven route (the puzzle's answer). */
+  showRoute: boolean;
+  /** solve-authored only: include boards flagged as scaffolding. */
+  placeholders: boolean;
+  /** solve-authored only: skip the integer program (notebook `Method -> "Search"`). */
+  searchOnly: boolean;
 }
 
 function parseArgs(argv: string[]): {
@@ -75,6 +86,11 @@ function parseArgs(argv: string[]): {
     table: undefined,
     bucket: undefined,
     size: undefined,
+    // The solver's own default, matching the notebook's TimeConstraint -> 300.
+    timeLimitMs: 300_000,
+    showRoute: false,
+    placeholders: false,
+    searchOnly: false,
   };
   const args = [...argv];
   while (args.length > 0) {
@@ -99,6 +115,10 @@ function parseArgs(argv: string[]): {
     else if (arg === '--table') flags.table = next();
     else if (arg === '--bucket') flags.bucket = next();
     else if (arg === '--size') flags.size = Number(next());
+    else if (arg === '--time-limit-ms') flags.timeLimitMs = Number(next());
+    else if (arg === '--show-route') flags.showRoute = true;
+    else if (arg === '--placeholders') flags.placeholders = true;
+    else if (arg === '--search-only') flags.searchOnly = true;
     else if (!arg.startsWith('-') && command === undefined) command = arg;
     else throw new Error(`Unknown argument: ${arg}`);
   }
@@ -263,6 +283,22 @@ async function main(): Promise<number> {
       // Every refusal is a real decision the operator needs to see as a
       // failure, not a line in a log they might skim past.
       if (report.outcome.startsWith('refused')) failed = true;
+      break;
+    }
+    case 'solve-authored': {
+      // No AWS client is touched: the corpus is in the repo and the solver is
+      // local, so this is the one command that runs with no credentials.
+      const report = await runSolveAuthored(deps.log, {
+        ...(flags.board === undefined ? {} : { boardName: flags.board }),
+        timeLimitMs: flags.timeLimitMs,
+        showRoute: flags.showRoute,
+        includePlaceholders: flags.placeholders,
+        ...(flags.searchOnly ? { method: 'search' as const } : {}),
+      });
+      // Anything short of a proven-correct board fails. An inconclusive run is
+      // not a pass: the whole point is to produce a verdict, and exiting 0
+      // without one reads exactly like a clean proof.
+      if (!report.ok) failed = true;
       break;
     }
     case 'all': {
