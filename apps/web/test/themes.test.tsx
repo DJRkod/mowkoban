@@ -621,6 +621,17 @@ describe('listing is separate from registration (U3, R7/R8/R17/R25/R27)', () => 
     return releaseInstantMs(date) + 60 * 60 * 1000;
   }
 
+  it('runs with the bench override off, so the assertions below are not vacuous', () => {
+    // The bench lists EVERY registered theme, date or no date. If `__BENCH__`
+    // were ever true in this suite, every "not offered yet" assertion here
+    // would pass for the opposite reason — the theme listed, the expectation
+    // satisfied by the override rather than by the date rule it names. Vite
+    // sets the define per build mode, so this is one token away from silently
+    // inverting the whole block.
+    expect(typeof __BENCH__).toBe('boolean');
+    expect(__BENCH__).toBe(false);
+  });
+
   it('AE4: before its first-listed date the theme is registered but not offered', () => {
     registerTheme(seasonalTheme());
     const before = during('2026-10-20');

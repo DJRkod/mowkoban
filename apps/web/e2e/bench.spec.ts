@@ -325,3 +325,64 @@ test.describe('the bench leaves the live site alone', () => {
     expect(controlled.controller).toBe(false);
   });
 });
+
+test.describe('the bench shows a theme before it is live', () => {
+  /* This and `theme-prod.spec.ts` are a matched pair, and neither means much
+   * alone. There, against `dist/`, the assertion is that before its date the
+   * production topbar offers NO theme control. Here, against `dist-bench/`, it
+   * is that the same build-shared module offers both. Together they say the
+   * override is real and confined to the bench.
+   *
+   * This is also the only harness that can say it. `__BENCH__` is a build-time
+   * define, so a unit test cannot reach the true branch and the live e2e suite
+   * compiles it away — the trap recorded in
+   * docs/solutions/developer-experience/playwright-e2e-prod-build-cannot-exercise-dev-only-features.md.
+   *
+   * No clock is pinned, deliberately. The whole point of the override is that
+   * it does not depend on the date, so freezing the clock would prove the
+   * weaker claim and would also rot every year.
+   */
+  test.beforeEach(async ({ page }) => {
+    await gate(page, 200);
+  });
+
+  test('offers both themes in the picker whatever the date is', async ({ page }) => {
+    await page.goto('app.html');
+    await expect(page.locator('.topbar')).toBeVisible();
+    const picker = page.locator('.topbar__themes');
+    await expect(picker.getByRole('button')).toHaveCount(2);
+    await expect(picker.getByRole('button', { name: 'PH' })).toBeVisible();
+    await expect(picker.getByRole('button', { name: 'Halloween' })).toBeVisible();
+  });
+
+  test('paints the seasonal theme when it is picked, and lets it go again', async ({ page }) => {
+    // Listing it is not the deliverable; WEARING it is. An owner opens the
+    // bench to look at the art, so the click has to reach the document — and
+    // has to be reversible, or the bench is a one-way door rather than a
+    // surface for comparing two art sets.
+    await page.goto('app.html');
+    const picker = page.locator('.topbar__themes');
+
+    await picker.getByRole('button', { name: 'Halloween' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'halloween');
+
+    await picker.getByRole('button', { name: 'PH' }).click();
+    await expect(page.locator('html')).not.toHaveAttribute('data-theme');
+  });
+
+  test('serves the Halloween art it is now offering', async ({ page }) => {
+    /* Non-vacuity. The two tests above would pass against a theme whose
+     * sprites 404 — the attribute would flip and the board would render the
+     * default art underneath. The bench carries its own copy of the tiles under
+     * /test/, so this also proves the base-path rewrite reaches them.
+     */
+    const tiles: string[] = [];
+    page.on('response', (response) => {
+      if (response.url().includes('/tiles/halloween/') && response.ok()) tiles.push(response.url());
+    });
+    await page.goto('app.html');
+    await page.locator('.topbar__themes').getByRole('button', { name: 'Halloween' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'halloween');
+    await expect.poll(() => tiles.length, { timeout: 10_000 }).toBeGreaterThan(0);
+  });
+});
