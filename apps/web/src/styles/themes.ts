@@ -94,8 +94,22 @@ export const SPRITE_SLOTS = [
 export type SpriteSlot = (typeof SPRITE_SLOTS)[number];
 
 /** A registered visual theme. `thumbnail` is a sprite URL (a Mowrio facing
- * left/right/down) for the switcher button; `css` is an optional scoped style
- * block the theme contributes (injected into document.head at registration). */
+ * left/right/down) for the switcher button.
+ *
+ * `css` is an optional scoped style block, injected into document.head at
+ * registration. A REAL THEME MUST NOT USE IT. The site's CSP is
+ * `style-src 'self'` with no 'unsafe-inline', so an injected <style> element
+ * lands in the DOM and is never applied: the theme sets its attribute and
+ * paints nothing, silently, in production only. Halloween shipped that way and
+ * would have done it on 31 October.
+ *
+ * Ship a theme's rules as a real stylesheet imported by its module instead --
+ * `theme-halloween.css` is the pattern, and Vite rewrites its `url()` values
+ * for the build's base, which is the problem that pushed the old design into
+ * building URL strings in JS in the first place.
+ *
+ * The field survives for the development-only inverted theme, which never
+ * reaches a production build and runs against a dev server that sends no CSP. */
 export interface Theme {
   id: string;
   name: string;

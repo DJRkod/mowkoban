@@ -153,6 +153,27 @@ describe('the Halloween theme registers (U6, R15)', () => {
     expect(halloweenTheme.thumbnail).toContain('mowrio-d');
   });
 
+  it('the shipped stylesheet is still what the sprite record generates', () => {
+    /* The guarantee that moved.
+     *
+     * These rules were generated in the browser at registration, so the sprite
+     * record could not drift from what the board painted -- they were the same
+     * thing. Shipping a real stylesheet trades that for a file someone can edit
+     * by hand, or forget to regenerate when the art changes. This is what keeps
+     * the record authoritative: the committed CSS must still CONTAIN exactly
+     * what `themeSpriteCss` emits for this theme.
+     *
+     * Regenerate with the generator rather than editing the file if this goes
+     * red. Note the URLs match only because the sprite record is built from
+     * `import.meta.env.BASE_URL`, which is '/' under vitest -- the same root
+     * the stylesheet is written against.
+     */
+    const generated = themeSpriteCss(halloweenTheme);
+    // Non-vacuity: `toContain('')` is true of every file.
+    expect(generated.length, 'the generator produced nothing to compare').toBeGreaterThan(200);
+    expect(shippedStylesheet()).toContain(generated);
+  });
+
   it('the generated block paints the board with Halloween art and nothing else', () => {
     const css = themeSpriteCss(halloweenTheme);
     const urls = [...css.matchAll(/url\('([^']+)'\)/g)].map((m) => m[1]!);
@@ -180,8 +201,23 @@ describe('when the Halloween theme is offered (U6, R17)', () => {
   });
 });
 
+/** The theme's shipped stylesheet, read from disk.
+ *
+ * These tokens used to be parsed out of the theme entry's own css field, a
+ * string the module handed to the registry for injection as a <style>
+ * element. That delivery is gone: the site's `style-src 'self'` blocked it, so
+ * the theme set its attribute and painted nothing. The values now ship in a
+ * real stylesheet, which is where the SHIPPED values are -- so that is what
+ * the contrast assertions below have to measure. Reading a module constant
+ * instead would have gone on passing while nothing reached a browser, which is
+ * exactly what happened.
+ */
+function shippedStylesheet(): string {
+  return readFileSync(resolve(process.cwd(), 'src/styles/theme-halloween.css'), 'utf8');
+}
+
 describe('the Halloween tints (U6, R18/R19/R20, AE7/AE13)', () => {
-  const tokens = shippedTokens(halloweenTheme.css ?? '');
+  const tokens = shippedTokens(shippedStylesheet());
 
   it('AE7: restyles the page, not the board alone, in both light and dark', () => {
     for (const [mode, set] of Object.entries(tokens)) {
@@ -236,7 +272,7 @@ describe('the Halloween tints (U6, R18/R19/R20, AE7/AE13)', () => {
   });
 
   it('the tint block is scoped, so it cannot leak onto another theme', () => {
-    const css = halloweenTheme.css ?? '';
+    const css = shippedStylesheet();
     for (const rule of css.split('}')) {
       if (!rule.includes('--color-')) continue;
       expect(rule).toContain("[data-theme='halloween']");
@@ -245,7 +281,7 @@ describe('the Halloween tints (U6, R18/R19/R20, AE7/AE13)', () => {
 
   it('ships a dark block at all', () => {
     // Named separately so its absence reads as one clear failure.
-    expect(halloweenTheme.css ?? '').toContain(DARK_QUERY);
+    expect(shippedStylesheet()).toContain(DARK_QUERY);
     expect(Object.keys(tokens.dark).length, 'the dark block declares no tokens')
       .toBeGreaterThan(0);
   });
@@ -254,7 +290,7 @@ describe('the Halloween tints (U6, R18/R19/R20, AE7/AE13)', () => {
     // Structural, because getting this wrong renders light tints on a dark device
     // while every token is present and every contrast pair still passes — the
     // failure is invisible to every other assertion in this file.
-    const css = halloweenTheme.css ?? '';
+    const css = shippedStylesheet();
     const media = css.indexOf(DARK_QUERY);
     expect(media, 'no dark block to place').toBeGreaterThan(-1);
     expect(
