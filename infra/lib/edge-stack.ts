@@ -126,11 +126,37 @@ export class EdgeStack extends Stack {
     );
 
     /* Same headers as the live site apart from the CSP — see
-     * BENCH_CONTENT_SECURITY_POLICY. Attached only to the /test/* behavior. */
+     * BENCH_CONTENT_SECURITY_POLICY — plus `Cache-Control: no-store`.
+     *
+     * The /test/* behavior already disables CloudFront's own caching, and that
+     * was mistaken for the bench being uncacheable. It is not: with no
+     * Cache-Control header at all, a browser falls back to HEURISTIC caching
+     * and may reuse a response it was never told it could. CloudFront was
+     * fetching fresh every time and Chrome was not.
+     *
+     * The symptom was a bench that showed a build id from the publish you just
+     * ran, in a shell document that had been refetched, while the framed app
+     * document underneath it was still the previous build. Changing a scenario
+     * control appeared to "fix" it — because that changes the frame's query
+     * string, which is a different URL and therefore a cache miss. So the bench
+     * silently showed stale code, which is the one thing a pre-release vetting
+     * surface must never do.
+     *
+     * `no-store` rather than `no-cache`: the bench is small, uncached at the
+     * edge already, and read by one person a few times a day. There is nothing
+     * to gain by letting it be stored and revalidated, and a revalidation that
+     * a stale heuristic skips is how this happened. */
     const benchResponseHeaders = new cloudfront.ResponseHeadersPolicy(
       this,
       "BenchSecurityHeaders",
-      { securityHeadersBehavior: securityHeadersBehavior(BENCH_CONTENT_SECURITY_POLICY) },
+      {
+        securityHeadersBehavior: securityHeadersBehavior(BENCH_CONTENT_SECURITY_POLICY),
+        customHeadersBehavior: {
+          customHeaders: [
+            { header: "Cache-Control", value: "no-store", override: true },
+          ],
+        },
+      },
     );
 
     // The shared origin-verify secret lives in SSM, never in code (no-secrets

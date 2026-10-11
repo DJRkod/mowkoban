@@ -1387,9 +1387,24 @@ commit. A build that did not set it reads **"unidentified build"** — visibly
 wrong rather than reassuringly vague. `pnpm e2e` builds the bench without it, so
 always rebuild here rather than shipping whatever the last test run left behind.
 
-No invalidation step: the `/test/*` behavior has caching disabled, so an
-invalidation would be a no-op and printing one would imply a staleness risk the
-design removed.
+No invalidation step: the `/test/*` behavior has CloudFront caching disabled,
+so an invalidation would be a no-op.
+
+That is only half of staleness, and this paragraph used to claim the whole of
+it. CloudFront refetching every time says nothing about the BROWSER, and the
+bench sent no `Cache-Control` header at all, so Chrome fell back to heuristic
+caching and reused documents it was never told it could. The visible symptom
+was a bench showing the build id of the publish you just ran -- a refetched
+shell -- around a framed app document from the previous build, with changing a
+scenario control appearing to fix it, because that changes the frame's query
+string and so misses the cache. A vetting surface that silently serves stale
+code is worse than none.
+
+The bench now sends `Cache-Control: no-store` (`infra/lib/edge-stack.ts`,
+asserted in `infra/test/synth.test.ts`), so a publish is visible on the next
+load. If you are chasing something that looks like a stale bench, reload hard
+once and check the build id in the control bar against the commit you
+published; the live site is unaffected and stays cached at the edge.
 
 `VITE_GOOGLE_CLIENT_ID` is the production one, same as the live build. The bench
 never signs anyone in — `POST /auth/google` is answered in-page by the fake
