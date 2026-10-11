@@ -1,0 +1,123 @@
+/* The Halloween theme's stylesheet.
+ *
+ * WHY THIS IS A FILE AND NOT A STRING IN THE MODULE. These rules used to be
+ * generated at runtime and delivered by appending a <style> element at theme
+ * registration. The site's CSP is `style-src 'self'` with no 'unsafe-inline',
+ * so that element landed in the DOM and was never applied: the theme set
+ * `data-theme='halloween'` and changed nothing at all. It would have done
+ * exactly that on 31 October, on the day with the authored board and official
+ * results.
+ *
+ * A same-origin stylesheet is the one delivery `'self'` unambiguously allows.
+ * It also works on every engine, with no feature detection and no fallback
+ * path that can silently be the broken one -- which is why this is preferred
+ * over handing the CSS to `adoptedStyleSheets`, whose exemption from
+ * `style-src` is an unspecified gap rather than a guarantee.
+ *
+ * URLS ARE ROOT-ABSOLUTE ON PURPOSE. Vite rewrites `url()` inside a stylesheet
+ * to the build's base, so a path written here resolves at the site root in the
+ * live build and under the bench's own base prefix in the bench build. (Not
+ * spelled out literally: a quoted bench path in live source is what
+ * `bench-side-effects.test.ts` looks for, and it is right to.) The same mechanism
+ * is what `tiles.css` already relies on for the default theme. A URL built in JS gets
+ * no such rewrite, which is what `themes.ts` warns about and what pushed the
+ * old design into building strings instead of writing CSS.
+ *
+ * THE SPRITE RULES BELOW ARE GENERATED, NOT AUTHORED. They are the output of
+ * `themeSpriteCss(halloweenTheme)`, so a theme author still supplies art
+ * rather than CSS -- the generation simply happens here, once, instead of in
+ * every browser on every load. `theme-halloween.test.ts` asserts this file and
+ * the theme's sprite record still agree, so the record remains the single
+ * source of truth and the two cannot drift.
+ *
+ * The tint tokens at the end ARE authored, and they are the reason this is a
+ * stylesheet rather than properties set from JS: a `prefers-color-scheme`
+ * media query cannot be expressed through `style.setProperty`.
+ */
+
+/* --- generated from the sprite record: do not edit by hand --- */
+
+[data-theme='halloween'] .tile--rock {
+  background-image: url('/tiles/halloween/rock1.png');
+}
+
+[data-theme='halloween'] .tile--mowed {
+  background-image: url('/tiles/halloween/mowed1.png');
+}
+
+[data-theme='halloween'] .tile--mowed-2 {
+  background-image: url('/tiles/halloween/mowed2.png');
+}
+
+[data-theme='halloween'] .tile--mowed-3 {
+  background-image: url('/tiles/halloween/mowed3.png');
+}
+
+[data-theme='halloween'] .tile--grass {
+  background-image: url('/tiles/halloween/grass1.png');
+}
+
+[data-theme='halloween'] .tile--tallgrass {
+  background-image: url('/tiles/halloween/tallgrass1.png');
+}
+
+[data-theme='halloween'] .board__player--u {
+  background-image: url('/tiles/halloween/mowrio-u.png');
+}
+
+[data-theme='halloween'] .board__player--d {
+  background-image: url('/tiles/halloween/mowrio-d.png');
+}
+
+[data-theme='halloween'] .board__player--l {
+  background-image: url('/tiles/halloween/mowrio-l.png');
+}
+
+[data-theme='halloween'] .board__player--r {
+  background-image: url('/tiles/halloween/mowrio-r.png');
+}
+
+[data-theme='halloween'] .board__fence--left {
+  background-image: url('/tiles/halloween/fence-left.png');
+}
+
+[data-theme='halloween'] .board__fence--right {
+  background-image: url('/tiles/halloween/fence-right.png');
+}
+
+[data-theme='halloween'] .board__fence--top {
+  background-image: url('/tiles/halloween/fence-top.png');
+}
+
+[data-theme='halloween'] .board__fence--bottom {
+  background-image: url('/tiles/halloween/fence-bottom.png');
+}
+
+/* --- authored tint tokens --- */
+
+[data-theme='halloween'] {
+  --color-bg: #f7efe4;
+  --color-surface: #fffdfa;
+  --color-text: #241610;
+  --color-text-muted: #6b4536;
+  --color-accent: #a8481a;
+  --color-accent-strong: #8a3a12;
+  --color-accent-contrast: #fffdfa;
+  --color-border: #ddc8b4;
+  --tile-base: #df7026;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme='halloween'] {
+    --color-bg: #14101a;
+    --color-surface: #1e1726;
+    --color-text: #f3e6d8;
+    --color-text-muted: #b09a86;
+    --color-accent: #df7026;
+    --color-accent-strong: #f08a3c;
+    --color-accent-contrast: #14101a;
+    --color-border: #3a2e44;
+    --shadow-card: 0 10px 30px rgb(0 0 0 / 45%);
+    --tile-base: #df7026;
+  }
+}

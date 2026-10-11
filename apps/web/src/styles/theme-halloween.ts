@@ -24,6 +24,11 @@ import { registerTheme, themeList, type Theme, type ThemeSprites } from './theme
  * root-absolute. Vite rewrites `url()` inside a stylesheet to the build's base
  * but not a string built in JS, so a hardcoded `/tiles/…` here would work on the
  * live build and silently point at the LIVE origin from the bench. */
+/* The theme's rules now ship as a real stylesheet rather than being injected
+ * at registration: `style-src 'self'` blocks an injected <style>, so the old
+ * delivery set the attribute and painted nothing. See theme-halloween.css. */
+import './theme-halloween.css';
+
 const BASE = `${import.meta.env.BASE_URL}tiles/halloween/`;
 
 const SPRITES = {
@@ -65,35 +70,6 @@ const SPRITES = {
  * 1.3-1.6:1 on the same pairs; holding a new theme to a bar the default never
  * met would be inventing a requirement rather than meeting one.
  */
-const HALLOWEEN_CSS = `
-[data-theme='halloween'] {
-  --color-bg: #f7efe4;
-  --color-surface: #fffdfa;
-  --color-text: #241610;
-  --color-text-muted: #6b4536;
-  --color-accent: #a8481a;
-  --color-accent-strong: #8a3a12;
-  --color-accent-contrast: #fffdfa;
-  --color-border: #ddc8b4;
-  --tile-base: #df7026;
-}
-
-@media (prefers-color-scheme: dark) {
-  [data-theme='halloween'] {
-    --color-bg: #14101a;
-    --color-surface: #1e1726;
-    --color-text: #f3e6d8;
-    --color-text-muted: #b09a86;
-    --color-accent: #df7026;
-    --color-accent-strong: #f08a3c;
-    --color-accent-contrast: #14101a;
-    --color-border: #3a2e44;
-    --shadow-card: 0 10px 30px rgb(0 0 0 / 45%);
-    --tile-base: #df7026;
-  }
-}
-`;
-
 /** The Halloween theme entry. */
 export const halloweenTheme: Theme = {
   id: 'halloween',
@@ -101,7 +77,6 @@ export const halloweenTheme: Theme = {
   thumbnail: SPRITES.mowrioD,
   variants: { rock: 1, mowed: 3, grass: 1, tallgrass: 1 },
   sprites: SPRITES,
-  css: HALLOWEEN_CSS,
   /* Two dates, two shapes, on purpose (KTD12). `activation` recurs every year;
    * `firstListed` is absolute, so the picker does not vanish each 1 November.
    * `override` takes over whatever the player chose, and they can switch back

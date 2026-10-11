@@ -5,7 +5,7 @@ import { buildTargetFor, isBenchMode } from './build-modes';
 /* The same policy CloudFront serves for /test/*, imported rather than copied.
  * The bench e2e harness previously ran against a preview server with no CSP at
  * all, so a policy that blocked the bench's own iframe passed every gate. */
-import { BENCH_CONTENT_SECURITY_POLICY } from '../../infra/lib/csp';
+import { BENCH_CONTENT_SECURITY_POLICY, CONTENT_SECURITY_POLICY } from '../../infra/lib/csp';
 
 export default defineConfig(({ mode }) => {
   const target = buildTargetFor(mode);
@@ -13,13 +13,27 @@ export default defineConfig(({ mode }) => {
     // mockApi is dev-server-only (apply: 'serve'); production builds are untouched.
     plugins: [solid(), mockApi()],
     base: target.base,
-    /* Preview only. `vite preview` is what the bench e2e harness serves from,
-     * so giving it the production policy is what lets that harness fail on a
-     * CSP mistake instead of passing blind. The live harness is unaffected:
-     * CloudFront supplies the real header in production either way. */
-    ...(isBenchMode(mode)
-      ? { preview: { headers: { 'content-security-policy': BENCH_CONTENT_SECURITY_POLICY } } }
-      : {}),
+    /* Preview only. `vite preview` is what BOTH e2e harnesses serve from, so
+     * each gets the policy CloudFront will actually send it. A harness without
+     * a CSP cannot fail on a CSP mistake, it can only pass blind.
+     *
+     * The bench harness had this and the live one did not, and that asymmetry
+     * hid a real defect for three weeks: the Halloween theme delivered its
+     * generated rules by appending a <style> element, which `style-src 'self'`
+     * blocks, so on 31 October the theme would have set its attribute and
+     * changed nothing. Every live e2e test passed, because locally there was no
+     * policy to block it. The bug surfaced only when the theme was exposed on
+     * the bench, where the policy is real.
+     *
+     * So the live harness now carries the live policy too. The cost is that a
+     * CSP-blocked resource fails a test instead of production. */
+    preview: {
+      headers: {
+        'content-security-policy': isBenchMode(mode)
+          ? BENCH_CONTENT_SECURITY_POLICY
+          : CONTENT_SECURITY_POLICY,
+      },
+    },
     /* Bench-only code branches on this, never on import.meta.env.DEV -- see the
      * note in build-modes.ts. Declared for TypeScript in src/vite-env.d.ts. */
     define: {
