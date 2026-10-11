@@ -79,7 +79,7 @@ The rewrite lives in the pipeline package alongside `assign`, `publish`,
 `depth-report`, and `recalibrate`, with the same dependency-injection shape
 (`runReassignCalendar(deps, opts)`, `reassign.ts`), the same report object
 convention (`ReassignReport`, `reassign.ts`), and a CLI subcommand
-(`services/pipeline/src/cli.ts:229-236`). It is idempotent by construction: the
+(the `reassign-calendar` case in `cli.ts`'s `switch`). It is idempotent by construction: the
 walk classifies each date by comparing stored size to `sizeForDate` and skips
 matches (`reassign.ts`), so a second run is a no-op, pinned by a
 byte-identical snapshot assertion (`test/reassign.test.ts`).
@@ -105,7 +105,7 @@ runbook documents it as the standard procedure for any size-rule change
 
 The pipeline CLI has an established `--dry-run` convention: swap the injected
 AWS clients for in-memory fakes and run the full pipeline against them
-(`cli.ts:97-117`). That is exactly right for `generate -> assign -> publish ->
+(the `flags.dryRun` branch of `makeDeps`). That is exactly right for `generate -> assign -> publish ->
 verify`, where the point is to exercise the pipeline end to end without touching
 anything.
 
@@ -125,12 +125,19 @@ const deps =
     : await makeDeps(flags);
 ```
 
-(`cli.ts:162-167`.) The exception is written into the CLI header doc
-(`cli.ts:18-22`) and, critically, into the `USAGE` string the operator sees on a
-mistake (`cli.ts:141-142`): *"for reassign-calendar, --dry-run is a read-only
+(The `REAL_CLIENT_DRY_RUN` set, consulted by `makeDeps`.) The exception is
+written into the CLI header doc and, critically, into the `USAGE` string the
+operator sees on a mistake: *"for reassign-calendar, --dry-run is a read-only
 pass over the REAL table (zero writes), not the in-memory-fake swap the other
 commands use."* The command also warns rather than silently ignoring flags its
-neighbors accept but it does not consume (`cli.ts:152-161`).
+neighbors accept but it does not consume (the `REWRITE_FLAGS` check).
+
+> **Both constants moved.** `REAL_CLIENT_DRY_RUN`, `REWRITE_FLAGS` and `USAGE`
+> now live in `services/pipeline/src/commands.ts`, extracted so they can be
+> tested — `cli.ts` calls `main()` at import time, which puts anything defined
+> there out of a test's reach. One set drives the dependency choice, the
+> unknown-flag warning and the `USAGE` note, so those three cannot drift
+> apart.
 
 Inside the command, read-only is achieved by wrapping only the write in
 `if (!dryRun)` (`reassign.ts`) and leaving classification, candidate
@@ -411,13 +418,20 @@ meaningful way, because there is nothing durable to review.
 
 **The dry-run exception** — `services/pipeline/src/cli.ts`:
 
-- Convention documented, exception documented — `cli.ts:18-22`
-- The normal fake-swap the exception opts out of — `cli.ts:97-117`
-- The exception itself — `cli.ts:162-167`
-- Operator-facing note in `USAGE` — `cli.ts:141-142`
-- Unknown-flag warning for a command with a different flag surface —
-  `cli.ts:152-161`
-- Subcommand wiring, nonzero exit on shortages — `cli.ts:229-236`
+Line anchors here have been replaced with names, for the reason
+[[a-line-number-citation-rots-into-a-plausible-lie]] gives: every one of them
+had drifted by 2026-10-11, and two pointed at the wrong FILE after the
+constants were extracted for testability.
+
+- Convention documented, exception documented — the `cli.ts` header comment
+- The normal fake-swap the exception opts out of — the `flags.dryRun` branch of
+  `makeDeps`, which injects `FakeBankTable` / `FakePuzzleBucket`
+- The exception itself — the `REAL_CLIENT_DRY_RUN` set — `commands.ts`
+- Operator-facing note in `USAGE` — `commands.ts`
+- Unknown-flag warning for a command with a different flag surface — the
+  `REWRITE_FLAGS` check — `commands.ts` for the list, `cli.ts` for the warning
+- Subcommand wiring, nonzero exit on shortages — the `reassign-calendar` case
+  in `main`'s `switch`
 
 **The publish ordering that makes the flag incomplete** —
 `services/pipeline/src/publish.ts`:

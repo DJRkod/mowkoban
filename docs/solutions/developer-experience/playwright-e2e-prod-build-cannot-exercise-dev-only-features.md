@@ -101,5 +101,6 @@ The failure mode is silent and easy to misdiagnose: specs against DEV-gated feat
 
 ## Related
 
+- [[a-harness-without-the-production-policy-proves-nothing]] — **the mirror of this entry, and read them as a pair.** This one is "the harness has something production lacks, so dev-only code is eliminated from the artifact under test." That one is "the harness LACKS something production has" — the live `vite preview` sent no CSP, so a theme whose stylesheet `style-src 'self'` blocks passed every test and was dead in production for three weeks. One rule, two directions: a harness proves something about its target only where the two agree, and both directions need checking.
 - `docs/solutions/developer-experience/vite-config-cannot-import-source-only-workspace-ts.md` — same family: tooling executes code in a different mode/context than the app does at runtime ("config-time = plain Node" there; "e2e harness = production bundle" here). Different mechanism and fix.
 - PR #6, `github.com/DJRkod/mowkoban` — the shipped dual-harness split.
