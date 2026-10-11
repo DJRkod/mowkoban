@@ -30,6 +30,24 @@ agree with the slot.
 Exported PNGs are not kept here. Every one that was is byte-identical to the
 served copy, so storing both stored the art twice.
 
+## The artist's original drop is kept too
+
+`Halloween Theme/` at the repo root is the folder the art arrived in, with the
+artist's own names and grouping (`Fence/Half Fence Left.pxo`), plus the zip it
+came in. It duplicates what is here and under `apps/web/public/tiles/`, and it
+is kept anyway.
+
+It was deleted once, in `e2fc59f`, on the reasoning that every file in it was
+byte-identical to something already committed. That reasoning was correct and
+the decision was still wrong: it is the folder the person who drew the art goes
+to when they want to look at the art, and saving a few hundred kilobytes does
+not pay for taking that away. Deduplication is a good instinct about generated
+files and a bad one about someone's working materials.
+
+So: this directory is where the editable masters live for the pipeline's
+purposes, and `Halloween Theme/` is where they live for the artist's. Do not
+"tidy" the second one into the first.
+
 ## PH has no masters here
 
 Only Halloween's are committed. PH's shipped sprites predate this directory and
