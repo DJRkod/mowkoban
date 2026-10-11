@@ -53,7 +53,11 @@
    * does not shrink the lawn, it only lets the lawn keep trimming instead of
    * the column overflowing and taking the pad off screen with it. */
   --lawn-floor-give: 0px;
-  min-height: calc(min(40dvh, 320px) - var(--lawn-floor-give));
+  /* Named, because the lawn's own width rule needs the same number: snapping
+   * the lawn to whole pixels must never snap it BELOW this floor, and two
+   * copies of the formula would drift. */
+  --lawn-floor: calc(min(40dvh, 320px) - var(--lawn-floor-give));
+  min-height: var(--lawn-floor);
 }
 
 .board {
@@ -104,6 +108,62 @@
 @supports (container-type: size) {
   .board {
     width: min(100%, var(--content-max-width, 40rem), calc(100cqh * var(--cols) / var(--rows)));
+  }
+}
+
+/* Snap the lawn to a whole number of pixels per tile.
+ *
+ * The widths above are a `min()` of three terms and land on fractions —
+ * measured at 223.531px, which `repeat(var(--cols), 1fr)` then splits into
+ * cells of 24.828px and 24.844px in the same row. Two things follow, and both
+ * were reported as bugs before this existed:
+ *
+ *   - hairlines between tiles, where two sub-pixel backgrounds antialias
+ *     against each other instead of butting flush, and
+ *   - fences that look uneven, because a 16px sprite scaled to a fractional
+ *     box puts its 1px posts on fractional boundaries, so some render a pixel
+ *     wider than their neighbours.
+ *
+ * Rounding the WIDTH down to a multiple of `--cols` fixes both axes at once:
+ * `aspect-ratio` derives the height, so a width of N*cols gives a height of
+ * N*rows, and every cell is exactly N pixels square. The lawn gives up at most
+ * `cols - 1` pixels of width, which is invisible, to stop giving up a pixel
+ * per tile edge, which is not.
+ *
+ * The `max()` is the floor, and it is not optional. Rounding DOWN can cross
+ * `.board-frame`'s minimum, which exists so that making room for the controls
+ * can never shrink the lawn into something unplayable -- on a 568x320 screen
+ * the snap took it from 128px to 125px and the e2e floor assertion caught it.
+ * So the snap applies only where there is room for it. On the handful of tiny
+ * landscape viewports where the floor binds, the lawn stays fractional and
+ * keeps its hairlines, which is the behaviour it has today; everywhere else it
+ * snaps. A readability guarantee outranks a cosmetic one.
+ *
+ * Behind @supports for the same reason the block above is: the value contains
+ * var(), so on an engine without `round()` the declaration parses and then
+ * fails at computed-value time, which resets width to `auto` — and, being
+ * valid at parse time, it would win the cascade while doing so. Such an engine
+ * keeps the fractional lawn it has today, which is the pre-existing behaviour
+ * rather than a regression. */
+@supports (width: round(down, 10px, 3px)) {
+  .board {
+    width: max(
+      round(down, min(100%, var(--content-max-width, 40rem)), calc(var(--cols) * 1px)),
+      calc(var(--lawn-floor) * var(--cols) / var(--rows))
+    );
+  }
+}
+
+@supports (container-type: size) and (width: round(down, 10px, 3px)) {
+  .board {
+    width: max(
+      round(
+        down,
+        min(100%, var(--content-max-width, 40rem), calc(100cqh * var(--cols) / var(--rows))),
+        calc(var(--cols) * 1px)
+      ),
+      calc(var(--lawn-floor) * var(--cols) / var(--rows))
+    );
   }
 }
 
