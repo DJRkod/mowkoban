@@ -409,3 +409,53 @@ test.describe('the bench shows a theme before it is live', () => {
     await expect.poll(() => tiles.length, { timeout: 10_000 }).toBeGreaterThan(0);
   });
 });
+
+test.describe('the lawn snaps to whole pixels', () => {
+  /* Fractional tiles were reported twice as two different bugs.
+   *
+   * The lawn's width is a min() of three terms and used to land on fractions
+   * -- 223.531px -- which `repeat(var(--cols), 1fr)` split into cells of
+   * 24.828px and 24.844px in the SAME row. That produced hairlines between
+   * tiles, where two sub-pixel backgrounds antialias instead of butting flush,
+   * and fences that looked uneven, because a 16px sprite scaled into a
+   * fractional box puts its 1px posts on fractional boundaries.
+   *
+   * One cause, so one assertion: every cell in a row is the same whole number
+   * of pixels. The bench is the only harness that can make it across board
+   * sizes, since the live app serves one board a day -- and the CSS is shared,
+   * so proving it here proves it for the live site too, which is the whole
+   * reason the bench exists.
+   */
+  test.beforeEach(async ({ page }) => {
+    await gate(page, 200);
+  });
+
+  for (const size of [6, 7, 9, 11, 13, 16]) {
+    test(`a ${size}x${size} lawn has uniform, whole-pixel tiles`, async ({ page }) => {
+      await page.goto('bench.html');
+      await page.getByTestId('scenario-played').click();
+      await page.getByTestId('scenario-size').selectOption(String(size));
+      const f = framed(page);
+      await expect(f.locator('.board__row')).toHaveCount(size);
+
+      const m = await f.locator('.board').first().evaluate((board) => {
+        const row = board.querySelector('.board__row');
+        const cells = row ? [...row.querySelectorAll('.board__cell')] : [];
+        const rows = [...board.querySelectorAll('.board__row')];
+        return {
+          widths: [...new Set(cells.map((c) => c.getBoundingClientRect().width))],
+          heights: [...new Set(rows.map((r) => r.getBoundingClientRect().height))],
+          cellCount: cells.length,
+        };
+      });
+
+      // Non-vacuity: an empty row would satisfy "every width is equal".
+      expect(m.cellCount, 'the row rendered no cells to measure').toBe(size);
+      expect(m.widths, 'tiles in one row must all be the same width').toHaveLength(1);
+      expect(m.heights, 'every row must be the same height').toHaveLength(1);
+      expect(Number.isInteger(m.widths[0]), `tile width ${m.widths[0]} is fractional`).toBe(true);
+      // Square tiles: the sprite is square, so a mismatch would stretch the art.
+      expect(m.heights[0]).toBe(m.widths[0]);
+    });
+  }
+});
