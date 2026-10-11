@@ -82,6 +82,48 @@ test('on its date, the seasonal theme is applied with no interaction', async ({ 
   ).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('on its date, the seasonal theme actually PAINTS, not just sets an attribute', async ({
+  page,
+}) => {
+  /* The assertion whose absence let a dead theme ship.
+   *
+   * Every other test here checks the attribute, the picker, the stored choice,
+   * or that sprites were REQUESTED -- and all of those stay true while the
+   * theme's CSS is never applied at all. The preload fetches every theme's art
+   * on the Ready screen regardless of what is on screen, so even the network
+   * assertion proves nothing about rendering.
+   *
+   * This checks the two things a player would actually see: the board wearing
+   * the theme's art, and the chrome wearing its accent. Both arrive by
+   * stylesheet, so this is the test that fails when the delivery path is
+   * blocked -- which `style-src 'self'` does to an injected <style> element.
+   */
+  await pinClock(page, ON_THE_DATE);
+  await installMocks(page, fixture);
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'halloween');
+  await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
+
+  // The board is wearing Halloween's grass, not the default's.
+  await expect
+    .poll(
+      () =>
+        page
+          .locator('.tile--grass')
+          .first()
+          .evaluate((el) => getComputedStyle(el).backgroundImage),
+      { timeout: 10_000, message: 'the board must render the theme its attribute claims' },
+    )
+    .toContain('/tiles/halloween/');
+
+  // And the chrome is wearing Halloween's accent rather than the default green.
+  const accent = await page
+    .locator('html')
+    .evaluate((el) => getComputedStyle(el).getPropertyValue('--color-accent').trim());
+  expect(accent.length, 'the accent token must be set at all').toBeGreaterThan(0);
+  expect(accent.toLowerCase(), 'the accent must come from the theme').not.toBe('#4a8f3c');
+});
+
 test('a choice made on the activation day survives a reload', async ({ page }) => {
   await pinClock(page, ON_THE_DATE);
   await installMocks(page, fixture);
