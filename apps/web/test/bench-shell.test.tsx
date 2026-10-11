@@ -95,6 +95,39 @@ describe('viewport presets', () => {
   });
 });
 
+describe('the frame cannot serve a stale build', () => {
+  /* The frame is a separate document with its own cache entry, created by
+   * script -- so a hard reload of the shell does not reliably bypass the cache
+   * for it, and a scenario's query string is otherwise stable. The default
+   * scenario therefore resolves to one URL forever, and a browser that cached
+   * it once kept serving that copy across publishes: a current build id in the
+   * header wrapped around a framed app from the previous build.
+   *
+   * Putting the build id in the URL makes a new build a new URL, for every
+   * reader, without anyone needing to know to clear anything.
+   */
+  it('carries the build id, so a new build is a new URL', () => {
+    const { getByTestId } = shell();
+    expect(frameSearch(getByTestId('bench-frame')).get('build')).toBe(
+      'feat/admin-test-page@abc1234',
+    );
+  });
+
+  it('changes the frame URL when the build changes, with the scenario untouched', () => {
+    const a = render(() => <BenchShell buildId="main@aaaaaaa" />);
+    const b = render(() => <BenchShell buildId="main@bbbbbbb" />);
+    const srcOf = (r: ReturnType<typeof render>) =>
+      (r.getByTestId('bench-frame') as HTMLIFrameElement).getAttribute('src') ?? '';
+    expect(srcOf(a)).not.toBe(srcOf(b));
+    // Non-vacuity: the scenario half must be identical, or this would pass for
+    // the wrong reason -- two different scenarios rather than two builds.
+    const strip = (src: string) => src.replace(/[?&]build=[^&]*/, '');
+    expect(strip(srcOf(a))).toBe(strip(srcOf(b)));
+    a.unmount();
+    b.unmount();
+  });
+});
+
 describe('scenario controls', () => {
   it('asks the frame for the largest board the calendar can serve', () => {
     const { getByTestId } = shell();
