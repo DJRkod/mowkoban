@@ -29,7 +29,29 @@ export const BenchShell: Component<BenchShellProps> = (props) => {
   const [scenario, setScenario] = createSignal<Scenario>(DEFAULT_SCENARIO);
 
   const preset = () => presetById(presetId());
-  const frameSrc = () => `${props.appPath ?? 'app.html'}${scenarioToSearch(scenario())}`;
+  /* The build id rides along in the frame's URL, and it is load-bearing.
+   *
+   * The frame is a SEPARATE document with its own cache entry, created by
+   * script rather than by the shell's own markup — so a hard reload of the
+   * shell does not reliably bypass the cache for it. A scenario's query string
+   * is otherwise stable (`?size=6&played=0&signedIn=1&archive=0`), which means
+   * the default scenario resolves to the same URL forever and a browser that
+   * cached it once can keep serving that copy after a publish.
+   *
+   * That is not hypothetical: it showed a current build id in this header
+   * around a framed app from a previous build, and the picker it was supposed
+   * to be demonstrating was missing. Changing any control appeared to fix it,
+   * because that changes the query string and so misses the cache — which made
+   * it look like a bug in whatever the control did.
+   *
+   * `Cache-Control: no-store` on /test/* (infra) stops NEW responses being
+   * stored; it cannot evict what a browser already holds. This does, for every
+   * reader, without anyone having to know to clear anything: a new build is a
+   * new URL. `scenarioFromSearch` reads only the keys it knows, so the extra
+   * parameter is inert in the app. */
+  const frameSrc = () =>
+    `${props.appPath ?? 'app.html'}${scenarioToSearch(scenario())}` +
+    `&build=${encodeURIComponent(props.buildId)}`;
   const update = (patch: Partial<Scenario>) => setScenario({ ...scenario(), ...patch });
 
   /* The frame's REAL size, read back from layout rather than assumed from the
