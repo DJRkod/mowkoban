@@ -335,6 +335,48 @@ describe("edge stack", () => {
     );
   });
 
+  it("tells the browser not to store the bench, and leaves the live site cacheable", () => {
+    /* Disabling CloudFront's cache for /test/* is not the same as the bench
+     * being uncacheable. With no Cache-Control header at all a browser falls
+     * back to HEURISTIC caching and may reuse a response it was never told it
+     * could -- which is how the bench came to serve a shell from the publish
+     * you just ran around a framed app document from the previous one. A
+     * vetting surface that silently shows stale code is worse than no vetting
+     * surface.
+     *
+     * The live site is deliberately NOT given this header: it is cached at the
+     * edge on purpose, and the service worker owns how a client updates.
+     */
+    const policies = Object.values(
+      templates.edge.findResources("AWS::CloudFront::ResponseHeadersPolicy"),
+    ) as any[];
+    expect(policies.length).toBeGreaterThanOrEqual(2);
+
+    const cacheControlOf = (p: any): string | undefined =>
+      (p.Properties.ResponseHeadersPolicyConfig.CustomHeadersConfig?.Items ?? []).find(
+        (h: any) => String(h.Header).toLowerCase() === "cache-control",
+      )?.Value;
+
+    // The bench policy is the one carrying the relaxed frame-ancestors.
+    const isBench = (p: any): boolean =>
+      String(
+        p.Properties.ResponseHeadersPolicyConfig.SecurityHeadersConfig
+          .ContentSecurityPolicy.ContentSecurityPolicy,
+      ).includes("frame-ancestors 'self'");
+
+    const bench = policies.filter(isBench);
+    const live = policies.filter((p) => !isBench(p));
+    // Non-vacuity: if the split ever finds nothing, the assertions below would
+    // pass over an empty list and guard neither policy.
+    expect(bench.length, "no bench response-headers policy found").toBe(1);
+    expect(live.length, "no live response-headers policy found").toBeGreaterThanOrEqual(1);
+
+    expect(cacheControlOf(bench[0])).toBe("no-store");
+    for (const p of live) {
+      expect(cacheControlOf(p), "the live site must stay cacheable").toBeUndefined();
+    }
+  });
+
   it("exports the identifiers the deploy steps need", () => {
     templates.edge.hasOutput("SiteBucketName", {});
     templates.edge.hasOutput("PuzzlesBucketName", {});
