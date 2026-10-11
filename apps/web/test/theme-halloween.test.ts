@@ -213,7 +213,16 @@ describe('when the Halloween theme is offered (U6, R17)', () => {
  * exactly what happened.
  */
 function shippedStylesheet(): string {
-  return readFileSync(resolve(process.cwd(), 'src/styles/theme-halloween.css'), 'utf8');
+  /* Line endings normalised, because git rewrites them on checkout.
+   *
+   * The generator emits LF. With `core.autocrlf` on -- the Windows default --
+   * the committed stylesheet arrives with CRLF, so a raw comparison passes on
+   * Linux CI and fails on a Windows checkout. Found exactly that way: this file
+   * was authored with LF, the drift guard passed, and the same guard reddened
+   * the moment a merge had git re-materialise the file.
+   */
+  const raw = readFileSync(resolve(process.cwd(), 'src/styles/theme-halloween.css'), 'utf8');
+  return raw.split('\r\n').join('\n');
 }
 
 describe('the Halloween tints (U6, R18/R19/R20, AE7/AE13)', () => {

@@ -370,11 +370,20 @@ test.describe('the bench shows a theme before it is live', () => {
     await expect(page.locator('html')).not.toHaveAttribute('data-theme');
   });
 
-  test('serves the Halloween art it is now offering', async ({ page }) => {
-    /* Non-vacuity. The two tests above would pass against a theme whose
-     * sprites 404 — the attribute would flip and the board would render the
-     * default art underneath. The bench carries its own copy of the tiles under
-     * /test/, so this also proves the base-path rewrite reaches them.
+  test('actually renders the Halloween art, not just requests it', async ({ page }) => {
+    /* The assertion this test should have made the first time.
+     *
+     * It originally checked only that Halloween's sprites were REQUESTED, and
+     * called that non-vacuity. It was not: the Ready-screen preload warms every
+     * registered theme's art regardless of what is on screen, so the request
+     * happens whether or not the theme applies. It passed while the board
+     * rendered the default art under a `data-theme='halloween'` attribute --
+     * which is the production defect that went unnoticed for three weeks,
+     * reproduced here and missed again.
+     *
+     * So this reads the computed style off a real tile. The request check is
+     * kept after it, because it still proves the bench serves its own copy of
+     * the art under its own base rather than reaching the live origin.
      */
     const tiles: string[] = [];
     page.on('response', (response) => {
@@ -383,6 +392,20 @@ test.describe('the bench shows a theme before it is live', () => {
     await page.goto('app.html');
     await page.locator('.topbar__themes').getByRole('button', { name: 'Halloween' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'halloween');
+
+    // The board is WEARING it, not merely aware of it.
+    await expect
+      .poll(
+        () =>
+          page
+            .locator('.tile--grass')
+            .first()
+            .evaluate((el) => getComputedStyle(el).backgroundImage),
+        { timeout: 10_000, message: 'the board must render the theme its attribute claims' },
+      )
+      .toContain('/tiles/halloween/');
+
+    // And it came from the bench's own copy, under the bench's own base.
     await expect.poll(() => tiles.length, { timeout: 10_000 }).toBeGreaterThan(0);
   });
 });
