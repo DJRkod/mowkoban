@@ -174,6 +174,26 @@ export function isActivationDate(theme: Theme, puzzleDate: string): boolean {
 export function isThemeListed(theme: Theme, nowMs: number = Date.now()): boolean {
   const season = theme.season;
   if (!season) return true;
+  /* The admin bench lists every theme the build carries, seasonal or not.
+   *
+   * Its whole job is to look at something before it is live. A theme that is
+   * registered, styled and precached but not yet offered is exactly what an
+   * owner needs to open on a phone AHEAD of its date — and `firstListed` would
+   * otherwise hide it until the morning it stops needing review. The bench is
+   * gated to the owner allowlist and nothing links to it, so this reveals
+   * nothing a visitor could reach.
+   *
+   * `__BENCH__`, never `import.meta.env.DEV`: the bench is a PRODUCTION-mode
+   * build, so a DEV gate is eliminated from the one artifact that needs it
+   * (`build-modes.ts` records that trap). In the live build this compiles to
+   * `if (false)` and drops out, which `e2e/theme-prod.spec.ts` pins from the
+   * artifact side — before its date the production topbar still offers no
+   * theme control at all.
+   *
+   * The switcher then reveals itself as a CONSEQUENCE rather than a second
+   * change, because `ThemeSwitcher` shows itself once two themes are listed.
+   */
+  if (__BENCH__) return true;
   const puzzleDate = puzzleDateAt(nowMs);
   if (puzzleDate < season.firstListed) return false;
   return isActivationDate(theme, puzzleDate) || isSeasonEarned(season.activation);
