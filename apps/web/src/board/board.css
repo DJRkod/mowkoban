@@ -93,6 +93,21 @@
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  /* The lawn paints its own base colour, so whatever shows BETWEEN tiles is
+   * lawn and not the page behind it.
+   *
+   * This box used to paint nothing: every tile painted --tile-base under its
+   * own sprite, which is indistinguishable for as long as the tiles cover the
+   * box exactly. The snap below makes them do that almost everywhere -- but it
+   * stands aside where rounding down would cross the lawn floor, which is the
+   * tiny landscape viewports, and there the tiles stay fractional. The
+   * sub-pixel slivers between them had nothing behind them but --color-bg
+   * (#131810 in dark mode) and read as near-black hairlines.
+   *
+   * The same token .tile uses, so a sliver is the colour the tile beside it
+   * would have been, and a theme that retints the lawn retints this through
+   * inheritance rather than by remembering to. */
+  background-color: var(--tile-base, #6aa84f);
   /* Soft-rounded lawn: the corner tiles clip slightly, the pixels inside
    * stay square. */
   border-radius: var(--radius-sm, 0.65rem);

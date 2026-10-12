@@ -429,6 +429,69 @@ test('the lawn survives the finish transition, on every viewport', async ({ page
   expect(finished!.pads, 'the recap is a display surface and has no pad').toBe(0);
 });
 
+test('the lawn paints its own base colour, so a sub-pixel gap is not a hairline', async ({
+  page,
+}) => {
+  /* The lawn snaps to whole pixels so that tiles butt flush, and that snap
+   * deliberately stands aside in two cases: where rounding down would cross
+   * the frame floor (the smallest viewports, which is why this lives in the
+   * short-viewport suite), and on an engine without `round()`. In both the
+   * tiles stay fractional, and whatever is behind them shows through the
+   * sub-pixel slivers.
+   *
+   * So this does not assert that the gaps are gone -- board.css says plainly
+   * that they are not always. It asserts the other half: that what shows
+   * through one is lawn rather than the page. Which case this run measured is
+   * in the failure message rather than assumed by the assertion, because the
+   * geometry depends on the fixture and the project.
+   *
+   * Computed style, not the stylesheet text: a declaration that lost the
+   * cascade, or a token that stopped resolving, would still be in the source.
+   */
+  await startDailyAttempt(page, QUIET);
+
+  const paint = await page.evaluate(() => {
+    const isClear = (c: string) => c === 'transparent' || /rgba\(0, 0, 0, 0\)/.test(c);
+    const board = document.querySelector('.board') as HTMLElement;
+    const tile = document.querySelector('.board__cell > .tile') as HTMLElement;
+    /* The nearest ancestor that actually paints: what a sliver would have
+     * shown before the lawn painted itself. */
+    let behind = '';
+    for (let el = board.parentElement; el; el = el.parentElement) {
+      const c = getComputedStyle(el).backgroundColor;
+      if (!isClear(c)) {
+        behind = c;
+        break;
+      }
+    }
+    const cell = document.querySelector('.board__cell')!.getBoundingClientRect();
+    return {
+      boardClear: isClear(getComputedStyle(board).backgroundColor),
+      board: getComputedStyle(board).backgroundColor,
+      tile: getComputedStyle(tile).backgroundColor,
+      behind,
+      fractional: !Number.isInteger(cell.width),
+    };
+  });
+
+  expect(
+    paint.boardClear,
+    `the lawn must paint a base colour of its own (tiles are ${
+      paint.fractional ? 'fractional' : 'whole-pixel'
+    } here, and ${paint.behind} is behind them)`,
+  ).toBe(false);
+  expect(paint.board, 'the lawn and its tiles must share one base colour').toBe(paint.tile);
+
+  /* The premise, stated as an assertion so it cannot quietly stop holding: if
+   * the page behind the lawn were already the lawn colour, none of the above
+   * would be protecting anything. */
+  expect(paint.behind, 'nothing is behind the lawn to show through a gap').not.toBe('');
+  expect(
+    paint.behind,
+    'the page behind the lawn is already lawn-coloured; this guard has stopped meaning anything',
+  ).not.toBe(paint.tile);
+});
+
 test.describe('replay', () => {
   /* Replay is one of the three surfaces that opted into the pad and the only
    * one with no coverage at all: the unit suite mounts a bare <Board>, and no
