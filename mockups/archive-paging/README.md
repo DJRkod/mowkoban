@@ -17,7 +17,8 @@ ends of the range really disable their controls.
 | **Real** | The date range and its rules. 2026-08-17 → 2026-11-16, 92 boards, floored at `OPEN_BETA_END_DATE`, plus two played Open Beta days (2026-08-16, 2026-08-14) that stay listed because `archiveDates()` keeps played beta dates. Descending, newest first, current puzzle absent. |
 | **Proposed** | The navigation chrome only — month headers, month pager, month index, calendar grid. All `mk-` prefixed, and all written against the app's own custom properties, so they would drop into the real stylesheets unchanged. |
 | **Sample** | The results. Which days are played, the moves over optimal, and the `late` tags come from a fixed seed (`mulberry32(20260817)`), so the history is the same on every open but is nobody's real record. |
-| **Omitted** | The `.archive__disclose` leaderboard control and its standings panel, so the variants are compared on navigation alone. Every played official row carries one in the real app. |
+| **Real** | The leaderboard disclosure, and it is load-bearing for this decision. Played official rows gain `.archive__row-head` (the flex wrapper that makes the link and the button siblings, because a button cannot nest in an anchor), the `Leaderboard` control with its caret, and an `.archive__panel` that stays mounted and hides behind `[hidden]` — the same structure `ArchiveStandings` builds. It appears on exactly the rows the app gives it: signed in, played, and not a beta date. Late rows keep it; beta rows never get one. Expanding shows friends' standings as `.friends__row`s with the `(you)` marker, styled by the app's `leaderboard.css`. |
+| **Sample** | Who the friends are and where they placed. Seeded per date, so a row always reopens to the same standings. |
 
 ## The variants
 
@@ -28,7 +29,7 @@ All four are in `index.html`, mounted simultaneously and addressable as `[data-v
 | `a` | Sticky month headers over one continuous list | Nothing is hidden and every board stays reachable by scrolling. **It labels the scroll without shortening it** — 8.5 screens today, and it is the only variant whose cost grows without bound. |
 | `b` | One month per page, `‹ ›` stepping | Plain list, least to build, most conventional. Reaching an old board costs one tap per month — three taps to August today, thirty-nine to the launch month in three years. |
 | `c` | Month index, then days | The only variant whose **top level stays one screen** however old the site gets: 4 rows today, 16 in a year, 40 in three. Costs one extra tap to open any month. |
-| `d` | Month pager with a calendar grid | A month at a glance; streaks and gaps read as shape rather than as rows, which suits a daily game. Same per-month reach cost as `b`, **and its day cells miss the 44px tap target on every phone narrower than 412px** (below). |
+| `d` | Month pager with a calendar grid | A month at a glance; streaks and gaps read as shape rather than as rows, which suits a daily game. Same per-month reach cost as `b`; its day cells **miss the 44px tap target on every phone narrower than 412px**; and it is the only variant that **cannot keep the leaderboard disclosure in place** — tapping a played cell has to abandon the grid for a day view (both below). |
 
 ## Measured
 
@@ -49,6 +50,37 @@ Projected from the measured row heights as the archive grows (+365 boards, +12 m
 | today, 2026-11-17 | 92 | 4 | 8.5 | <1 |
 | 2027-11-16 | 457 | 16 | ~41 | ~1.8 |
 | 2029-11-16 | 1,187 | 40 | ~107 | ~4.4 |
+
+### The standings constraint — what rules `d` out of the day level
+
+Today, opening a past day you played shows your friends' results on it, in place. That is
+not decoration on a row; it decides which of these shapes can carry it.
+
+The control is a **sibling of the row link** inside the row (`.archive__row-head` — a button
+cannot nest in an anchor, and a tap on it would navigate), and its panel expands as a sibling
+*below* that wrapper. So the behaviour needs a row with a second slot and somewhere to grow.
+
+- `a`, `b`, `c` keep rows. The disclosure works in them unchanged — expand it in any frame.
+- `d` has no rows. A calendar cell is a 44px square button with no sibling slot and nowhere
+  to expand, so it must **navigate to a day view** instead. Tap a played day in frame `d` to
+  see what that costs: the grid you were reading disappears to show one day's standings.
+
+That is the strongest argument against a calendar at the day level, and it is independent of
+the tap-target problem below. It does not touch `c`'s month index, which is a navigation
+level rather than a results level — a calendar could still live *inside* a month if its cells
+only navigated, but it would be paying this cost on every played day.
+
+### The row's width budget, with the control present
+
+Measured at 320px, the narrowest viewport the suite runs, on a played official row:
+
+| row | link | date | result | control |
+|---|---|---|---|---|
+| 294 × 44 | 165 × 44 | 81.8 × 23.2 | 28.2 × 23.2 | 121 × 44 |
+
+The date sits on one line with room to spare, which confirms `archive.css`'s own claim that
+at 320px "the link still holds ~173px against a date needing ~82px". Adding month chrome
+above the list does not touch this budget; nesting anything *inside* the row would.
 
 ### The tap-target finding
 
@@ -82,10 +114,23 @@ Measurements were taken with disposable Playwright scripts against `file://` —
 kept. To retake them, drive `index.html` and read `getBoundingClientRect()` off
 `[data-variant] .archive__link`, `.mk-step`, `.mk-month` and `.mk-day`.
 
+**One trap, recorded because it nearly produced a false finding.** Each frame carries
+`.content` so that `.content a.archive__link` — the app's own specificity — applies to the
+rows. That class brings `padding: var(--space)` with it, and this page already supplies the
+page gutter, so the row was being narrowed by 24px. At 320px that was enough to wrap the
+date at its hyphens and make the row 67px tall, which read exactly like a real layout bug in
+a surface that has none. `.screen.content { padding: 0 }` is the fix. A harness that is
+narrower than the thing it models will manufacture defects.
+
 ## Status
 
 Decision open. This set was built during the brainstorm for a paged, full-history archive;
 no shape has been chosen and nothing here is implemented.
+
+The standings constraint above arrived after the first pass of this set, which had omitted
+the disclosure to compare the variants "on navigation alone". That was the wrong call: the
+behaviour is what a row is *for* on a played day, and leaving it out flattered `d` — the
+variant it rules out of the day level.
 
 Not yet explored, and the larger half of the work: `GET /results` currently returns the whole
 history in one response with no cursor (`services/api/src/score/routes.ts`, `RESULTS_PAGE_SIZE
