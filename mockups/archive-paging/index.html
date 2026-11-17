@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Archive month paging — four variants</title>
+
+    <!-- The app's OWN stylesheets, from source. Not copies: edit the app's CSS
+         and these frames change with it. Same arrangement as
+         mockups/leaderboard-day-nav/. -->
+    <link rel="stylesheet" href="../../apps/web/src/layout/shell.css" />
+    <link rel="stylesheet" href="../../apps/web/src/archive/archive.css" />
+
+    <style>
+      /* MOCKUP CHROME ONLY. Everything below is either the page scaffold that
+         holds four frames side by side, or the PROPOSED navigation that has no
+         counterpart in the app yet. Both are written against the app's own
+         custom properties, so the proposed parts would drop into the real
+         stylesheets unchanged. */
+
+      body {
+        margin: 0;
+        padding: 1.5rem clamp(0.75rem, 3vw, 2rem) 3rem;
+        background: var(--color-bg);
+        color: var(--color-text);
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      .sheet { max-width: 1180px; margin-inline: auto; display: flex; flex-direction: column; gap: 1.25rem; }
+      .sheet > header h1 { margin: 0 0 0.35rem; font-size: 1.4rem; letter-spacing: -0.01em; }
+      .sheet > header p { margin: 0; color: var(--color-text-muted); max-width: 46rem; }
+      .sheet dl {
+        display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; margin: 0;
+        font-size: 0.82rem; color: var(--color-text-muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .sheet dt { font-weight: 600; color: var(--color-text); }
+      .sheet dt::after { content: ":"; }
+      .sheet dd { margin: 0; }
+      .sheet dl > div { display: flex; gap: 0.3rem; }
+
+      .grid {
+        display: grid; gap: 1.25rem;
+        grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+      }
+
+      .frame { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+      .frame > figcaption { font-size: 0.85rem; color: var(--color-text-muted); }
+      .frame > figcaption b { color: var(--color-text); font-weight: 600; display: block; }
+
+      /* A fixed viewport so all four are judged on the same amount of screen,
+         which is the whole question once the list is unbounded. 390x540 is a
+         phone's content area below the app's top bar. */
+      .screen {
+        width: 100%; max-width: 390px; height: 540px;
+        display: flex; flex-direction: column; overflow: hidden;
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow-card);
+      }
+      .screen__scroll { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
+      /* The list already draws its own border/radius; inside a screen it is
+         flush, so suppress the doubled chrome. */
+      .screen .archive__list { border: 0; border-radius: 0; }
+
+      /* --- PROPOSED: month header (variant A) ---------------------------- */
+      .mk-monthhead {
+        position: sticky; top: 0; z-index: 2;
+        display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem;
+        padding: 0.4rem 0.9rem;
+        background: var(--color-bg);
+        border-bottom: 1px solid var(--color-border);
+        font-size: 0.75rem; font-weight: 700;
+        text-transform: uppercase; letter-spacing: 0.07em;
+      }
+      .mk-monthhead em {
+        font-style: normal; font-weight: 500; letter-spacing: 0.01em;
+        text-transform: none; color: var(--color-text-muted);
+      }
+
+      /* --- PROPOSED: month pager (variants B and D) ---------------------- */
+      .mk-pager {
+        flex: none; display: flex; align-items: center; justify-content: space-between;
+        gap: 0.5rem; padding: 0.45rem 0.6rem;
+        border-bottom: 1px solid var(--color-border);
+      }
+      .mk-pager__label { font-weight: 700; font-size: 0.95rem; text-align: center; }
+      .mk-pager__label em {
+        display: block; font-style: normal; font-weight: 400; font-size: 0.75rem;
+        color: var(--color-text-muted);
+      }
+      /* 44px floor on every control: the measured defect in the first pass was
+         30px-tall arrows. See README. */
+      .mk-step {
+        font: inherit; cursor: pointer;
+        min-height: 44px; min-width: 44px; padding-inline: 0.7rem;
+        background: transparent; color: var(--color-accent);
+        border: 1px solid var(--color-border); border-radius: var(--radius-sm);
+      }
+      .mk-step:hover:not(:disabled) { background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
+      .mk-step:disabled { color: var(--color-text-muted); opacity: 0.45; cursor: default; }
+
+      /* --- PROPOSED: month index (variant C) ----------------------------- */
+      .mk-months { list-style: none; margin: 0; padding: 0; }
+      .mk-months li + li { border-top: 1px solid var(--color-border); }
+      .mk-month {
+        display: flex; align-items: center; gap: 0.6rem; width: 100%;
+        min-height: 44px; padding: 0.6rem 0.9rem;
+        background: transparent; border: 0; color: inherit; font: inherit;
+        text-align: left; cursor: pointer;
+        font-variant-numeric: tabular-nums;
+      }
+      .mk-month:hover { background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
+      .mk-month b { font-weight: 600; }
+      .mk-month span { flex: 1; text-align: right; color: var(--color-text-muted); font-size: 0.85em; }
+      .mk-month i { font-style: normal; color: var(--color-text-muted); }
+      .mk-back {
+        font: inherit; cursor: pointer; background: transparent; border: 0;
+        color: var(--color-accent); font-weight: 600;
+        min-height: 44px; padding-inline: 0.3rem;
+      }
+
+      /* --- PROPOSED: calendar grid (variant D) --------------------------- */
+      .mk-cal { padding: 0.7rem 0.8rem 1rem; }
+      .mk-cal__dow, .mk-cal__grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+      .mk-cal__dow {
+        font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.05em;
+        color: var(--color-text-muted); text-align: center; margin-bottom: 0.35rem;
+      }
+      .mk-day {
+        aspect-ratio: 1; min-width: 0; padding: 0;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        border: 1px solid var(--color-border); border-radius: var(--radius-sm);
+        background: var(--color-surface); color: var(--color-text);
+        font: inherit; font-size: 0.8rem; cursor: pointer;
+        font-variant-numeric: tabular-nums;
+      }
+      .mk-day--blank { visibility: hidden; }
+      .mk-day--absent { opacity: 0.3; cursor: default; }
+      .mk-day--played {
+        background: var(--color-accent); border-color: var(--color-accent);
+        color: var(--color-accent-contrast); font-weight: 700;
+      }
+      .mk-day small { font-size: 0.62rem; opacity: 0.9; }
+      .mk-key {
+        display: flex; flex-wrap: wrap; gap: 0.35rem 1rem;
+        margin-top: 0.8rem; font-size: 0.73rem; color: var(--color-text-muted);
+      }
+      .mk-key i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 0.35rem; }
+
+      @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+    </style>
+  </head>
+
+  <body>
+    <div class="sheet">
+      <header>
+        <h1>Archive month paging — four variants</h1>
+        <p>
+          Four ways to reach the whole history once the thirty-day window goes. Every frame is
+          live: the months really step, the lists really scroll, the calendar cells really
+          respond. Judge the shape — the results are sample data.
+        </p>
+      </header>
+
+      <dl>
+        <div><dt>Range</dt><dd>2026-08-17 → 2026-11-16</dd></div>
+        <div><dt>Boards</dt><dd>92</dd></div>
+        <div><dt>Months</dt><dd>4</dd></div>
+        <div><dt>Frame</dt><dd>390×540</dd></div>
+      </dl>
+
+      <div class="grid" id="grid"></div>
+    </div>
+
+    <script>
+      /* ---- the archive range, as archiveDates() returns it ---------------- */
+      const LAUNCH = '2026-08-17'; // OPEN_BETA_END_DATE: the floor for everyone
+      const LAST = '2026-11-16'; // the day before the current puzzle
+      const BETA_PLAYED = ['2026-08-16', '2026-08-14']; // beta days list only if played
+
+      const MONTHS = ['January','February','March','April','May','June',
+                      'July','August','September','October','November','December'];
+      const DAY = 86400000;
+      const ms = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
+      const iso = (t) => new Date(t).toISOString().slice(0, 10);
+
+      const dates = [];
+      for (let t = ms(LAST); t >= ms(LAUNCH); t -= DAY) dates.push(iso(t));
+      for (const b of BETA_PLAYED) dates.push(b);
+
+      /* Fixed seed: the same sample lawn history on every open. */
+      function mulberry32(a) {
+        return function () {
+          a |= 0; a = (a + 0x6d2b79f5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+      const rand = mulberry32(20260817);
+      const results = new Map();
+      for (const d of dates) {
+        const beta = d < LAUNCH;
+        if (!beta && rand() > 0.58) continue;
+        results.set(d, { over: Math.floor(rand() * 15), late: !beta && rand() > 0.88, beta });
+      }
+
+      const monthKeys = [];
+      for (const d of dates) {
+        const k = d.slice(0, 7);
+        if (!monthKeys.includes(k)) monthKeys.push(k);
+      }
+      const inMonth = (k) => dates.filter((d) => d.slice(0, 7) === k);
+      const playedIn = (k) => inMonth(k).filter((d) => results.has(d)).length;
+      const label = (k) => MONTHS[+k.slice(5, 7) - 1] + ' ' + k.slice(0, 4);
+
+      /* ---- the app's real row markup -------------------------------------- */
+      function row(d) {
+        const r = results.get(d);
+        let right;
+        if (!r) {
+          right = '<span class="archive__play">Play</span>';
+        } else {
+          right =
+            '<span class="archive__result">+' + r.over +
+            (r.beta ? ' <span class="archive__beta">beta</span>' : '') +
+            (r.late ? ' <span class="archive__late">late</span>' : '') +
+            '</span>';
+        }
+        return (
+          '<li class="archive__row"><a class="archive__link" href="#/archive/' + d + '">' +
+          '<span class="archive__date">' + d + '</span>' + right + '</a></li>'
+        );
+      }
+      const list = (ds) => '<ul class="archive__list">' + ds.map(row).join('') + '</ul>';
+
+      /* ---- the four variants ---------------------------------------------- */
+      const VARIANTS = [
+        {
+          id: 'a',
+          name: 'A · Sticky month headers',
+          trade: 'One continuous list, labelled. Nothing is hidden and nothing is shortened.',
+          render: (s) =>
+            '<div class="screen__scroll">' +
+            monthKeys.map((k) =>
+              '<div class="mk-monthhead">' + label(k) +
+              '<em>' + playedIn(k) + ' of ' + inMonth(k).length + ' played</em></div>' +
+              list(inMonth(k))
+            ).join('') + '</div>',
+        },
+        {
+          id: 'b',
+          name: 'B · One month per page',
+          trade: 'Scroll solved. Reaching an old board costs one tap per month.',
+          render: (s) =>
+            pager(s, inMonth(monthKeys[s.month])) +
+            '<div class="screen__scroll">' + list(inMonth(monthKeys[s.month])) + '</div>',
+        },
+        {
+          id: 'c',
+          name: 'C · Month index, then days',
+          trade: 'The top level stays one screen however old the site gets. Costs a tap.',
+          render: (s) => {
+            if (s.open === null) {
+              return (
+                '<div class="screen__scroll"><ul class="mk-months">' +
+                monthKeys.map((k) =>
+                  '<li><button class="mk-month" type="button" data-open="' + k + '">' +
+                  '<b>' + label(k) + '</b><span>' + playedIn(k) + ' of ' + inMonth(k).length +
+                  ' played</span><i>›</i></button></li>'
+                ).join('') + '</ul></div>'
+              );
+            }
+            return (
+              '<div class="mk-pager"><button class="mk-back" type="button" data-back="1">‹ All months</button>' +
+              '<div class="mk-pager__label">' + label(s.open) + '</div><span style="min-width:44px"></span></div>' +
+              '<div class="screen__scroll">' + list(inMonth(s.open)) + '</div>'
+            );
+          },
+        },
+        {
+          id: 'd',
+          name: 'D · Calendar grid',
+          trade: 'A month at a glance; streaks and gaps read as shape. Same reach cost as B.',
+          render: (s) => {
+            const k = monthKeys[s.month];
+            const days = new Set(inMonth(k));
+            const y = +k.slice(0, 4);
+            const m = +k.slice(5, 7);
+            const lead = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+            const total = new Date(Date.UTC(y, m, 0)).getUTCDate();
+            let cells = '';
+            for (let i = 0; i < lead; i++) cells += '<span class="mk-day mk-day--blank"></span>';
+            for (let d = 1; d <= total; d++) {
+              const date = k + '-' + String(d).padStart(2, '0');
+              if (!days.has(date)) { cells += '<span class="mk-day mk-day--absent">' + d + '</span>'; continue; }
+              const r = results.get(date);
+              cells +=
+                '<button class="mk-day' + (r ? ' mk-day--played' : '') + '" type="button" title="' + date + '">' +
+                d + (r ? '<small>+' + r.over + '</small>' : '') + '</button>';
+            }
+            return (
+              pager(s, inMonth(k)) +
+              '<div class="screen__scroll"><div class="mk-cal">' +
+              '<div class="mk-cal__dow"><span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span></div>' +
+              '<div class="mk-cal__grid">' + cells + '</div>' +
+              '<div class="mk-key">' +
+              '<span><i style="background:var(--color-accent)"></i>played, moves over optimal</span>' +
+              '<span><i style="background:var(--color-surface);border:1px solid var(--color-border)"></i>not played</span>' +
+              '</div></div></div>'
+            );
+          },
+        },
+      ];
+
+      function pager(s, days) {
+        const k = monthKeys[s.month];
+        return (
+          '<div class="mk-pager">' +
+          '<button class="mk-step" type="button" data-step="-1"' +
+          (s.month >= monthKeys.length - 1 ? ' disabled' : '') + '>‹</button>' +
+          '<div class="mk-pager__label">' + label(k) +
+          '<em>' + playedIn(k) + ' of ' + days.length + ' played</em></div>' +
+          '<button class="mk-step" type="button" data-step="1"' +
+          (s.month <= 0 ? ' disabled' : '') + '>›</button>' +
+          '</div>'
+        );
+      }
+
+      /* ---- mount all four, live simultaneously ----------------------------- */
+      const grid = document.getElementById('grid');
+      for (const v of VARIANTS) {
+        const state = { month: 0, open: null };
+        const fig = document.createElement('figure');
+        fig.className = 'frame';
+        fig.style.margin = '0';
+        fig.innerHTML =
+          '<div class="screen content" data-variant="' + v.id + '"></div>' +
+          '<figcaption><b>' + v.name + '</b>' + v.trade + '</figcaption>';
+        const screen = fig.querySelector('.screen');
+        const draw = () => { screen.innerHTML = v.render(state); };
+        screen.addEventListener('click', (e) => {
+          const step = e.target.closest('[data-step]');
+          if (step && !step.disabled) {
+            state.month = Math.min(monthKeys.length - 1, Math.max(0, state.month - +step.dataset.step));
+            draw(); return;
+          }
+          const open = e.target.closest('[data-open]');
+          if (open) { state.open = open.dataset.open; draw(); return; }
+          if (e.target.closest('[data-back]')) { state.open = null; draw(); return; }
+          const link = e.target.closest('.archive__link, .mk-day');
+          if (link) e.preventDefault();
+        });
+        draw();
+        grid.appendChild(fig);
+      }
+    </script>
+  </body>
+</html>

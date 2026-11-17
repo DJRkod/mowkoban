@@ -1,0 +1,96 @@
+# Archive month paging — four variants
+
+Four ways to reach the whole puzzle history once the Archive's thirty-day default window
+goes away. The decision this set informs: **what replaces an unbounded scroll** when
+`archiveDates()` stops truncating at `DEFAULT_WINDOW_DAYS` and floors only at
+`OPEN_BETA_END_DATE`.
+
+**Open [`index.html`](index.html) in a browser.** All four frames are live at once: the
+months really step, the lists really scroll, the calendar cells really respond, and the
+ends of the range really disable their controls.
+
+## What is real and what is proposed
+
+| | |
+|---|---|
+| **Real** | Every row. `index.html` `<link>`s the app's actual stylesheets (`apps/web/src/layout/shell.css`, `apps/web/src/archive/archive.css`) **from source** — not copies. Edit the app's CSS and these frames change with it. The rows use the real markup `ArchiveView.tsx` emits: `.archive__row` → `.archive__link` → `.archive__date` + `.archive__result`, with `.archive__play`, `.archive__beta` and `.archive__late`. The accent measured in-frame is `rgb(74, 143, 60)` — `--color-accent` itself, not a stand-in. |
+| **Real** | The date range and its rules. 2026-08-17 → 2026-11-16, 92 boards, floored at `OPEN_BETA_END_DATE`, plus two played Open Beta days (2026-08-16, 2026-08-14) that stay listed because `archiveDates()` keeps played beta dates. Descending, newest first, current puzzle absent. |
+| **Proposed** | The navigation chrome only — month headers, month pager, month index, calendar grid. All `mk-` prefixed, and all written against the app's own custom properties, so they would drop into the real stylesheets unchanged. |
+| **Sample** | The results. Which days are played, the moves over optimal, and the `late` tags come from a fixed seed (`mulberry32(20260817)`), so the history is the same on every open but is nobody's real record. |
+| **Omitted** | The `.archive__disclose` leaderboard control and its standings panel, so the variants are compared on navigation alone. Every played official row carries one in the real app. |
+
+## The variants
+
+All four are in `index.html`, mounted simultaneously and addressable as `[data-variant]`.
+
+| Frame | Shape | The trade |
+|-------|-------|-----------|
+| `a` | Sticky month headers over one continuous list | Nothing is hidden and every board stays reachable by scrolling. **It labels the scroll without shortening it** — 8.5 screens today, and it is the only variant whose cost grows without bound. |
+| `b` | One month per page, `‹ ›` stepping | Plain list, least to build, most conventional. Reaching an old board costs one tap per month — three taps to August today, thirty-nine to the launch month in three years. |
+| `c` | Month index, then days | The only variant whose **top level stays one screen** however old the site gets: 4 rows today, 16 in a year, 40 in three. Costs one extra tap to open any month. |
+| `d` | Month pager with a calendar grid | A month at a glance; streaks and gaps read as shape rather than as rows, which suits a daily game. Same per-month reach cost as `b`, **and its day cells miss the 44px tap target on every phone narrower than 412px** (below). |
+
+## Measured
+
+Read off the rendered DOM in Chromium, not estimated. Frame is 390px wide max, representing a
+phone's content area below the top bar; the real app's column is `--content-max-width: 40rem`.
+
+| | `a` | `b` | `c` | `d` |
+|---|---|---|---|---|
+| Screens of scroll, today | **8.5** | 1.6 | 1.0 | 1.0 |
+| Items in the first screenful | 94 rows | 16 rows | 4 months | 30 cells |
+| Row height | 44.0px | 44.0px | — | — |
+| Smallest control | — | 44.0px | 44.0px | **43.5px** |
+
+Projected from the measured row heights as the archive grows (+365 boards, +12 months a year):
+
+| | boards | months | `a` screens | `c` top-level screens |
+|---|---|---|---|---|
+| today, 2026-11-17 | 92 | 4 | 8.5 | <1 |
+| 2027-11-16 | 457 | 16 | ~41 | ~1.8 |
+| 2029-11-16 | 1,187 | 40 | ~107 | ~4.4 |
+
+### The tap-target finding
+
+Variant `d`'s calendar cells are sized by `aspect-ratio: 1` across seven columns, so they
+shrink with the viewport. Measured:
+
+| viewport | 320px | 360px | 390px | 412px |
+|---|---|---|---|---|
+| day cell | 31.5 × 34.9 | 37.2 × 37.2 | 41.5 × 41.5 | **44.5 × 44.5** |
+| pager step | 44.0 × 44.0 | 44.0 × 44.0 | 44.0 × 44.0 | 44.0 × 44.0 |
+
+A 7-column square grid only clears the 44px floor at 412px and above. Anything narrower —
+which includes the `mobile-tiny` (320px) and `mobile-short` (375px) e2e projects — puts the
+day cells under it. The `mobile` project is a Pixel 7 at 412px and is the only phone
+viewport in the suite that clears it. Choosing `d` means either accepting that, giving the cells a
+`min-height` and letting them stop being square, or dropping to fewer columns on narrow
+phones. **This is the kind of thing a drawn mockup would have flattered**; it only appeared
+because the frames render through the app's real cascade.
+
+The first pass of this set also had 30px-tall pager arrows. They are 44px here because the
+measurement caught it.
+
+## How this set was produced
+
+A single standalone page, the same arrangement as `mockups/leaderboard-day-nav/`: real
+stylesheets linked from source, fake data shaped like the real thing, proposed chrome written
+against the app's tokens. It is **not** injected into the running app, so the frames exercise
+the real row CSS but not the real `.shell` grid or routing.
+
+Measurements were taken with disposable Playwright scripts against `file://` — scratch, not
+kept. To retake them, drive `index.html` and read `getBoundingClientRect()` off
+`[data-variant] .archive__link`, `.mk-step`, `.mk-month` and `.mk-day`.
+
+## Status
+
+Decision open. This set was built during the brainstorm for a paged, full-history archive;
+no shape has been chosen and nothing here is implemented.
+
+Not yet explored, and the larger half of the work: `GET /results` currently returns the whole
+history in one response with no cursor (`services/api/src/score/routes.ts`, `RESULTS_PAGE_SIZE
+= 100` paged server-side and concatenated), and that same call feeds the seasonal theme unlock
+(`apps/web/src/styles/unlock.ts`) and route recovery. Paging the **view** is what this set
+shows. Paging the **fetch** is a separate decision with a sharper edge: done carelessly,
+whether a player owns the Halloween theme would start depending on which page they are
+looking at.
