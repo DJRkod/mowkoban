@@ -67,3 +67,72 @@ export function archiveDates(currentIso: string, playedDates: readonly string[] 
   }
   return out;
 }
+
+/* Month grouping for the paged archive view (U2). The list above is the source
+ * of truth; these only fold it into pages. */
+
+/** The month a date belongs to, `YYYY-MM`, taken from the date's own text.
+ *
+ * Deliberately not through `Date`: `new Date('2026-09-01').getMonth()` is
+ * August for any viewer west of UTC, so a parsed key files every boundary date
+ * under the month before it (KTD2). `ISO_DATE` already guarantees the shape,
+ * which is what makes the slice safe without parsing. */
+export function monthKey(iso: string): string {
+  return iso.slice(0, 7);
+}
+
+/** A month key in words — `2026-09` reads "September 2026". `timeZone: 'UTC'`
+ * is load-bearing for the same reason `monthKey` does not parse: without it the
+ * first of the month formats as the month before, west of UTC. Idiom borrowed
+ * from `apps/web/src/legal/PrivacyView.tsx` (RECOVERY_END_WORDS). */
+export function monthLabel(key: string): string {
+  return new Date(`${monthKey(key)}-01T00:00:00Z`).toLocaleDateString('en-GB', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/** One page of the archive: a calendar month and the listed dates in it. */
+export interface ArchiveMonth {
+  /** `YYYY-MM`; `monthLabel` turns it into the heading. */
+  key: string;
+  /** This month's archive dates, in the order the list gave them (descending). */
+  dates: string[];
+  /** How many of `dates` this identity has a recorded result for (R9). */
+  playedCount: number;
+}
+
+/** The archive list folded into calendar months, newest first — index zero is
+ * the newest month, so stepping is an index move over this array and needs no
+ * neighbour helper of its own.
+ *
+ * The range is whatever the list holds: the oldest month is the last element's
+ * month, never FIRST_ARCHIVE_DATE's, because a played Open Beta date can
+ * precede the floor and reading the constant would drop a beta player's
+ * earliest month (KTD7).
+ *
+ * Months are NOT necessarily contiguous. A player whose only pre-launch row is
+ * a played beta date in June has no July at all, and none is synthesised to
+ * bridge the gap — an empty month page would offer a step to nothing (R8).
+ *
+ * `playedDates` is this identity's recorded dates; each month counts only its
+ * own, so a played date outside the list counts for nothing. */
+export function archiveMonths(
+  dates: readonly string[],
+  playedDates: Iterable<string> = [],
+): ArchiveMonth[] {
+  const played = new Set(playedDates);
+  const byKey = new Map<string, ArchiveMonth>();
+  for (const iso of dates) {
+    const key = monthKey(iso);
+    let month = byKey.get(key);
+    if (!month) {
+      month = { key, dates: [], playedCount: 0 };
+      byKey.set(key, month);
+    }
+    month.dates.push(iso);
+    if (played.has(iso)) month.playedCount += 1;
+  }
+  return [...byKey.values()];
+}

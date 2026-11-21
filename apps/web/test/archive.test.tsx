@@ -20,7 +20,13 @@ import type {
 import { MAX_ROUTE_UPLOAD_ENTRIES, ROUTE_RECOVERY_END_DATE } from '@mowkoban/api-contract';
 import { ArchiveView, SIGNED_IN_TIMEOUT_MS } from '../src/archive/ArchiveView';
 import { currentPuzzleDate, isRouteRevealed } from '../src/attempt/date';
-import { archiveDates, FIRST_ARCHIVE_DATE } from '../src/archive/dates';
+import {
+  archiveDates,
+  archiveMonths,
+  FIRST_ARCHIVE_DATE,
+  monthKey,
+  monthLabel,
+} from '../src/archive/dates';
 import { resetOverlaysForTest } from '../src/board/overlays';
 import { clearJudgedRoutes } from '../src/attempt/routeRecovery';
 
@@ -395,6 +401,125 @@ describe('archive range (U1)', () => {
     const listed = archiveDates(currentPuzzleDate(), ['2026-8-1', 'yesterday', '']);
     expect(listed).not.toContain('2026-8-1');
     expect(listed.at(-1)).toBe(FIRST_ARCHIVE_DATE);
+  });
+});
+
+/* U2 month helpers: the archive pages a month at a time, so the list has to
+ * partition into months. These call the helpers directly rather than through a
+ * render — the partition is the thing being pinned, and a render could only
+ * observe it one month at a time.
+ *
+ * The suite pins TZ to America/Los_Angeles (apps/web/vite.config.ts), which is
+ * what makes every case here meaningful: an ISO date is parsed as UTC midnight,
+ * which is the previous day west of UTC, so a month read off a parsed Date is a
+ * month early on every first-of-month (KTD2). */
+describe('archive months (U2)', () => {
+  it('R4: groups a descending list into months newest-first, each holding its own dates', () => {
+    const months = archiveMonths([
+      '2026-09-02',
+      '2026-09-01',
+      '2026-08-31',
+      '2026-08-30',
+      '2026-07-31',
+    ]);
+    expect(months.map((m) => m.key)).toEqual(['2026-09', '2026-08', '2026-07']);
+    expect(months[0]!.dates).toEqual(['2026-09-02', '2026-09-01']);
+    expect(months[1]!.dates).toEqual(['2026-08-31', '2026-08-30']);
+    expect(months[2]!.dates).toEqual(['2026-07-31']);
+  });
+
+  it('keys a date from its own text', () => {
+    expect(monthKey('2026-09-01')).toBe('2026-09');
+    expect(monthKey(FIRST_ARCHIVE_DATE)).toBe('2026-08');
+  });
+
+  it('R9: labels a month in words, pinned to UTC', () => {
+    expect(monthLabel('2026-09')).toBe('September 2026');
+    expect(monthLabel('2026-01')).toBe('January 2026');
+    /* The clock's meaningfulness, pinned rather than claimed in a comment: in
+       this suite's timezone the parsed first of September is in August, so the
+       naive label reads "August 2026" and the case above is not decoration. */
+    expect(new Date('2026-09-01').getMonth()).toBe(7);
+  });
+
+  it('R8/AE4: the oldest month is the oldest listed date\'s month, not the floor\'s', () => {
+    vi.setSystemTime(new Date('2026-11-16T12:00:00'));
+    const PLAYED_BETA = '2026-06-20';
+    expect(PLAYED_BETA < FIRST_ARCHIVE_DATE).toBe(true);
+
+    const months = archiveMonths(archiveDates(currentPuzzleDate(), [PLAYED_BETA]));
+    expect(months.at(-1)!.key).toBe('2026-06');
+    expect(months.at(-1)!.dates).toEqual([PLAYED_BETA]);
+    /* KTD7, non-vacuously: the floor's own month is still there — it is simply
+       no longer the oldest, which is what reading the constant would give. */
+    expect(months.map((m) => m.key)).toContain(monthKey(FIRST_ARCHIVE_DATE));
+    expect(months.at(-1)!.key < monthKey(FIRST_ARCHIVE_DATE)).toBe(true);
+  });
+
+  it('R8: a gap groups into non-contiguous months without inventing the empty one', () => {
+    vi.setSystemTime(new Date('2026-09-14T12:00:00'));
+    // Played in June, then nothing until the official range opens in August.
+    const months = archiveMonths(archiveDates(currentPuzzleDate(), ['2026-06-20']));
+    expect(months.map((m) => m.key)).toEqual(['2026-09', '2026-08', '2026-06']);
+    // July is absent rather than present-and-empty, and no month is a shell.
+    for (const m of months) expect(m.dates.length).toBeGreaterThan(0);
+  });
+
+  it('R9: a month counts only its own listed dates that have a result', () => {
+    const months = archiveMonths(
+      ['2026-09-03', '2026-09-02', '2026-09-01', '2026-08-31', '2026-08-30'],
+      ['2026-09-03', '2026-09-01', '2026-07-04'],
+    );
+    expect(months[0]!.playedCount).toBe(2);
+    // Non-vacuity in two directions: a month with no results counts zero, and
+    // a played date outside the list counts for no month at all.
+    expect(months[1]!.playedCount).toBe(0);
+    expect(months.reduce((n, m) => n + m.playedCount, 0)).toBe(2);
+    expect(archiveMonths(['2026-09-01'])[0]!.playedCount).toBe(0);
+  });
+
+  it('partitions every date into exactly one month, the one the date names (KTD2)', () => {
+    /* A descending sweep across several month edges, including both 2026 DST
+       transitions in the pinned timezone: 2026-03-08 is 23 hours long and
+       2026-11-01 is 25. One assertion about the partition rather than a test
+       per month (docs/solutions/best-practices/paired-boundaries-need-an-
+       invariant-test.md) — a key computed from a parsed Date files every
+       first-of-month, and both transition days, under the month before. */
+    const sweep = [
+      '2026-12-01',
+      '2026-11-30',
+      '2026-11-02',
+      '2026-11-01', // fall back: 25 hours local
+      '2026-10-31',
+      '2026-10-01',
+      '2026-09-30',
+      '2026-03-09',
+      '2026-03-08', // spring forward: 23 hours local
+      '2026-03-07',
+      '2026-03-01',
+      '2026-02-28',
+      '2026-01-01',
+      '2025-12-31',
+    ];
+    const months = archiveMonths(sweep);
+
+    for (const iso of sweep) {
+      // The month the date names, read off the string by other means than the
+      // implementation's own slice, so this is a reading and not a copy.
+      const named = iso.split('-').slice(0, 2).join('-');
+      const holders = months.filter((m) => m.dates.includes(iso));
+      expect(holders.map((m) => m.key), `${iso} must land in ${named}, alone`).toEqual([named]);
+    }
+    // And the months reassemble into the list: nothing dropped, duplicated or
+    // reordered, so the grouping is a partition rather than a selection.
+    expect(months.flatMap((m) => m.dates)).toEqual(sweep);
+    expect(new Set(months.map((m) => m.key)).size).toBe(months.length);
+  });
+
+  it('returns no months for an empty list', () => {
+    // Launch day: archiveDates lists nothing, so the pager has no month to show.
+    expect(archiveMonths([])).toEqual([]);
+    expect(archiveMonths([], ['2026-09-01'])).toEqual([]);
   });
 });
 
