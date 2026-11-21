@@ -2,12 +2,13 @@
 
 Four ways to reach the whole puzzle history once the Archive's thirty-day default window
 goes away. The decision this set informs: **what replaces an unbounded scroll** when
-`archiveDates()` stops truncating at `DEFAULT_WINDOW_DAYS` and floors only at
-`OPEN_BETA_END_DATE`.
+`archiveDates()` stops truncating the range at thirty days and floors only at
+`OPEN_BETA_END_DATE`. (That window has since been removed, and the constant that held it
+with it; the range now runs from the floor to the day before the current puzzle.)
 
 **Open [`index.html`](index.html) in a browser.** All four frames are live at once: the
 months really step, the lists really scroll, the calendar cells really respond, and the
-ends of the range really disable their controls.
+ends of the range really drop the control that has nowhere to go.
 
 ## What is real and what is proposed
 
@@ -103,6 +104,45 @@ because the frames render through the app's real cascade.
 The first pass of this set also had 30px-tall pager arrows. They are 44px here because the
 measurement caught it.
 
+## The correction — 2026-11-21
+
+Two faults in the pager, found while shipping it. Both are fixed in `index.html`.
+
+**1. The end of the range disabled its control; the shipped convention is absence.** The
+repo settled this before this set existed (`docs/plans/2026-09-07-001-feat-leaderboard-day-navigation-plan.md`,
+"absent, not disabled"), and `docs/solutions/design-patterns/a-mockup-that-cannot-be-wrong-cannot-catch-anything.md`
+records a variant being rejected for greying a control a requirement said must be gone. The
+frames now omit the control entirely at each end — no attribute, no greyed glyph, nothing in
+the DOM.
+
+**2. `justify-content: space-between` only worked *because* the controls were disabled, and
+that is the lesson.** A disabled control still occupies its slot, so the row always had three
+things to space out and the month name always looked centred. Make the control genuinely
+absent and the row has nothing left to push against: the label slides to whichever side still
+has a control. Measured on variant `b` at 320px, after the controls were made absent but
+before the layout was fixed — the label's centre against the pager's own centre:
+
+| page | controls in the DOM | label centre, `space-between` | label centre, `1fr auto 1fr` |
+|---|---|---|---|
+| newest month (November 2026) | older only | **+80.2px** | 0.0px |
+| any middle month | older + newer | 0.0px | 0.0px |
+| oldest month (August 2026) | newer only | **−92.3px** | 0.0px |
+
+The fix is the one the implementation uses: `grid-template-columns: 1fr auto 1fr` with the
+label in track 2 and each control pinned to its own outer track (`archive.css`,
+`.archive__pager`). Re-measured at 320px and 390px, the label's centre sits 0.0px off the
+pager's centre on every page, with one control, both, or neither. Step controls stay
+44.0 × 44.0.
+
+**A mockup whose controls never disappear cannot reveal a layout fault that only appears when
+they do.** This is a limit of the whole set, not an erratum about one CSS declaration. These
+frames were real renders through the app's real cascade, which is what caught the 30px arrows
+and variant `d`'s under-44px cells — but a render can only exercise the states it can be put
+into, and `disabled` meant the two end-of-range states were never drawn. The rule the set was
+built on ("render, do not draw") needs a second half: **render every state the shipped
+behaviour can reach**, and when a requirement says an element is gone, the mockup has to
+remove it.
+
 ## How this set was produced
 
 A single standalone page, the same arrangement as `mockups/leaderboard-day-nav/`: real
@@ -112,7 +152,11 @@ the real row CSS but not the real `.shell` grid or routing.
 
 Measurements were taken with disposable Playwright scripts against `file://` — scratch, not
 kept. To retake them, drive `index.html` and read `getBoundingClientRect()` off
-`[data-variant] .archive__link`, `.mk-step`, `.mk-month` and `.mk-day`.
+`[data-variant] .archive__link`, `.mk-step`, `.mk-month` and `.mk-day`. The correction's
+centring numbers came the same way: step variant `b` to each end of the range and compare
+`.mk-pager__label`'s centre with `.mk-pager`'s, once as the page stands and once with the old
+`justify-content: space-between` rule injected over it (`addStyleTag`) to re-create the
+pre-correction layout against controls that now really do disappear.
 
 **One trap, recorded because it nearly produced a false finding.** Each frame carries
 `.content` so that `.content a.archive__link` — the app's own specificity — applies to the
@@ -123,6 +167,11 @@ a surface that has none. `.screen.content { padding: 0 }` is the fix. A harness 
 narrower than the thing it models will manufacture defects.
 
 ## Status
+
+**Decided and shipped, 2026-11.** Variant `b` — one month per page with `‹ ›` stepping — is
+what the Archive does now (`docs/plans/2026-11-17-001-feat-month-paged-archive-plan.md`), and
+the thirty-day window this set was built to replace is gone. Everything below this paragraph
+is how the set read while the decision was open, and is kept as the evidence it was.
 
 Decision open. This set was built during the brainstorm for a paged, full-history archive;
 no shape has been chosen and nothing here is implemented.

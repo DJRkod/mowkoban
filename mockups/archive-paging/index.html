@@ -94,12 +94,22 @@
       }
 
       /* --- PROPOSED: month pager (variants B and D) ---------------------- */
+      /* Three grid columns with the label in the middle one, NOT
+         `justify-content: space-between`. At each end of the range the control
+         on that side is absent from the DOM rather than disabled, and a
+         space-between row has nothing left to push against: the month name
+         slides to whichever side still has a control. Equal `1fr` tracks hold
+         it dead centre with one control, both, or neither. See README. */
       .mk-pager {
-        flex: none; display: flex; align-items: center; justify-content: space-between;
+        flex: none; display: grid; grid-template-columns: 1fr auto 1fr;
+        align-items: center;
         gap: 0.5rem; padding: 0.45rem 0.6rem;
         border-bottom: 1px solid var(--color-border);
       }
-      .mk-pager__label { font-weight: 700; font-size: 0.95rem; text-align: center; }
+      .mk-pager__label {
+        grid-column: 2;
+        font-weight: 700; font-size: 0.95rem; text-align: center;
+      }
       .mk-pager__label em {
         display: block; font-style: normal; font-weight: 400; font-size: 0.75rem;
         color: var(--color-text-muted);
@@ -112,8 +122,12 @@
         background: transparent; color: var(--color-accent);
         border: 1px solid var(--color-border); border-radius: var(--radius-sm);
       }
-      .mk-step:hover:not(:disabled) { background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
-      .mk-step:disabled { color: var(--color-text-muted); opacity: 0.45; cursor: default; }
+      .mk-step:hover { background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
+      /* Each control sits at its own end of its own track, so neither drifts
+         toward the month name when the other one is gone. */
+      .mk-step--older { grid-column: 1; justify-self: start; }
+      .mk-step--newer { grid-column: 3; justify-self: end; }
+      .mk-back { grid-column: 1; justify-self: start; }
 
       /* --- PROPOSED: month index (variant C) ----------------------------- */
       .mk-months { list-style: none; margin: 0; padding: 0; }
@@ -329,8 +343,11 @@
               );
             }
             return (
+              /* No trailing spacer: the third grid track holds the label
+                 centred on its own, which space-between needed a dummy
+                 element to fake. */
               '<div class="mk-pager"><button class="mk-back" type="button" data-back="1">‹ All months</button>' +
-              '<div class="mk-pager__label">' + label(s.open) + '</div><span style="min-width:44px"></span></div>' +
+              '<div class="mk-pager__label">' + label(s.open) + '</div></div>' +
               '<div class="screen__scroll">' + list(inMonth(s.open)) + '</div>'
             );
           },
@@ -384,16 +401,21 @@
         },
       ];
 
+      /* At each end of the range the control on that side is OMITTED, not
+         disabled: no attribute, no greyed glyph, nothing in the DOM. That is
+         the shipped convention (the day-navigation plan's "absent, not
+         disabled"), and a disabled control here hid a layout fault — see
+         README, "The correction". */
       function pager(s, days) {
         const k = monthKeys[s.month];
+        const older = s.month < monthKeys.length - 1;
+        const newer = s.month > 0;
         return (
           '<div class="mk-pager">' +
-          '<button class="mk-step" type="button" data-step="-1"' +
-          (s.month >= monthKeys.length - 1 ? ' disabled' : '') + '>‹</button>' +
+          (older ? '<button class="mk-step mk-step--older" type="button" data-step="-1">‹</button>' : '') +
           '<div class="mk-pager__label">' + label(k) +
           '<em>' + playedIn(k) + ' of ' + days.length + ' played</em></div>' +
-          '<button class="mk-step" type="button" data-step="1"' +
-          (s.month <= 0 ? ' disabled' : '') + '>›</button>' +
+          (newer ? '<button class="mk-step mk-step--newer" type="button" data-step="1">›</button>' : '') +
           '</div>'
         );
       }
@@ -412,7 +434,7 @@
         const draw = () => { screen.innerHTML = v.render(state); };
         screen.addEventListener('click', (e) => {
           const step = e.target.closest('[data-step]');
-          if (step && !step.disabled) {
+          if (step) {
             state.month = Math.min(monthKeys.length - 1, Math.max(0, state.month - +step.dataset.step));
             draw(); return;
           }
