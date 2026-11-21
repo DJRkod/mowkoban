@@ -8,24 +8,31 @@
  * "in the archive with a result but no route" unrepresentable rather than
  * merely unlikely; it holds by construction, not by a matching constant.
  *
- * The range start is the EARLIER of:
- *   - the identity's earliest played date (so history never truncates), or
- *   - a default window of the last DEFAULT_WINDOW_DAYS days (so a returning
- *     visitor still sees a browsable month of past boards).
- * The range is then FLOORED at the site's first official puzzle date
- * (OPEN_BETA_END_DATE): no puzzle file exists before launch, so earlier dates
- * would list rows that 404 when opened. The one exception is Open Beta dates
- * this identity actually played — those stay listed (recap, beta tag) so a
- * beta player's own games never vanish from the archive (R20/AE7).
+ * The range is UNBOUNDED above its floor: every date from the site's first
+ * official puzzle (OPEN_BETA_END_DATE) onward is listed, for every identity,
+ * whatever they have played and whenever they joined (R1). There used to be a
+ * thirty-day default window here as well, so a newcomer could reach only the
+ * last month. It protected nothing — a day-one player already scrolled their
+ * whole history, because their played dates extended the range — and it put
+ * older boards out of reach for exactly the people who had never seen them.
+ * The scroll it was implicitly containing is handled by paging the view a
+ * month at a time instead, which is a view concern and not this function's.
+ *
+ * The floor is real and stays: no puzzle file exists before launch, so earlier
+ * dates would list rows that 404 when opened. The one exception is Open Beta
+ * dates this identity actually played — those stay listed (recap, beta tag) so
+ * a beta player's own games never vanish from the archive (R2, R20/AE7). The
+ * exception is per-date, applied in the emit loop, rather than a lowered floor:
+ * a played beta date pulls in itself and not its neighbours, so the range start
+ * is the earlier of the floor and the identity's earliest played date purely to
+ * give that loop something to reach.
+ *
  * ISO dates are manipulated through Date.UTC so DST shifts can't skip or
  * duplicate a calendar day. */
 
 import { OPEN_BETA_END_DATE } from '@mowkoban/api-contract';
 
 const DAY_MS = 86_400_000;
-
-/** Returning-identity fallback: the archive offers at most this many days back. */
-export const DEFAULT_WINDOW_DAYS = 30;
 
 /** The first date the archive lists for everyone (Open Beta dates a player
  * recorded a result on are additionally listed for that player only). */
@@ -49,9 +56,9 @@ function toIso(ms: number): string {
 export function archiveDates(currentIso: string, playedDates: readonly string[] = []): string[] {
   const today = toUtcMs(currentIso);
   const played = playedDates.filter((d) => ISO_DATE.test(d));
-  let start = today - DEFAULT_WINDOW_DAYS * DAY_MS;
-  for (const d of played) start = Math.min(start, toUtcMs(d));
   const floor = toUtcMs(FIRST_ARCHIVE_DATE);
+  let start = floor;
+  for (const d of played) start = Math.min(start, toUtcMs(d));
   const playedSet = new Set(played);
   const out: string[] = [];
   for (let ms = today - DAY_MS; ms >= start; ms -= DAY_MS) {

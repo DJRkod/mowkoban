@@ -20,7 +20,7 @@ import type {
 import { MAX_ROUTE_UPLOAD_ENTRIES, ROUTE_RECOVERY_END_DATE } from '@mowkoban/api-contract';
 import { ArchiveView, SIGNED_IN_TIMEOUT_MS } from '../src/archive/ArchiveView';
 import { currentPuzzleDate, isRouteRevealed } from '../src/attempt/date';
-import { archiveDates } from '../src/archive/dates';
+import { archiveDates, FIRST_ARCHIVE_DATE } from '../src/archive/dates';
 import { resetOverlaysForTest } from '../src/board/overlays';
 import { clearJudgedRoutes } from '../src/attempt/routeRecovery';
 
@@ -304,6 +304,97 @@ describe('archive list', () => {
     fireEvent.click(r.getByRole('button', { name: /retry|try again/i }));
     const list = await r.findByTestId('archive-list');
     expect(list.querySelector(`[data-date="${YESTERDAY}"]`)!.textContent).toContain('+2');
+  });
+});
+
+/* U1 (R1/R2/R3): the range `archiveDates` covers, now that nothing windows it.
+ *
+ * Every case here pins its OWN clock, well above the file's `TODAY`. That is
+ * load-bearing rather than tidy: `TODAY` (2026-09-14) sits 28 days above the
+ * floor, so under it "older than thirty days" is also "below the floor" and a
+ * date of that age is absent whether a window exists or not — an assertion
+ * written under `TODAY` would be red before AND after this change and would
+ * prove nothing about it. The clock is also the real input: the current puzzle
+ * date is read from it through `currentPuzzleDate()`, not written out.
+ */
+describe('archive range (U1)', () => {
+  /** Days between two ISO dates, for the age pins below. */
+  function daysBetween(fromIso: string, toIso: string): number {
+    return (Date.parse(`${toIso}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / 86_400_000;
+  }
+
+  it('R1: lists a never-played date more than thirty days old for a fresh identity', () => {
+    vi.setSystemTime(new Date('2026-11-16T12:00:00'));
+    const current = currentPuzzleDate();
+    expect(current).toBe('2026-11-16');
+
+    const OLD = '2026-10-05';
+    /* The clock's meaningfulness, pinned rather than asserted in a comment:
+       OLD is older than the deleted window AND above the floor, so its
+       presence can only be decided by the window's absence. */
+    expect(daysBetween(OLD, current)).toBeGreaterThan(30);
+    expect(OLD > FIRST_ARCHIVE_DATE).toBe(true);
+
+    expect(archiveDates(current, [])).toContain(OLD);
+  });
+
+  it('R1: the oldest listed date for a fresh identity is the first official puzzle', () => {
+    vi.setSystemTime(new Date('2026-11-16T12:00:00'));
+    const listed = archiveDates(currentPuzzleDate(), []);
+    expect(listed.at(-1)).toBe(FIRST_ARCHIVE_DATE);
+    // Non-vacuity: the range really does span the whole official era, not one
+    // date that happens to equal the floor.
+    expect(listed).toHaveLength(daysBetween(FIRST_ARCHIVE_DATE, '2026-11-16'));
+  });
+
+  it('R2: a played pre-floor beta date stays listed, and unplayed pre-floor dates do not appear', () => {
+    vi.setSystemTime(new Date('2026-11-16T12:00:00'));
+    const PLAYED_BETA = '2026-08-10';
+    expect(PLAYED_BETA < FIRST_ARCHIVE_DATE).toBe(true);
+
+    const listed = archiveDates(currentPuzzleDate(), [PLAYED_BETA]);
+    expect(listed).toContain(PLAYED_BETA);
+    // The exception is per-date, not a lowered floor: its neighbours are not
+    // pulled in with it.
+    expect(listed).not.toContain('2026-08-11');
+    expect(listed).not.toContain('2026-08-09');
+    expect(listed.at(-1)).toBe(PLAYED_BETA);
+  });
+
+  it('R3: the current puzzle is absent and the list starts at the day before it', () => {
+    vi.setSystemTime(new Date('2026-11-16T12:00:00'));
+    const current = currentPuzzleDate();
+    const listed = archiveDates(current, [current, '2026-11-15']);
+    expect(listed).not.toContain(current);
+    expect(listed[0]).toBe('2026-11-15');
+  });
+
+  it('is strictly descending with no duplicate dates, played dates included', () => {
+    vi.setSystemTime(new Date('2026-11-16T12:00:00'));
+    const listed = archiveDates(currentPuzzleDate(), [
+      '2026-08-10', // pre-floor played, listed by exception
+      '2026-10-05', // inside the official range, already listed
+      '2026-11-15',
+    ]);
+    expect(new Set(listed).size).toBe(listed.length);
+    for (let i = 1; i < listed.length; i += 1) {
+      expect(listed[i]! < listed[i - 1]!, `${listed[i]} must precede ${listed[i - 1]}`).toBe(true);
+    }
+  });
+
+  it('lists nothing on the first official puzzle date itself', () => {
+    vi.setSystemTime(new Date(`${FIRST_ARCHIVE_DATE}T12:00:00`));
+    expect(currentPuzzleDate()).toBe(FIRST_ARCHIVE_DATE);
+    // Launch day: no official date precedes it, and an unplayed beta date is
+    // still no row, so the unbounded range is empty rather than pre-launch.
+    expect(archiveDates(currentPuzzleDate(), [])).toEqual([]);
+  });
+
+  it('ignores a malformed played date rather than extending the range to it', () => {
+    vi.setSystemTime(new Date('2026-11-16T12:00:00'));
+    const listed = archiveDates(currentPuzzleDate(), ['2026-8-1', 'yesterday', '']);
+    expect(listed).not.toContain('2026-8-1');
+    expect(listed.at(-1)).toBe(FIRST_ARCHIVE_DATE);
   });
 });
 
