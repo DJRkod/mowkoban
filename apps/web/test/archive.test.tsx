@@ -34,6 +34,20 @@ import { clearJudgedRoutes } from '../src/attempt/routeRecovery';
 const TODAY = '2026-09-14';
 const YESTERDAY = '2026-09-13';
 
+/* A clock standing inside the first official month, for the cases whose
+ * subject is the floor itself or a date just above or below it.
+ *
+ * The view pages a month at a time and opens on the NEWEST month, so under the
+ * file's `TODAY` the page is September and 2026-08-17 is simply not on it.
+ * These cases pin their own clock into August instead of stepping the pager:
+ * they are assertions about the floor and about the beta tag, and routing them
+ * through a step control would make a pager regression fail tests that have
+ * nothing to do with paging. Same reasoning as U1's per-case clocks below.
+ *
+ * 2026-08-31 is late enough that the whole official range to date (2026-08-30
+ * down to the 2026-08-17 floor) is one page, and no September exists at all. */
+const IN_FIRST_MONTH = '2026-08-31T12:00:00';
+
 /* 1x3 fixture; solution R, R. */
 function fixtureLevel(): Level {
   return {
@@ -269,18 +283,24 @@ describe('archive list', () => {
   });
 
   it('never lists dates before the first official puzzle for a fresh identity', async () => {
+    // In August, so the page the view opens on is the one holding the floor.
+    vi.setSystemTime(new Date(IN_FIRST_MONTH));
     listEntries = [];
     const r = renderArchive();
     const list = await r.findByTestId('archive-list');
     const dates = [...list.querySelectorAll('[data-date]')].map((row) => row.getAttribute('data-date'));
-    // The default window (30 days back from 2026-09-14) would reach 2026-08-15,
-    // but no puzzle exists before launch: the list bottoms at 2026-08-17.
+    // The range is unbounded below except for the floor, and the calendar
+    // carries on past 2026-08-17: without the floor this page would keep
+    // listing dates no puzzle exists for. It bottoms at the first official one.
     expect(dates[dates.length - 1]).toBe('2026-08-17');
     expect(dates).not.toContain('2026-08-16');
     expect(dates).not.toContain('2026-08-15');
   });
 
   it('keeps played Open Beta dates listed while dropping unplayed pre-launch dates', async () => {
+    // In August, so the page the view opens on is the one holding the floor
+    // and the played beta date just below it.
+    vi.setSystemTime(new Date(IN_FIRST_MONTH));
     listEntries = [{ date: '2026-08-16', moves: 3, optimalMoves: 2, late: false, beta: true }];
     const r = renderArchive();
     const list = await r.findByTestId('archive-list');
@@ -865,13 +885,20 @@ describe('archive month pager (U4)', () => {
 
 describe('Open Beta in the archive (U4)', () => {
   it('tags beta rows from the row beta field, beside the late tag', async () => {
+    /* The pair is an INVERSION, and both halves have to share one month page
+       to both be on screen: an official date carrying `beta` is tagged, and a
+       genuine pre-launch date NOT carrying it is not. Together they pin the
+       tag to the field rather than to date arithmetic — `isBetaDate(date)`
+       alone fails on the first row, and `r.beta || isBetaDate(date)` fails on
+       the second. Hence August, and hence 2026-08-11 stays where it is. */
+    vi.setSystemTime(new Date(IN_FIRST_MONTH));
     listEntries = [
-      { date: YESTERDAY, moves: 4, optimalMoves: 2, late: false, beta: true },
+      { date: '2026-08-20', moves: 4, optimalMoves: 2, late: false, beta: true },
       { date: '2026-08-11', moves: 5, optimalMoves: 2, late: true },
     ];
     const r = renderArchive();
     const list = await r.findByTestId('archive-list');
-    const betaRow = list.querySelector(`[data-date="${YESTERDAY}"]`)!;
+    const betaRow = list.querySelector('[data-date="2026-08-20"]')!;
     expect(betaRow.querySelector('.archive__beta')).toBeTruthy();
     expect(betaRow.textContent).toMatch(/beta/i);
     const plainRow = list.querySelector('[data-date="2026-08-11"]')!;
@@ -1167,6 +1194,10 @@ describe('archive row leaderboards (U6)', () => {
    * apply on beta dates, so a beta board could rank an archive catch-up run.
    * The control never appears there — played or not. */
   it('offers no control on a played Open Beta date, while a played official date has one', async () => {
+    // Both fixtures are August dates — a beta date and its official neighbour
+    // only exist side by side there — so the clock stands in August and the
+    // page the view opens on is theirs.
+    vi.setSystemTime(new Date(IN_FIRST_MONTH));
     listEntries = [played('2026-08-18', { late: true }), played('2026-08-16', { beta: true })];
     const r = renderArchive();
     await r.findByTestId('archive-list');
@@ -1465,7 +1496,12 @@ describe('archive row leaderboards (U6)', () => {
     await vi.waitFor(() => expect(fetchCalls.filter((u) => u.endsWith('/me'))).toHaveLength(1));
 
     expect(list.querySelector(`[data-date="${YESTERDAY}"]`)!.textContent).toContain('+2');
-    expect(r.queryAllByRole('button')).toHaveLength(0);
+    /* Scoped to the LIST, which is where a disclosure control would be. This
+       read "no buttons on the whole page" until the month pager put one beside
+       the list: a global count was only ever standing in for "no control",
+       and it stood in correctly by luck. Still a count rather than a lookup by
+       name, so a control that lost its accessible name is caught too. */
+    expect(list.querySelectorAll('button')).toHaveLength(0);
     expect(leaderboardCalls()).toHaveLength(0);
   });
 
