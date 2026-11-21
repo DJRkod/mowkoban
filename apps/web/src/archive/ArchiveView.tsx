@@ -1,11 +1,20 @@
 /* U14: the archive — every past day playable forever, clearly unofficial.
  *
- * List mode (`#/archive`): past dates descending from yesterday (the current
- * date never appears; see dates.ts for the range rule). Played rows show the
- * result deviation (+N) with a subtle late tag where the server marked the
- * result late; unplayed rows show a play affordance. The list always renders
- * one of three honest states: skeleton rows while loading, an error + retry
- * on failure, or the rows — never a blank view.
+ * List mode (`#/archive`, or `#/archive/YYYY-MM` for one month): past dates
+ * descending from yesterday, ONE CALENDAR MONTH PER PAGE (the current date
+ * never appears; see dates.ts for the range rule and the month grouping).
+ * Played rows show the result deviation (+N) with a subtle late tag where the
+ * server marked the result late; unplayed rows show a play affordance. The
+ * list always renders one of three honest states: skeleton rows while loading,
+ * an error + retry on failure, or the rows — never a blank view.
+ *
+ * The month on show comes from the ROUTE, not from a signal. A month key fails
+ * `ISO_DATE`, so `selected()` at the bottom of this file stays undefined and
+ * the list branch keeps rendering -- the month is readable from the route
+ * without switching branches. That is what makes it survive opening a day: the
+ * two branches are exclusive, so a day unmounts `ArchiveList` entirely and the
+ * Back link remounts it fresh, destroying every signal it owns. A month held in
+ * a signal would go with it; a month in the route is immune by construction.
  *
  * A played row on an OFFICIAL date also carries a Leaderboard control for a
  * signed-in viewer, disclosing that day's standings in place (ArchiveStandings).
@@ -16,7 +25,8 @@
  * (behind its own Ready screen; an existing result short-circuits straight to
  * the recap). Submissions carry the archived date, so the server labels them
  * late (R17) — the banner sets the expectation up front. Back navigation is
- * plain hash navigation to `#/archive`.
+ * plain hash navigation to the MONTH the date belongs to, so returning lands
+ * on the page the player left rather than on the newest month (R7).
  *
  * Day mode also resolves sign-in for itself (ArchiveDay): it is the only
  * surface where a revealed board's route controls can render, and the list
@@ -34,7 +44,7 @@ import { fetchSignedIn } from '../leaderboard/api';
 import { useCurrentRoute } from '../router';
 import { fetchResults } from './api';
 import { ArchiveStandings } from './ArchiveStandings';
-import { archiveDates, ISO_DATE } from './dates';
+import { archiveDates, archiveMonths, ISO_DATE, monthKey, monthLabel } from './dates';
 import './archive.css';
 
 const SKELETON_ROWS = 6;
@@ -50,6 +60,7 @@ const SKELETON_ROWS = 6;
 export const SIGNED_IN_TIMEOUT_MS = 5000;
 
 const ArchiveList: Component = () => {
+  const route = useCurrentRoute();
   const [state, setState] = createSignal<'loading' | 'error' | 'ready'>('loading');
   const [results, setResults] = createSignal<ReadonlyMap<string, ResultListEntry>>(new Map());
   /* Resolved with the list itself, so a row is built once knowing whether it
@@ -92,6 +103,83 @@ const ArchiveList: Component = () => {
    * this identity's played Open Beta dates stay listed). */
   const dates = () => archiveDates(currentPuzzleDate(), [...results().keys()]);
 
+  /** The whole range folded into pages, newest month first. The list above
+   * stays the source of truth: this only decides what is on screen, and the
+   * fetch is never narrowed (R11 — route recovery consumes the whole list). */
+  const months = () => archiveMonths(dates(), results().keys());
+
+  /** Which page is showing, as an index into `months()`.
+   *
+   * The route asks; this decides. A param that names no reachable month —
+   * unparseable, a month the identity cannot reach, a future month, or an ISO
+   * date that `selected()` rejected for being today or later — falls back to
+   * the newest month rather than throwing or rendering nothing, mirroring how
+   * `selected()` discards a malformed date.
+   *
+   * Zero when there are no months at all, which is the launch-day case:
+   * `archiveDates` lists nothing on the first official date, `archiveMonths`
+   * returns `[]`, and every reader below has to tolerate `month()` being
+   * undefined rather than assume index zero exists. */
+  const monthIndex = () => {
+    const asked = route().param;
+    const found = asked ? months().findIndex((m) => m.key === asked) : -1;
+    return found >= 0 ? found : 0;
+  };
+  const month = () => months()[monthIndex()];
+  /* Older is DOWN the array (it is newest-first), newer is up. Both read
+     straight off the array so a missing neighbour is `undefined` and its
+     control is simply not rendered -- absent, not disabled (KTD4). A negative
+     index is undefined too, which is what covers the newest month. */
+  const olderMonth = () => months()[monthIndex() + 1];
+  const newerMonth = () => months()[monthIndex() - 1];
+
+  let pagerEl: HTMLElement | undefined;
+  let headingEl: HTMLElement | undefined;
+
+  /** Bring the pager back on screen when a step left it above the fold.
+   *
+   * Stepping from the bottom of a long month would otherwise leave the player
+   * looking at rows with no heading, unable to tell which month replaced which
+   * (KTD5). Guarded on the METHOD, not just on the element: jsdom implements
+   * neither `scrollIntoView` nor layout, so under test this returns early
+   * instead of throwing, and the zero-everywhere boxes it would read are
+   * indistinguishable from "already in view" anyway. */
+  function revealPager() {
+    const el = pagerEl;
+    if (!el || typeof el.scrollIntoView !== 'function') return;
+    const box = el.getBoundingClientRect();
+    if (box.top < 0 || box.bottom > window.innerHeight) el.scrollIntoView({ block: 'nearest' });
+  }
+
+  /**
+   * Step to `months()[index]`, where `delta` is the direction the control used
+   * points in (+1 older, -1 newer).
+   *
+   * Navigation is a HASH change, not a signal write: that is what keeps the
+   * month in the route, and therefore what keeps it across the remount that
+   * opening a day causes.
+   *
+   * `delta` is here for R14. A step control steps again by the same delta, so
+   * it survives this move only if the month one further on also exists; when
+   * it does not, the element the player just activated is about to be removed
+   * and focus would drop to `<body>` — the cost of absent-not-disabled. Focus
+   * moves to the month heading FIRST, before the navigation, because the
+   * heading outlives every step (the pager is not keyed on the month, only its
+   * text changes) and moving it first leaves no moment where the activated
+   * control is gone and nothing holds focus.
+   *
+   * Nothing is focused on an ordinary step: the heading is a polite live
+   * region, so the new month is ANNOUNCED while focus stays where it is, and
+   * stepping back several months costs no Tabs (R13).
+   */
+  function stepTo(index: number, delta: 1 | -1) {
+    const target = months()[index];
+    if (!target) return;
+    if (months()[index + delta] === undefined) headingEl?.focus();
+    window.location.hash = `#/archive/${target.key}`;
+    revealPager();
+  }
+
   return (
     <Switch>
       <Match when={state() === 'loading'}>
@@ -116,8 +204,76 @@ const ArchiveList: Component = () => {
         </div>
       </Match>
       <Match when={state() === 'ready'}>
+        {/* The pager is a SIBLING above the list, never inside it:
+            `.archive__list` is `overflow: hidden` and the e2e specs assert the
+            standings panel is not clipped (KTD6). It is also confined to this
+            arm — beside the skeleton it would shift the layout when results
+            land, and beside the error panel it would state a played count of
+            zero that the failed load cannot support.
+
+            Non-keyed `Show`, deliberately: while a month is on show the nav and
+            its heading are the SAME elements from step to step, which is what
+            lets the live region announce a change and what gives `stepTo` a
+            heading that still exists after the control it replaced is gone. */}
+        <Show when={month()}>
+          {(current) => (
+            <nav
+              class="archive__pager"
+              aria-label="Archive months"
+              ref={(el) => (pagerEl = el)}
+            >
+              <Show when={olderMonth()}>
+                {(older) => (
+                  <button
+                    type="button"
+                    class="archive__step archive__step--older"
+                    aria-label={`Older month: ${monthLabel(older().key)}`}
+                    onClick={() => stepTo(monthIndex() + 1, 1)}
+                  >
+                    <span aria-hidden="true">&lsaquo;</span>
+                  </button>
+                )}
+              </Show>
+              {/* The live region wraps the month and its count together, so a
+                  step announces "August 2026, 3 of 31 played" in one polite
+                  utterance rather than two. */}
+              <div class="archive__pager-label" aria-live="polite">
+                <h3
+                  class="archive__pager-month"
+                  data-testid="archive-month"
+                  /* R14's landing place. Not focusable by Tab — it is only ever
+                     focused programmatically, when the control that was
+                     activated is removed. */
+                  tabindex="-1"
+                  ref={(el) => (headingEl = el)}
+                >
+                  {monthLabel(current().key)}
+                </h3>
+                <p class="archive__pager-count" data-testid="archive-month-played">
+                  {current().playedCount} of {current().dates.length} played
+                </p>
+              </div>
+              <Show when={newerMonth()}>
+                {(newer) => (
+                  <button
+                    type="button"
+                    class="archive__step archive__step--newer"
+                    aria-label={`Newer month: ${monthLabel(newer().key)}`}
+                    onClick={() => stepTo(monthIndex() - 1, -1)}
+                  >
+                    <span aria-hidden="true">&rsaquo;</span>
+                  </button>
+                )}
+              </Show>
+            </nav>
+          )}
+        </Show>
         <ul data-testid="archive-list" class="archive__list">
-          <For each={dates()}>
+          {/* One month's dates, filtered from the full list rather than fetched
+              per month. Rows themselves are untouched: a step unmounts them, so
+              an open standings panel closes and its board is discarded — an
+              accepted cost, pinned by a test so it stays a decision. */}
+          <For each={month()?.dates ?? []}>
             {(date) => {
               const entry = results().get(date);
               /* The row's link, built once and rendered in exactly one of two
@@ -252,7 +408,10 @@ const ArchiveDay: Component<{ date: string }> = (props) => {
   return (
     <>
       <p>
-        <a href="#/archive">&larr; Back to archive</a>
+        {/* Carries the month this date belongs to, so returning lands on the
+            page the player opened it from (R7). The list reads the month off
+            the route, so this link alone is the whole mechanism. */}
+        <a href={`#/archive/${monthKey(props.date)}`}>&larr; Back to archive</a>
       </p>
       {/* R1: no lateness banner. It was written for a player about to
           START an archive run, but this view is also what a player

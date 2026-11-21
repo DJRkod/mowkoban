@@ -80,7 +80,14 @@ export function sharedE2eConfig(port: number) {
  * guards would vanish with nothing to say so. Every entry added here inherits
  * that rule, which is why the second one is `archive-leaderboard*` and not the
  * filename it happens to have today. */
-export const SHORT_VIEWPORT_SPECS = ['**/arrow-pad*.spec.ts', '**/archive-leaderboard*.spec.ts'];
+export const SHORT_VIEWPORT_SPECS = [
+  '**/arrow-pad*.spec.ts',
+  '**/archive-leaderboard*.spec.ts',
+  /* The month pager (U4). Its own file rather than an addition to
+     archive.spec.ts, which is excluded below over issue #43: a 44px assertion
+     placed there would run only on the two tall projects and pass vacuously. */
+  '**/archive-pager*.spec.ts',
+];
 
 /** Viewports short enough that the play column can overflow.
  *

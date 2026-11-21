@@ -249,3 +249,92 @@
 .archive__panel-skeleton-line:nth-child(2) {
   width: 70%;
 }
+
+/* --- U4: the month pager ---------------------------------------------------
+
+   A SIBLING above `.archive__list`, never inside it: that list is
+   `overflow: hidden` (see the panel notes below) and the e2e geometry specs
+   assert nothing is clipped by it.
+
+   Three grid columns with the label in the middle one, rather than the
+   mockup's `justify-content: space-between`. At each end of the range the
+   control on that side is ABSENT from the DOM, not disabled — so with
+   space-between the month name would slide left or right as the player
+   stepped onto the first or last month. Equal `1fr` tracks keep it dead centre
+   whether one control is rendered, both, or neither. */
+.archive__pager {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+}
+
+.archive__pager-label {
+  grid-column: 2;
+  text-align: center;
+}
+
+/* Heading sized to the row it names rather than to a section title: it is one
+   line of chrome above the list, not a second page header under `<h2>`. */
+.archive__pager-month {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+/* The heading takes focus programmatically when the control that was just
+   activated is removed (R14). It is not a Tab stop, so it must not draw the
+   global focus ring as though it were an interactive control — but it must
+   still show WHERE focus went, or the move is invisible to a sighted keyboard
+   user. A quiet underline, not the accent outline. */
+.archive__pager-month:focus-visible {
+  outline: none;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+.archive__pager-count {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+/* The 44px floor, open-coded with this comment exactly as shell.css's topbar
+   rules and `.archive__disclose` above do. The first pass of the mockups had
+   30px arrows; they are measured in e2e/archive-pager.spec.ts here. */
+.archive__step {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* The element-level `button` rule in shell.css dresses every button as a
+     padded accent pill; a bare glyph needs its padding back to nothing and its
+     own border. */
+  padding: 0 0.7rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* Each control sits at its own end of its track, so the two are as far apart
+   as the row allows and neither drifts toward the month name. */
+.archive__step--older {
+  grid-column: 1;
+  justify-self: start;
+}
+
+.archive__step--newer {
+  grid-column: 3;
+  justify-self: end;
+}
+
+.archive__step:hover {
+  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
+}
