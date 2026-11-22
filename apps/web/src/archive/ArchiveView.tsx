@@ -33,7 +33,17 @@
  * branch it would otherwise borrow the answer from is never mounted at the
  * same time.
  */
-import { Component, For, Match, Show, Switch, createSignal, onCleanup, onMount } from 'solid-js';
+import {
+  Component,
+  For,
+  Match,
+  Show,
+  Switch,
+  createMemo,
+  createSignal,
+  onCleanup,
+  onMount,
+} from 'solid-js';
 import { isBetaDate } from '@mowkoban/api-contract';
 import type { ResultListEntry } from '@mowkoban/api-contract';
 import { AttemptFlow } from '../attempt/AttemptFlow';
@@ -100,15 +110,35 @@ const ArchiveList: Component = () => {
   onMount(() => void load());
 
   /** Yesterday down to the range start (floored at the first official date;
-   * this identity's played Open Beta dates stay listed). */
-  const dates = () => archiveDates(currentPuzzleDate(), [...results().keys()]);
+   * this identity's played Open Beta dates stay listed), folded into pages,
+   * newest month first.
+   *
+   * MEMOISED, and not for tidiness. `archiveDates` walks the range one day at
+   * a time from the current puzzle back to the floor, and since the thirty-day
+   * window went away that range is unbounded: ~100 days now, ~1,100 in three
+   * years. The readers below touch this chain up to eight times per ready
+   * render, and as a plain accessor every touch re-walked the whole range and
+   * allocated a fresh grouping — eight walks per render, again on every month
+   * step. One walk per change of history instead.
+   *
+   * The list stays the source of truth: this only decides what is on screen,
+   * and the fetch is never narrowed (R11 — route recovery consumes the whole
+   * list). `results()` is the only dependency, so this recomputes when the
+   * history lands and not again; stepping a month moves the ROUTE, which the
+   * memo below reads and this one does not. `currentPuzzleDate()` is therefore
+   * read once per load rather than per render, which is the right grain for
+   * it: the clock is not reactive, so a mid-visit rollover never reached the
+   * view reliably anyway, and the release that causes one remounts this list
+   * through the router. */
+  const months = createMemo(() => {
+    const played = [...results().keys()];
+    return archiveMonths(archiveDates(currentPuzzleDate(), played), played);
+  });
 
-  /** The whole range folded into pages, newest month first. The list above
-   * stays the source of truth: this only decides what is on screen, and the
-   * fetch is never narrowed (R11 — route recovery consumes the whole list). */
-  const months = () => archiveMonths(dates(), results().keys());
-
-  /** Which page is showing, as an index into `months()`.
+  /** The page on show: its index into `months()`, its month, and the two
+   * neighbours the step controls point at. One memo rather than four
+   * accessors, so a render resolves the page once instead of re-deriving the
+   * index for every reader of it.
    *
    * The route asks; this decides. A param that names no reachable month —
    * unparseable, a month the identity cannot reach, a future month, or an ISO
@@ -116,22 +146,22 @@ const ArchiveList: Component = () => {
    * the newest month rather than throwing or rendering nothing, mirroring how
    * `selected()` discards a malformed date.
    *
-   * Zero when there are no months at all, which is the launch-day case:
+   * Index zero when there are no months at all, which is the launch-day case:
    * `archiveDates` lists nothing on the first official date, `archiveMonths`
-   * returns `[]`, and every reader below has to tolerate `month()` being
-   * undefined rather than assume index zero exists. */
-  const monthIndex = () => {
+   * returns `[]`, so `current` is undefined and every reader below has to
+   * tolerate that rather than assume index zero exists. */
+  const page = createMemo(() => {
+    const list = months();
     const asked = route().param;
-    const found = asked ? months().findIndex((m) => m.key === asked) : -1;
-    return found >= 0 ? found : 0;
-  };
-  const month = () => months()[monthIndex()];
-  /* Older is DOWN the array (it is newest-first), newer is up. Both read
-     straight off the array so a missing neighbour is `undefined` and its
-     control is simply not rendered -- absent, not disabled (KTD4). A negative
-     index is undefined too, which is what covers the newest month. */
-  const olderMonth = () => months()[monthIndex() + 1];
-  const newerMonth = () => months()[monthIndex() - 1];
+    const found = asked ? list.findIndex((m) => m.key === asked) : -1;
+    const index = found >= 0 ? found : 0;
+    /* Older is DOWN the array (it is newest-first), newer is up. Both read
+       straight off the array so a missing neighbour is `undefined` and its
+       control is simply not rendered -- absent, not disabled (KTD4). A
+       negative index is undefined too, which is what covers the newest
+       month. */
+    return { index, current: list[index], older: list[index + 1], newer: list[index - 1] };
+  });
 
   let pagerEl: HTMLElement | undefined;
   let headingEl: HTMLElement | undefined;
@@ -152,8 +182,8 @@ const ArchiveList: Component = () => {
   }
 
   /**
-   * Step to `months()[index]`, where `delta` is the direction the control used
-   * points in (+1 older, -1 newer).
+   * Step `delta` months along from the page on show — the direction the
+   * control used points in (+1 older, -1 newer).
    *
    * Navigation is a HASH change, not a signal write: that is what keeps the
    * month in the route, and therefore what keeps it across the remount that
@@ -172,10 +202,15 @@ const ArchiveList: Component = () => {
    * region, so the new month is ANNOUNCED while focus stays where it is, and
    * stepping back several months costs no Tabs (R13).
    */
-  function stepTo(index: number, delta: 1 | -1) {
-    const target = months()[index];
+  function stepTo(delta: 1 | -1) {
+    const list = months();
+    const index = page().index + delta;
+    const target = list[index];
+    /* Kept deliberately. The control only renders when this month exists, but
+       the list can in principle change between render and click, and a step
+       into nothing would navigate to `#/archive/undefined`. */
     if (!target) return;
-    if (months()[index + delta] === undefined) headingEl?.focus();
+    if (list[index + delta] === undefined) headingEl?.focus();
     window.location.hash = `#/archive/${target.key}`;
     revealPager();
   }
@@ -215,20 +250,20 @@ const ArchiveList: Component = () => {
             its heading are the SAME elements from step to step, which is what
             lets the live region announce a change and what gives `stepTo` a
             heading that still exists after the control it replaced is gone. */}
-        <Show when={month()}>
+        <Show when={page().current}>
           {(current) => (
             <nav
               class="archive__pager"
               aria-label="Archive months"
               ref={(el) => (pagerEl = el)}
             >
-              <Show when={olderMonth()}>
+              <Show when={page().older}>
                 {(older) => (
                   <button
                     type="button"
                     class="archive__step archive__step--older"
                     aria-label={`Older month: ${monthLabel(older().key)}`}
-                    onClick={() => stepTo(monthIndex() + 1, 1)}
+                    onClick={() => stepTo(1)}
                   >
                     <span aria-hidden="true">&lsaquo;</span>
                   </button>
@@ -253,13 +288,13 @@ const ArchiveList: Component = () => {
                   {current().playedCount} of {current().dates.length} played
                 </p>
               </div>
-              <Show when={newerMonth()}>
+              <Show when={page().newer}>
                 {(newer) => (
                   <button
                     type="button"
                     class="archive__step archive__step--newer"
                     aria-label={`Newer month: ${monthLabel(newer().key)}`}
-                    onClick={() => stepTo(monthIndex() - 1, -1)}
+                    onClick={() => stepTo(-1)}
                   >
                     <span aria-hidden="true">&rsaquo;</span>
                   </button>
@@ -273,7 +308,7 @@ const ArchiveList: Component = () => {
               per month. Rows themselves are untouched: a step unmounts them, so
               an open standings panel closes and its board is discarded — an
               accepted cost, pinned by a test so it stays a decision. */}
-          <For each={month()?.dates ?? []}>
+          <For each={page().current?.dates ?? []}>
             {(date) => {
               const entry = results().get(date);
               /* The row's link, built once and rendered in exactly one of two
