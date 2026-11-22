@@ -741,6 +741,39 @@ describe('archive month pager (U4)', () => {
     expect(r.getByTestId('archive-month').textContent).toBe('August 2026');
   });
 
+  /* R7's SECOND exit. A day view has two ways back to the list: its own "Back
+     to archive" link (above) and the recap's "Archive" link, which the recap
+     renders for every surface it appears on — including Today, where the
+     Archive genuinely has no particular month. Only the first honoured the
+     month, so a player who paged back, opened a played date and left by the
+     recap landed in the newest month instead of the one they came from.
+
+     Driven through the hash and the recap's own link for the same reason the
+     case above is: the subject is the month surviving the branch switch that
+     unmounts the list and remounts it. Asserting the href alone would pass a
+     link that pointed somewhere the list does not honour. */
+  it('R7: the recap’s Archive link lands on the month the date was opened from', async () => {
+    listEntries = [{ date: '2026-08-20', moves: 4, optimalMoves: 2, late: false }];
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    fireEvent.click(r.getByRole('button', { name: 'Older month: August 2026' }));
+    await vi.waitFor(() => expect(renderedDates(r.container)).toEqual(AUGUST));
+
+    navigate('#/archive/2026-08-20');
+    const recap = await r.findByTestId('attempt-recap');
+
+    /* Scoped to the recap: the day view's own Back link sits outside it, and
+       the two are separate exits that must both work. */
+    const exit = [...recap.querySelectorAll('a')].find((a) => a.textContent === 'Archive')!;
+    expect(exit, 'precondition: the recap offers an Archive link').toBeTruthy();
+    expect(exit).not.toBe(r.getByRole('link', { name: /back to/i }));
+
+    navigate(exit.getAttribute('href')!);
+    await r.findByTestId('archive-list');
+    expect(r.getByTestId('archive-month').textContent).toBe('August 2026');
+    expect(renderedDates(r.container)).toEqual(AUGUST);
+  });
+
   it('R11: /results is fetched once across several month steps', async () => {
     vi.setSystemTime(new Date('2026-10-05T12:00:00'));
     const r = renderArchive();

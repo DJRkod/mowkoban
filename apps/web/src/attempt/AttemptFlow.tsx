@@ -98,6 +98,7 @@ import {
 } from './storage';
 import { copyText, formatClock, formatTime, shareCardText, shownScore } from './share';
 import { viewHref } from '../router';
+import { monthKey } from '../archive/dates';
 import { preloadAllThemeArt } from '../styles/themes';
 import './attempt.css';
 
@@ -928,6 +929,29 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
     );
   };
 
+  /* Where the recap's "Archive" link goes (R7).
+   *
+   * The recap is shared: the archive mounts it for a past date, and Today
+   * mounts it for the current puzzle once a result exists. Only the first has
+   * a month to return to — on Today "Archive" means the Archive itself, and a
+   * month there would send the player to a page they never came from.
+   *
+   * `isCurrentPuzzle(props.date, nowTick())` is the same discriminator the
+   * countdown and the closing notice already use in this file, and it
+   * partitions the two mount sites exactly: ArchiveView only opens day mode
+   * for a param strictly before `currentPuzzleDate()`, and TodayView always
+   * mounts `currentPuzzleDate()`. Through `nowTick()` so a recap held across a
+   * release instant follows the date it is now about, rather than freezing the
+   * answer it was mounted with.
+   *
+   * The month comes from the date's own text (`monthKey`), never from a parsed
+   * Date — see dates.ts: a parsed key files every first-of-month under the
+   * month before it for any viewer west of UTC. */
+  const archiveHref = () =>
+    isCurrentPuzzle(props.date, nowTick())
+      ? viewHref('archive')
+      : `${viewHref('archive')}/${monthKey(props.date)}`;
+
   const ResultSummary: Component<{ testid: string; onViewBoard?: () => void }> = (p) => {
     const r = () => displayResult()!;
     // Both figures clamped together, so a run that beat the stored optimum
@@ -1008,7 +1032,13 @@ export const AttemptFlow: Component<AttemptFlowProps> = (props) => {
         </div>
         <Show when={p.testid === 'attempt-recap'}>
           <p class="attempt__links">
-            <a href={viewHref('archive')}>Archive</a>{' '}
+            <a href={archiveHref()}>Archive</a>{' '}
+            {/* No month on the Leaderboard link, and not an oversight: that
+                view carries no date in its route at all (its only param is an
+                invite token) and always ranks the current puzzle, so there is
+                no month page to return to. An archive day's own standings are
+                reached from the list row's disclosure, not from here. If the
+                view ever grows paged state, it joins the line above. */}
             <a href={viewHref('leaderboard')}>Leaderboard</a>
           </p>
         </Show>
