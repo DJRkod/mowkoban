@@ -63,7 +63,7 @@ flowchart TB
 - R2. Previous Day moves to the calendar day immediately before the displayed date; Next Day moves to the day immediately after.
 - R3. Next Day is absent, not disabled, when the displayed date is the current puzzle.
 - R4. Previous Day is absent when the displayed date is the start of the reachable range defined in R5.
-- R5. The reachable range is the Archive's range: the earlier of the viewer's earliest played date and thirty days back, floored at the first official puzzle date.
+- R5. The reachable range is the Archive's range: the earlier of the viewer's earliest played date and thirty days back, floored at the first official puzzle date. **[Thirty-day clause superseded 2026-11-21 by `docs/plans/2026-11-17-001-feat-month-paged-archive-plan.md`, which removed the Archive's thirty-day window: the Archive's range is now every date from the first official puzzle to the day before the current puzzle, plus this viewer's own played Open Beta dates. The requirement still stands as written — the reachable range is the Archive's range — but read that range from `apps/web/src/archive/dates.ts` (`archiveDates`), not from the clause above, which is left as recorded history.]**
 - R6. A route date that is malformed, in the future, or outside the reachable range falls back to the current puzzle rather than erroring.
 
 **The board on a past date**
@@ -109,7 +109,7 @@ flowchart TB
 ### Acceptance Examples
 
 - AE1. **Covers R3.** Given the displayed date is the current puzzle, when the page renders, then no Next Day control is present in the DOM.
-- AE2. **Covers R4, R5.** Given a viewer whose earliest played date is within the last thirty days, when the displayed date is the first official puzzle date, then no Previous Day control is present.
+- AE2. **Covers R4, R5.** Given a viewer whose earliest played date is within the last thirty days, when the displayed date is the first official puzzle date, then no Previous Day control is present. **[Superseded 2026-11-21 — see R5's note. The thirty-day qualifier no longer selects anything: the first official puzzle date is the start of the range for every viewer, whatever they have played and whenever they joined. The example's outcome is unchanged.]**
 - AE3. **Covers R3, R4.** Given a viewer who has played only the current puzzle and joined today, when the page renders, then neither control is present and no navigation region appears.
 - AE4. **Covers R6.** Given a route date of `2099-01-01`, when the page loads, then it shows the current puzzle's board.
 - AE5. **Covers R8.** Given a past date the viewer did not play, when the board renders, then friend names are present and no result, late, or "Not played yet" marker is rendered for anyone.

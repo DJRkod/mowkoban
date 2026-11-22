@@ -40,18 +40,26 @@ const fixture = loadFixture();
 
 /* 15:00Z is the middle of the puzzle day: the rollover is midnight US Central
  * (05:00Z in September), so nothing here sits near a boundary where the
- * browser and the wire mock could land on different dates. */
-const AT = '2026-09-03T15:00:00Z';
-const TODAY = '2026-09-03';
+ * browser and the wire mock could land on different dates.
+ *
+ * Late in the month, deliberately. The archive pages a month at a time and
+ * opens on the newest one, so the four fixture dates below have to share that
+ * page — none of the claims here is about paging, and reaching a fixture by
+ * stepping the pager would make a pager regression fail all of them. Pinned to
+ * the 18th, the September page holds 09-17 down to 09-01: seventeen rows, the
+ * same number the unpaged list used to put on screen, so the vertical-overflow
+ * premise above is unchanged. */
+const AT = '2026-09-18T15:00:00Z';
+const TODAY = '2026-09-18';
 
-/* Three played OFFICIAL dates and one unplayed, all inside the default
- * 30-day window and above the first official date, so the list offers every
- * one of them. Each played date is given its own board, which is what makes
- * "this row fetched its own date" falsifiable. */
-const RANKED = '2026-09-02';
-const OTHER_RANKED = '2026-09-01';
-const UNRANKED = '2026-08-31';
-const UNPLAYED = '2026-08-30';
+/* Three played OFFICIAL dates and one unplayed, all on the newest month's page
+ * and above the first official date, so the list offers every one of them.
+ * Each played date is given its own board, which is what makes "this row
+ * fetched its own date" falsifiable. */
+const RANKED = '2026-09-17';
+const OTHER_RANKED = '2026-09-16';
+const UNRANKED = '2026-09-15';
+const UNPLAYED = '2026-09-14';
 
 /** The viewer's own row. Present on every board — the server always returns
  * it, so a board without one is a shape no server produces. */

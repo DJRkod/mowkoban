@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Archive month paging — four variants</title>
+
+    <!-- The app's OWN stylesheets, from source. Not copies: edit the app's CSS
+         and these frames change with it. Same arrangement as
+         mockups/leaderboard-day-nav/. -->
+    <link rel="stylesheet" href="../../apps/web/src/layout/shell.css" />
+    <link rel="stylesheet" href="../../apps/web/src/archive/archive.css" />
+    <link rel="stylesheet" href="../../apps/web/src/leaderboard/leaderboard.css" />
+
+    <style>
+      /* MOCKUP CHROME ONLY. Everything below is either the page scaffold that
+         holds four frames side by side, or the PROPOSED navigation that has no
+         counterpart in the app yet. Both are written against the app's own
+         custom properties, so the proposed parts would drop into the real
+         stylesheets unchanged. */
+
+      body {
+        margin: 0;
+        padding: 1.5rem clamp(0.75rem, 3vw, 2rem) 3rem;
+        background: var(--color-bg);
+        color: var(--color-text);
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      .sheet { max-width: 1180px; margin-inline: auto; display: flex; flex-direction: column; gap: 1.25rem; }
+      .sheet > header h1 { margin: 0 0 0.35rem; font-size: 1.4rem; letter-spacing: -0.01em; }
+      .sheet > header p { margin: 0; color: var(--color-text-muted); max-width: 46rem; }
+      .sheet dl {
+        display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; margin: 0;
+        font-size: 0.82rem; color: var(--color-text-muted);
+        font-variant-numeric: tabular-nums;
+      }
+      .sheet dt { font-weight: 600; color: var(--color-text); }
+      .sheet dt::after { content: ":"; }
+      .sheet dd { margin: 0; }
+      .sheet dl > div { display: flex; gap: 0.3rem; }
+
+      .grid {
+        display: grid; gap: 1.25rem;
+        grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+      }
+
+      .frame { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+      .frame > figcaption { font-size: 0.85rem; color: var(--color-text-muted); }
+      .frame > figcaption b { color: var(--color-text); font-weight: 600; display: block; }
+
+      /* A fixed viewport so all four are judged on the same amount of screen,
+         which is the whole question once the list is unbounded. 390x540 is a
+         phone's content area below the app's top bar. */
+      .screen {
+        width: 100%; max-width: 390px; height: 540px;
+        display: flex; flex-direction: column; overflow: hidden;
+        background: var(--color-surface);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow-card);
+      }
+      .screen__scroll {
+        flex: 1; overflow-y: auto; overscroll-behavior: contain;
+        /* Phones draw overlay scrollbars that steal no row width. Hidden here
+           so a desktop classic scrollbar cannot reserve a gutter the real
+           surface never pays for. */
+        scrollbar-width: none;
+      }
+      .screen__scroll::-webkit-scrollbar { width: 0; height: 0; }
+      /* The frame carries `.content` ONLY so `.content a.archive__link` — the
+         app's own specificity — applies to these rows. Its 0.75rem gutter must
+         not come with it: this page already supplies the page gutter, and
+         taking it twice narrowed the row by 24px, which at 320px was enough to
+         wrap the date at its hyphens and invent a row-height problem the app
+         does not have. */
+      .screen.content { padding: 0; }
+      /* The list already draws its own border/radius; inside a screen it is
+         flush, so suppress the doubled chrome. */
+      .screen .archive__list { border: 0; border-radius: 0; }
+
+      /* --- PROPOSED: month header (variant A) ---------------------------- */
+      .mk-monthhead {
+        position: sticky; top: 0; z-index: 2;
+        display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem;
+        padding: 0.4rem 0.9rem;
+        background: var(--color-bg);
+        border-bottom: 1px solid var(--color-border);
+        font-size: 0.75rem; font-weight: 700;
+        text-transform: uppercase; letter-spacing: 0.07em;
+      }
+      .mk-monthhead em {
+        font-style: normal; font-weight: 500; letter-spacing: 0.01em;
+        text-transform: none; color: var(--color-text-muted);
+      }
+
+      /* --- PROPOSED: month pager (variants B and D) ---------------------- */
+      /* Three grid columns with the label in the middle one, NOT
+         `justify-content: space-between`. At each end of the range the control
+         on that side is absent from the DOM rather than disabled, and a
+         space-between row has nothing left to push against: the month name
+         slides to whichever side still has a control. Equal `1fr` tracks hold
+         it dead centre with one control, both, or neither. See README. */
+      .mk-pager {
+        flex: none; display: grid; grid-template-columns: 1fr auto 1fr;
+        align-items: center;
+        gap: 0.5rem; padding: 0.45rem 0.6rem;
+        border-bottom: 1px solid var(--color-border);
+      }
+      .mk-pager__label {
+        grid-column: 2;
+        font-weight: 700; font-size: 0.95rem; text-align: center;
+      }
+      .mk-pager__label em {
+        display: block; font-style: normal; font-weight: 400; font-size: 0.75rem;
+        color: var(--color-text-muted);
+      }
+      /* 44px floor on every control: the measured defect in the first pass was
+         30px-tall arrows. See README. */
+      .mk-step {
+        font: inherit; cursor: pointer;
+        min-height: 44px; min-width: 44px; padding-inline: 0.7rem;
+        background: transparent; color: var(--color-accent);
+        border: 1px solid var(--color-border); border-radius: var(--radius-sm);
+      }
+      .mk-step:hover { background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
+      /* Each control sits at its own end of its own track, so neither drifts
+         toward the month name when the other one is gone. */
+      .mk-step--older { grid-column: 1; justify-self: start; }
+      .mk-step--newer { grid-column: 3; justify-self: end; }
+      .mk-back { grid-column: 1; justify-self: start; }
+
+      /* --- PROPOSED: month index (variant C) ----------------------------- */
+      .mk-months { list-style: none; margin: 0; padding: 0; }
+      .mk-months li + li { border-top: 1px solid var(--color-border); }
+      .mk-month {
+        display: flex; align-items: center; gap: 0.6rem; width: 100%;
+        min-height: 44px; padding: 0.6rem 0.9rem;
+        background: transparent; border: 0; color: inherit; font: inherit;
+        text-align: left; cursor: pointer;
+        font-variant-numeric: tabular-nums;
+      }
+      .mk-month:hover { background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
+      .mk-month b { font-weight: 600; }
+      .mk-month span { flex: 1; text-align: right; color: var(--color-text-muted); font-size: 0.85em; }
+      .mk-month i { font-style: normal; color: var(--color-text-muted); }
+      .mk-back {
+        font: inherit; cursor: pointer; background: transparent; border: 0;
+        color: var(--color-accent); font-weight: 600;
+        min-height: 44px; padding-inline: 0.3rem;
+      }
+
+      /* --- PROPOSED: calendar grid (variant D) --------------------------- */
+      .mk-cal { padding: 0.7rem 0.8rem 1rem; }
+      .mk-cal__dow, .mk-cal__grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+      .mk-cal__dow {
+        font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.05em;
+        color: var(--color-text-muted); text-align: center; margin-bottom: 0.35rem;
+      }
+      .mk-day {
+        aspect-ratio: 1; min-width: 0; padding: 0;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        border: 1px solid var(--color-border); border-radius: var(--radius-sm);
+        background: var(--color-surface); color: var(--color-text);
+        font: inherit; font-size: 0.8rem; cursor: pointer;
+        font-variant-numeric: tabular-nums;
+      }
+      .mk-day--blank { visibility: hidden; }
+      .mk-day--absent { opacity: 0.3; cursor: default; }
+      .mk-day--played {
+        background: var(--color-accent); border-color: var(--color-accent);
+        color: var(--color-accent-contrast); font-weight: 700;
+      }
+      .mk-day small { font-size: 0.62rem; opacity: 0.9; }
+      .mk-key {
+        display: flex; flex-wrap: wrap; gap: 0.35rem 1rem;
+        margin-top: 0.8rem; font-size: 0.73rem; color: var(--color-text-muted);
+      }
+      .mk-key i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 0.35rem; }
+
+      /* --- PROPOSED: the day a calendar cell has to open (variant D) ------ */
+      /* A calendar cell cannot carry the leaderboard disclosure: the control is
+         a SIBLING of the row link inside the row (.archive__row-head), and its
+         panel expands in place. A 44px square has neither slot. So variant D
+         has to send you somewhere to see the standings, and this is that
+         somewhere — the cost the other three do not pay. */
+      .mk-dayview { flex: none; display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--color-border); }
+      .mk-dayview b { font-weight: 700; font-size: 0.95rem; }
+
+      @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+    </style>
+  </head>
+
+  <body>
+    <div class="sheet">
+      <header>
+        <h1>Archive month paging — four variants</h1>
+        <p>
+          Four ways to reach the whole history once the thirty-day window goes. Every frame is
+          live: the months really step, the lists really scroll, and the <b>Leaderboard</b>
+          control on each played day really expands your friends’ standings in place — the
+          behaviour the archive has today, and the one these shapes have to keep. Judge the
+          shape; the results are sample data.
+        </p>
+      </header>
+
+      <dl>
+        <div><dt>Range</dt><dd>2026-08-17 → 2026-11-16</dd></div>
+        <div><dt>Boards</dt><dd>92</dd></div>
+        <div><dt>Months</dt><dd>4</dd></div>
+        <div><dt>Frame</dt><dd>390×540</dd></div>
+      </dl>
+
+      <div class="grid" id="grid"></div>
+    </div>
+
+    <script>
+      /* ---- the archive range, as archiveDates() returns it ---------------- */
+      const LAUNCH = '2026-08-17'; // OPEN_BETA_END_DATE: the floor for everyone
+      const LAST = '2026-11-16'; // the day before the current puzzle
+      const BETA_PLAYED = ['2026-08-16', '2026-08-14']; // beta days list only if played
+
+      const MONTHS = ['January','February','March','April','May','June',
+                      'July','August','September','October','November','December'];
+      const DAY = 86400000;
+      const ms = (s) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10));
+      const iso = (t) => new Date(t).toISOString().slice(0, 10);
+
+      const dates = [];
+      for (let t = ms(LAST); t >= ms(LAUNCH); t -= DAY) dates.push(iso(t));
+      for (const b of BETA_PLAYED) dates.push(b);
+
+      /* Fixed seed: the same sample lawn history on every open. */
+      function mulberry32(a) {
+        return function () {
+          a |= 0; a = (a + 0x6d2b79f5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+      const rand = mulberry32(20260817);
+      const results = new Map();
+      for (const d of dates) {
+        const beta = d < LAUNCH;
+        if (!beta && rand() > 0.58) continue;
+        results.set(d, { over: Math.floor(rand() * 15), late: !beta && rand() > 0.88, beta });
+      }
+
+      const monthKeys = [];
+      for (const d of dates) {
+        const k = d.slice(0, 7);
+        if (!monthKeys.includes(k)) monthKeys.push(k);
+      }
+      const inMonth = (k) => dates.filter((d) => d.slice(0, 7) === k);
+      const playedIn = (k) => inMonth(k).filter((d) => results.has(d)).length;
+      const label = (k) => MONTHS[+k.slice(5, 7) - 1] + ' ' + k.slice(0, 4);
+
+      /* ---- sample standings, the panel a row discloses --------------------- */
+      const RIVALS = ['mowmaster', 'june_b', 'tallgrass_tim', 'pennyfarthing'];
+      function standingsHtml(d) {
+        const r = mulberry32((ms(d) / DAY) | 0);
+        const rows = RIVALS.map((name) => ({ name, over: Math.floor(r() * 14) }));
+        rows.push({ name: 'You', over: results.get(d).over, you: true });
+        rows.sort((a, b) => a.over - b.over);
+        return (
+          '<ul class="archive__standings">' +
+          rows.map((e) =>
+            '<li class="friends__row' + (e.you ? ' friends__row--you' : '') + '">' +
+            '<span class="friends__name">' + e.name +
+            (e.you ? ' <span class="friends__you">(you)</span>' : '') + '</span>' +
+            '<span class="friends__result">+' + e.over + '</span></li>'
+          ).join('') + '</ul>'
+        );
+      }
+
+      /* ---- the app's real row markup -------------------------------------- */
+      function row(d) {
+        const r = results.get(d);
+        let right;
+        if (!r) {
+          right = '<span class="archive__play">Play</span>';
+        } else {
+          right =
+            '<span class="archive__result">+' + r.over +
+            (r.beta ? ' <span class="archive__beta">beta</span>' : '') +
+            (r.late ? ' <span class="archive__late">late</span>' : '') +
+            '</span>';
+        }
+        const link =
+          '<a class="archive__link" href="#/archive/' + d + '">' +
+          '<span class="archive__date">' + d + '</span>' + right + '</a>';
+
+        /* ArchiveView: signed in && played && official. Late rows DO keep the
+           control; beta dates never get one. These frames assume signed in. */
+        if (!r || r.beta) return '<li class="archive__row">' + link + '</li>';
+        return (
+          '<li class="archive__row">' +
+          '<div class="archive__row-head">' + link +
+          '<button class="archive__disclose" type="button" aria-expanded="false" data-disclose="1">' +
+          '<span class="archive__disclose-label">Leaderboard</span>' +
+          '<span class="archive__caret" aria-hidden="true">▾</span></button></div>' +
+          '<div class="archive__panel" hidden>' + standingsHtml(d) + '</div>' +
+          '</li>'
+        );
+      }
+      const list = (ds) => '<ul class="archive__list">' + ds.map(row).join('') + '</ul>';
+
+      /* ---- the four variants ---------------------------------------------- */
+      const VARIANTS = [
+        {
+          id: 'a',
+          name: 'A · Sticky month headers',
+          trade: 'One continuous list, labelled. Nothing is hidden and nothing is shortened.',
+          render: (s) =>
+            '<div class="screen__scroll">' +
+            monthKeys.map((k) =>
+              '<div class="mk-monthhead">' + label(k) +
+              '<em>' + playedIn(k) + ' of ' + inMonth(k).length + ' played</em></div>' +
+              list(inMonth(k))
+            ).join('') + '</div>',
+        },
+        {
+          id: 'b',
+          name: 'B · One month per page',
+          trade: 'Scroll solved. Reaching an old board costs one tap per month.',
+          render: (s) =>
+            pager(s, inMonth(monthKeys[s.month])) +
+            '<div class="screen__scroll">' + list(inMonth(monthKeys[s.month])) + '</div>',
+        },
+        {
+          id: 'c',
+          name: 'C · Month index, then days',
+          trade: 'The top level stays one screen however old the site gets. Costs a tap.',
+          render: (s) => {
+            if (s.open === null) {
+              return (
+                '<div class="screen__scroll"><ul class="mk-months">' +
+                monthKeys.map((k) =>
+                  '<li><button class="mk-month" type="button" data-open="' + k + '">' +
+                  '<b>' + label(k) + '</b><span>' + playedIn(k) + ' of ' + inMonth(k).length +
+                  ' played</span><i>›</i></button></li>'
+                ).join('') + '</ul></div>'
+              );
+            }
+            return (
+              /* No trailing spacer: the third grid track holds the label
+                 centred on its own, which space-between needed a dummy
+                 element to fake. */
+              '<div class="mk-pager"><button class="mk-back" type="button" data-back="1">‹ All months</button>' +
+              '<div class="mk-pager__label">' + label(s.open) + '</div></div>' +
+              '<div class="screen__scroll">' + list(inMonth(s.open)) + '</div>'
+            );
+          },
+        },
+        {
+          id: 'd',
+          name: 'D · Calendar grid',
+          trade: 'A month at a glance; streaks and gaps read as shape. But a cell cannot hold the Leaderboard disclosure, so tapping a played day has to open it — the only variant that sends you somewhere to see your friends’ results.',
+          render: (s) => {
+            /* The standings a cell cannot hold in place: D has to open the day.
+               Pre-expanded here so the cost is visible rather than one more tap
+               away. */
+            if (s.day) {
+              const opened = list([s.day])
+                .replace('aria-expanded="false"', 'aria-expanded="true"')
+                .replace('class="archive__panel" hidden', 'class="archive__panel"');
+              return (
+                '<div class="mk-dayview"><button class="mk-back" type="button" data-back="1">‹ ' +
+                label(s.day.slice(0, 7)) + '</button><b>' + s.day + '</b></div>' +
+                '<div class="screen__scroll">' + opened + '</div>'
+              );
+            }
+            const k = monthKeys[s.month];
+            const days = new Set(inMonth(k));
+            const y = +k.slice(0, 4);
+            const m = +k.slice(5, 7);
+            const lead = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+            const total = new Date(Date.UTC(y, m, 0)).getUTCDate();
+            let cells = '';
+            for (let i = 0; i < lead; i++) cells += '<span class="mk-day mk-day--blank"></span>';
+            for (let d = 1; d <= total; d++) {
+              const date = k + '-' + String(d).padStart(2, '0');
+              if (!days.has(date)) { cells += '<span class="mk-day mk-day--absent">' + d + '</span>'; continue; }
+              const r = results.get(date);
+              cells +=
+                '<button class="mk-day' + (r ? ' mk-day--played' : '') + '" type="button" title="' + date +
+                '"' + (r && !r.beta ? ' data-day="' + date + '"' : '') + '>' +
+                d + (r ? '<small>+' + r.over + '</small>' : '') + '</button>';
+            }
+            return (
+              pager(s, inMonth(k)) +
+              '<div class="screen__scroll"><div class="mk-cal">' +
+              '<div class="mk-cal__dow"><span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span></div>' +
+              '<div class="mk-cal__grid">' + cells + '</div>' +
+              '<div class="mk-key">' +
+              '<span><i style="background:var(--color-accent)"></i>played, moves over optimal</span>' +
+              '<span><i style="background:var(--color-surface);border:1px solid var(--color-border)"></i>not played</span>' +
+              '</div></div></div>'
+            );
+          },
+        },
+      ];
+
+      /* At each end of the range the control on that side is OMITTED, not
+         disabled: no attribute, no greyed glyph, nothing in the DOM. That is
+         the shipped convention (the day-navigation plan's "absent, not
+         disabled"), and a disabled control here hid a layout fault — see
+         README, "The correction". */
+      function pager(s, days) {
+        const k = monthKeys[s.month];
+        const older = s.month < monthKeys.length - 1;
+        const newer = s.month > 0;
+        return (
+          '<div class="mk-pager">' +
+          (older ? '<button class="mk-step mk-step--older" type="button" data-step="-1">‹</button>' : '') +
+          '<div class="mk-pager__label">' + label(k) +
+          '<em>' + playedIn(k) + ' of ' + days.length + ' played</em></div>' +
+          (newer ? '<button class="mk-step mk-step--newer" type="button" data-step="1">›</button>' : '') +
+          '</div>'
+        );
+      }
+
+      /* ---- mount all four, live simultaneously ----------------------------- */
+      const grid = document.getElementById('grid');
+      for (const v of VARIANTS) {
+        const state = { month: 0, open: null, day: null };
+        const fig = document.createElement('figure');
+        fig.className = 'frame';
+        fig.style.margin = '0';
+        fig.innerHTML =
+          '<div class="screen content" data-variant="' + v.id + '"></div>' +
+          '<figcaption><b>' + v.name + '</b>' + v.trade + '</figcaption>';
+        const screen = fig.querySelector('.screen');
+        const draw = () => { screen.innerHTML = v.render(state); };
+        screen.addEventListener('click', (e) => {
+          const step = e.target.closest('[data-step]');
+          if (step) {
+            state.month = Math.min(monthKeys.length - 1, Math.max(0, state.month - +step.dataset.step));
+            draw(); return;
+          }
+          /* Disclosure toggles in place: the panel stays mounted and hides
+             behind [hidden], exactly as ArchiveStandings does it. */
+          const dis = e.target.closest('[data-disclose]');
+          if (dis) {
+            const isOpen = dis.getAttribute('aria-expanded') === 'true';
+            dis.setAttribute('aria-expanded', String(!isOpen));
+            dis.closest('.archive__row-head').nextElementSibling.hidden = isOpen;
+            return;
+          }
+          const day = e.target.closest('[data-day]');
+          if (day) { state.day = day.dataset.day; draw(); return; }
+          const open = e.target.closest('[data-open]');
+          if (open) { state.open = open.dataset.open; draw(); return; }
+          if (e.target.closest('[data-back]')) { state.open = null; state.day = null; draw(); return; }
+          const link = e.target.closest('.archive__link');
+          if (link) e.preventDefault();
+        });
+        draw();
+        grid.appendChild(fig);
+      }
+    </script>
+  </body>
+</html>

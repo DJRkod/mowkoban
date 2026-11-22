@@ -20,13 +20,33 @@ import type {
 import { MAX_ROUTE_UPLOAD_ENTRIES, ROUTE_RECOVERY_END_DATE } from '@mowkoban/api-contract';
 import { ArchiveView, SIGNED_IN_TIMEOUT_MS } from '../src/archive/ArchiveView';
 import { currentPuzzleDate, isRouteRevealed } from '../src/attempt/date';
-import { archiveDates } from '../src/archive/dates';
+import {
+  archiveDates,
+  archiveMonths,
+  FIRST_ARCHIVE_DATE,
+  monthKey,
+  monthLabel,
+} from '../src/archive/dates';
 import { resetOverlaysForTest } from '../src/board/overlays';
 import { clearJudgedRoutes } from '../src/attempt/routeRecovery';
 
 /* Official-era fixture dates (post-launch; the list floors at 2026-08-17). */
 const TODAY = '2026-09-14';
 const YESTERDAY = '2026-09-13';
+
+/* A clock standing inside the first official month, for the cases whose
+ * subject is the floor itself or a date just above or below it.
+ *
+ * The view pages a month at a time and opens on the NEWEST month, so under the
+ * file's `TODAY` the page is September and 2026-08-17 is simply not on it.
+ * These cases pin their own clock into August instead of stepping the pager:
+ * they are assertions about the floor and about the beta tag, and routing them
+ * through a step control would make a pager regression fail tests that have
+ * nothing to do with paging. Same reasoning as U1's per-case clocks below.
+ *
+ * 2026-08-31 is late enough that the whole official range to date (2026-08-30
+ * down to the 2026-08-17 floor) is one page, and no September exists at all. */
+const IN_FIRST_MONTH = '2026-08-31T12:00:00';
 
 /* 1x3 fixture; solution R, R. */
 function fixtureLevel(): Level {
@@ -263,18 +283,24 @@ describe('archive list', () => {
   });
 
   it('never lists dates before the first official puzzle for a fresh identity', async () => {
+    // In August, so the page the view opens on is the one holding the floor.
+    vi.setSystemTime(new Date(IN_FIRST_MONTH));
     listEntries = [];
     const r = renderArchive();
     const list = await r.findByTestId('archive-list');
     const dates = [...list.querySelectorAll('[data-date]')].map((row) => row.getAttribute('data-date'));
-    // The default window (30 days back from 2026-09-14) would reach 2026-08-15,
-    // but no puzzle exists before launch: the list bottoms at 2026-08-17.
+    // The range is unbounded below except for the floor, and the calendar
+    // carries on past 2026-08-17: without the floor this page would keep
+    // listing dates no puzzle exists for. It bottoms at the first official one.
     expect(dates[dates.length - 1]).toBe('2026-08-17');
     expect(dates).not.toContain('2026-08-16');
     expect(dates).not.toContain('2026-08-15');
   });
 
   it('keeps played Open Beta dates listed while dropping unplayed pre-launch dates', async () => {
+    // In August, so the page the view opens on is the one holding the floor
+    // and the played beta date just below it.
+    vi.setSystemTime(new Date(IN_FIRST_MONTH));
     listEntries = [{ date: '2026-08-16', moves: 3, optimalMoves: 2, late: false, beta: true }];
     const r = renderArchive();
     const list = await r.findByTestId('archive-list');
@@ -307,15 +333,605 @@ describe('archive list', () => {
   });
 });
 
+/* U1 (R1/R2/R3): the range `archiveDates` covers, now that nothing windows it.
+ *
+ * Every case here pins its OWN clock, well above the file's `TODAY`. That is
+ * load-bearing rather than tidy: `TODAY` (2026-09-14) sits 28 days above the
+ * floor, so under it "older than thirty days" is also "below the floor" and a
+ * date of that age is absent whether a window exists or not — an assertion
+ * written under `TODAY` would be red before AND after this change and would
+ * prove nothing about it. The clock is also the real input: the current puzzle
+ * date is read from it through `currentPuzzleDate()`, not written out.
+ */
+describe('archive range (U1)', () => {
+  /** Days between two ISO dates, for the age pins below. */
+  function daysBetween(fromIso: string, toIso: string): number {
+    return (Date.parse(`${toIso}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / 86_400_000;
+  }
+
+  it('R1: lists a never-played date more than thirty days old for a fresh identity', () => {
+    vi.setSystemTime(new Date('2026-11-16T12:00:00'));
+    const current = currentPuzzleDate();
+    expect(current).toBe('2026-11-16');
+
+    const OLD = '2026-10-05';
+    /* The clock's meaningfulness, pinned rather than asserted in a comment:
+       OLD is older than the deleted window AND above the floor, so its
+       presence can only be decided by the window's absence. */
+    expect(daysBetween(OLD, current)).toBeGreaterThan(30);
+    expect(OLD > FIRST_ARCHIVE_DATE).toBe(true);
+
+    expect(archiveDates(current, [])).toContain(OLD);
+  });
+
+  it('R1: the oldest listed date for a fresh identity is the first official puzzle', () => {
+    vi.setSystemTime(new Date('2026-11-16T12:00:00'));
+    const listed = archiveDates(currentPuzzleDate(), []);
+    expect(listed.at(-1)).toBe(FIRST_ARCHIVE_DATE);
+    // Non-vacuity: the range really does span the whole official era, not one
+    // date that happens to equal the floor.
+    expect(listed).toHaveLength(daysBetween(FIRST_ARCHIVE_DATE, '2026-11-16'));
+  });
+
+  it('R2: a played pre-floor beta date stays listed, and unplayed pre-floor dates do not appear', () => {
+    vi.setSystemTime(new Date('2026-11-16T12:00:00'));
+    const PLAYED_BETA = '2026-08-10';
+    expect(PLAYED_BETA < FIRST_ARCHIVE_DATE).toBe(true);
+
+    const listed = archiveDates(currentPuzzleDate(), [PLAYED_BETA]);
+    expect(listed).toContain(PLAYED_BETA);
+    // The exception is per-date, not a lowered floor: its neighbours are not
+    // pulled in with it.
+    expect(listed).not.toContain('2026-08-11');
+    expect(listed).not.toContain('2026-08-09');
+    expect(listed.at(-1)).toBe(PLAYED_BETA);
+  });
+
+  it('R3: the current puzzle is absent and the list starts at the day before it', () => {
+    vi.setSystemTime(new Date('2026-11-16T12:00:00'));
+    const current = currentPuzzleDate();
+    const listed = archiveDates(current, [current, '2026-11-15']);
+    expect(listed).not.toContain(current);
+    expect(listed[0]).toBe('2026-11-15');
+  });
+
+  it('is strictly descending with no duplicate dates, played dates included', () => {
+    vi.setSystemTime(new Date('2026-11-16T12:00:00'));
+    const listed = archiveDates(currentPuzzleDate(), [
+      '2026-08-10', // pre-floor played, listed by exception
+      '2026-10-05', // inside the official range, already listed
+      '2026-11-15',
+    ]);
+    expect(new Set(listed).size).toBe(listed.length);
+    for (let i = 1; i < listed.length; i += 1) {
+      expect(listed[i]! < listed[i - 1]!, `${listed[i]} must precede ${listed[i - 1]}`).toBe(true);
+    }
+  });
+
+  it('lists nothing on the first official puzzle date itself', () => {
+    vi.setSystemTime(new Date(`${FIRST_ARCHIVE_DATE}T12:00:00`));
+    expect(currentPuzzleDate()).toBe(FIRST_ARCHIVE_DATE);
+    // Launch day: no official date precedes it, and an unplayed beta date is
+    // still no row, so the unbounded range is empty rather than pre-launch.
+    expect(archiveDates(currentPuzzleDate(), [])).toEqual([]);
+  });
+
+  it('ignores a malformed played date rather than extending the range to it', () => {
+    vi.setSystemTime(new Date('2026-11-16T12:00:00'));
+    const listed = archiveDates(currentPuzzleDate(), ['2026-8-1', 'yesterday', '']);
+    expect(listed).not.toContain('2026-8-1');
+    expect(listed.at(-1)).toBe(FIRST_ARCHIVE_DATE);
+  });
+});
+
+/* U2 month helpers: the archive pages a month at a time, so the list has to
+ * partition into months. These call the helpers directly rather than through a
+ * render — the partition is the thing being pinned, and a render could only
+ * observe it one month at a time.
+ *
+ * The suite pins TZ to America/Los_Angeles (apps/web/vite.config.ts), which is
+ * what makes every case here meaningful: an ISO date is parsed as UTC midnight,
+ * which is the previous day west of UTC, so a month read off a parsed Date is a
+ * month early on every first-of-month (KTD2). */
+describe('archive months (U2)', () => {
+  it('R4: groups a descending list into months newest-first, each holding its own dates', () => {
+    const months = archiveMonths([
+      '2026-09-02',
+      '2026-09-01',
+      '2026-08-31',
+      '2026-08-30',
+      '2026-07-31',
+    ]);
+    expect(months.map((m) => m.key)).toEqual(['2026-09', '2026-08', '2026-07']);
+    expect(months[0]!.dates).toEqual(['2026-09-02', '2026-09-01']);
+    expect(months[1]!.dates).toEqual(['2026-08-31', '2026-08-30']);
+    expect(months[2]!.dates).toEqual(['2026-07-31']);
+  });
+
+  it('keys a date from its own text', () => {
+    expect(monthKey('2026-09-01')).toBe('2026-09');
+    expect(monthKey(FIRST_ARCHIVE_DATE)).toBe('2026-08');
+  });
+
+  it('R9: labels a month in words, pinned to UTC', () => {
+    expect(monthLabel('2026-09')).toBe('September 2026');
+    expect(monthLabel('2026-01')).toBe('January 2026');
+    /* The clock's meaningfulness, pinned rather than claimed in a comment: in
+       this suite's timezone the parsed first of September is in August, so the
+       naive label reads "August 2026" and the case above is not decoration. */
+    expect(new Date('2026-09-01').getMonth()).toBe(7);
+  });
+
+  it('R8/AE4: the oldest month is the oldest listed date\'s month, not the floor\'s', () => {
+    vi.setSystemTime(new Date('2026-11-16T12:00:00'));
+    const PLAYED_BETA = '2026-06-20';
+    expect(PLAYED_BETA < FIRST_ARCHIVE_DATE).toBe(true);
+
+    const months = archiveMonths(archiveDates(currentPuzzleDate(), [PLAYED_BETA]));
+    expect(months.at(-1)!.key).toBe('2026-06');
+    expect(months.at(-1)!.dates).toEqual([PLAYED_BETA]);
+    /* KTD7, non-vacuously: the floor's own month is still there — it is simply
+       no longer the oldest, which is what reading the constant would give. */
+    expect(months.map((m) => m.key)).toContain(monthKey(FIRST_ARCHIVE_DATE));
+    expect(months.at(-1)!.key < monthKey(FIRST_ARCHIVE_DATE)).toBe(true);
+  });
+
+  it('R8: a gap groups into non-contiguous months without inventing the empty one', () => {
+    vi.setSystemTime(new Date('2026-09-14T12:00:00'));
+    // Played in June, then nothing until the official range opens in August.
+    const months = archiveMonths(archiveDates(currentPuzzleDate(), ['2026-06-20']));
+    expect(months.map((m) => m.key)).toEqual(['2026-09', '2026-08', '2026-06']);
+    // July is absent rather than present-and-empty, and no month is a shell.
+    for (const m of months) expect(m.dates.length).toBeGreaterThan(0);
+  });
+
+  it('R9: a month counts only its own listed dates that have a result', () => {
+    const months = archiveMonths(
+      ['2026-09-03', '2026-09-02', '2026-09-01', '2026-08-31', '2026-08-30'],
+      ['2026-09-03', '2026-09-01', '2026-07-04'],
+    );
+    expect(months[0]!.playedCount).toBe(2);
+    // Non-vacuity in two directions: a month with no results counts zero, and
+    // a played date outside the list counts for no month at all.
+    expect(months[1]!.playedCount).toBe(0);
+    expect(months.reduce((n, m) => n + m.playedCount, 0)).toBe(2);
+    expect(archiveMonths(['2026-09-01'])[0]!.playedCount).toBe(0);
+  });
+
+  it('partitions every date into exactly one month, the one the date names (KTD2)', () => {
+    /* A descending sweep across several month edges, including both 2026 DST
+       transitions in the pinned timezone: 2026-03-08 is 23 hours long and
+       2026-11-01 is 25. One assertion about the partition rather than a test
+       per month (docs/solutions/best-practices/paired-boundaries-need-an-
+       invariant-test.md) — a key computed from a parsed Date files every
+       first-of-month, and both transition days, under the month before. */
+    const sweep = [
+      '2026-12-01',
+      '2026-11-30',
+      '2026-11-02',
+      '2026-11-01', // fall back: 25 hours local
+      '2026-10-31',
+      '2026-10-01',
+      '2026-09-30',
+      '2026-03-09',
+      '2026-03-08', // spring forward: 23 hours local
+      '2026-03-07',
+      '2026-03-01',
+      '2026-02-28',
+      '2026-01-01',
+      '2025-12-31',
+    ];
+    const months = archiveMonths(sweep);
+
+    for (const iso of sweep) {
+      // The month the date names, read off the string by other means than the
+      // implementation's own slice, so this is a reading and not a copy.
+      const named = iso.split('-').slice(0, 2).join('-');
+      const holders = months.filter((m) => m.dates.includes(iso));
+      expect(holders.map((m) => m.key), `${iso} must land in ${named}, alone`).toEqual([named]);
+    }
+    // And the months reassemble into the list: nothing dropped, duplicated or
+    // reordered, so the grouping is a partition rather than a selection.
+    expect(months.flatMap((m) => m.dates)).toEqual(sweep);
+    expect(new Set(months.map((m) => m.key)).size).toBe(months.length);
+  });
+
+  it('returns no months for an empty list', () => {
+    // Launch day: archiveDates lists nothing, so the pager has no month to show.
+    expect(archiveMonths([])).toEqual([]);
+    expect(archiveMonths([], ['2026-09-01'])).toEqual([]);
+  });
+});
+
+/* U4: one month per page, with the month read from the route.
+ *
+ * Every assertion about what is on screen is a SET assertion — the exact
+ * `[data-date]` rows, or a count of zero controls. "A row exists" and "a
+ * control exists" both pass while paging does nothing at all, and an
+ * end-of-range control that is merely disabled still answers a query for the
+ * element; only the whole rendered set and an explicit zero can tell those
+ * apart (R4, R5/KTD4).
+ *
+ * The month lives in `location.hash`, so stepping is real hash navigation and
+ * the router hears it on the next tick — every step below is awaited rather
+ * than read immediately after the click.
+ */
+describe('archive month pager (U4)', () => {
+  /** Descending ISO dates from `from` down to `to`, inclusive.
+   *
+   * Written out here in UTC day steps instead of being filtered out of
+   * `archiveDates`, so each expected set is a reading of the calendar rather
+   * than a copy of the code it is checking. */
+  function descending(from: string, to: string): string[] {
+    const out: string[] = [];
+    const end = Date.parse(`${to}T00:00:00Z`);
+    for (let ms = Date.parse(`${from}T00:00:00Z`); ms >= end; ms -= 86_400_000) {
+      out.push(new Date(ms).toISOString().slice(0, 10));
+    }
+    return out;
+  }
+
+  /** The dates the view is rendering right now, in render order. */
+  function renderedDates(container: HTMLElement): string[] {
+    return [...container.querySelectorAll('[data-date]')].map(
+      (row) => row.getAttribute('data-date')!,
+    );
+  }
+
+  /* The two step controls, addressed the way a screen-reader user reaches
+     them: by the direction their accessible name states. queryAll, not get, so
+     an absent control is a count of zero rather than a thrown error. */
+  type Rendered = ReturnType<typeof renderArchive>;
+  function olderControls(r: Rendered): HTMLElement[] {
+    return r.queryAllByRole('button', { name: /^Older month:/ });
+  }
+  function newerControls(r: Rendered): HTMLElement[] {
+    return r.queryAllByRole('button', { name: /^Newer month:/ });
+  }
+
+  function resultsCalls(): string[] {
+    return fetchCalls.filter((url) => url.includes('/results'));
+  }
+
+  /** September 2026 and August 2026 under the file's pinned `TODAY`: the whole
+   * reachable range for a fresh identity, with nothing played. */
+  const SEPTEMBER = descending('2026-09-13', '2026-09-01');
+  const AUGUST = descending('2026-08-31', '2026-08-17');
+
+  it('R4/R6: with no month in the route, the newest month renders and nothing else', async () => {
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    expect(renderedDates(r.container)).toEqual(SEPTEMBER);
+    expect(r.getByTestId('archive-month').textContent).toBe('September 2026');
+    // Non-vacuity: August really is reachable, it is simply not on this page.
+    expect(archiveDates(currentPuzzleDate())).toEqual([...SEPTEMBER, ...AUGUST]);
+  });
+
+  it('R4/AE1: stepping older replaces the rows with that month, past thirty days back', async () => {
+    /* This case pins its OWN clock, 49 days above the floor, for the reason
+       U1's cases do: under the file's `TODAY` every date older than thirty
+       days is also below the floor, so "the pager reached a date the old
+       window could not" would be unobservable. */
+    vi.setSystemTime(new Date('2026-10-05T12:00:00'));
+    expect(currentPuzzleDate()).toBe('2026-10-05');
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    expect(renderedDates(r.container)).toEqual(descending('2026-10-04', '2026-10-01'));
+
+    fireEvent.click(r.getByRole('button', { name: 'Older month: September 2026' }));
+    await vi.waitFor(() =>
+      expect(renderedDates(r.container)).toEqual(descending('2026-09-30', '2026-09-01')),
+    );
+    /* The old window reached 2026-09-05 at the earliest. The page now holds a
+       month of dates below that, and 2026-09-01 is 34 days back. */
+    expect(renderedDates(r.container)).toContain('2026-09-01');
+    expect(r.getByTestId('archive-month').textContent).toBe('September 2026');
+  });
+
+  it('R5/AE3: on the newest month the next-newer control is absent from the DOM', async () => {
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    // Absent, not disabled: zero elements, and nothing inert left behind.
+    expect(newerControls(r)).toHaveLength(0);
+    expect(r.container.querySelectorAll('button[disabled]')).toHaveLength(0);
+    // The other side is present, so the zero above is a decision about this
+    // end of the range rather than a pager that rendered no controls at all.
+    expect(olderControls(r)).toHaveLength(1);
+  });
+
+  it('R5/AE2: on the oldest month the next-older control is absent from the DOM', async () => {
+    navigate('#/archive/2026-08');
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    expect(renderedDates(r.container)).toEqual(AUGUST);
+    expect(olderControls(r)).toHaveLength(0);
+    expect(r.container.querySelectorAll('button[disabled]')).toHaveLength(0);
+    expect(newerControls(r)).toHaveLength(1);
+  });
+
+  it('R5: each step control names its direction and its target month', async () => {
+    vi.setSystemTime(new Date('2026-10-05T12:00:00'));
+    navigate('#/archive/2026-09');
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    // Named for where they GO, not for where they are, and in a wrapper that
+    // says what the controls are for.
+    expect(olderControls(r)[0]!.getAttribute('aria-label')).toBe('Older month: August 2026');
+    expect(newerControls(r)[0]!.getAttribute('aria-label')).toBe('Newer month: October 2026');
+    const nav = r.getByRole('navigation', { name: /month/i });
+    expect(nav.contains(olderControls(r)[0]!)).toBe(true);
+    // The glyph itself says nothing to a screen reader.
+    for (const control of [...olderControls(r), ...newerControls(r)]) {
+      expect(control.getAttribute('type')).toBe('button');
+      expect(control.querySelector('[aria-hidden="true"]')).toBeTruthy();
+    }
+  });
+
+  it('R9: the page names its month and how many of its dates were played', async () => {
+    listEntries = [
+      { date: '2026-09-13', moves: 4, optimalMoves: 2, late: false },
+      { date: '2026-09-11', moves: 4, optimalMoves: 2, late: false },
+      // August, so it must not be counted on September's page.
+      { date: '2026-08-20', moves: 4, optimalMoves: 2, late: false },
+    ];
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    expect(r.getByTestId('archive-month').textContent).toBe('September 2026');
+    expect(r.getByTestId('archive-month-played').textContent).toMatch(/\b2\b.*\b13\b/);
+
+    fireEvent.click(r.getByRole('button', { name: 'Older month: August 2026' }));
+    await vi.waitFor(() => expect(r.getByTestId('archive-month').textContent).toBe('August 2026'));
+    expect(r.getByTestId('archive-month-played').textContent).toMatch(/\b1\b.*\b15\b/);
+  });
+
+  it('AE7: an unplayed date in the viewed month renders its Play affordance', async () => {
+    listEntries = [{ date: '2026-09-13', moves: 4, optimalMoves: 2, late: false }];
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    const unplayed = r.container.querySelector('[data-date="2026-09-12"]')!;
+    expect(unplayed.textContent).toMatch(/play/i);
+    expect(unplayed.querySelector('.archive__play')).toBeTruthy();
+  });
+
+  it('R12/AE8: a month in the route renders cold; garbage and out-of-range fall back', async () => {
+    navigate('#/archive/2026-08');
+    const cold = renderArchive();
+    await cold.findByTestId('archive-list');
+    expect(renderedDates(cold.container)).toEqual(AUGUST);
+    cleanup();
+
+    // Unparseable: the newest month, not a throw and not an empty list.
+    navigate('#/archive/not-a-month');
+    const junk = renderArchive();
+    await junk.findByTestId('archive-list');
+    expect(renderedDates(junk.container)).toEqual(SEPTEMBER);
+    cleanup();
+
+    // A well-formed month outside the reachable range, on both sides.
+    navigate('#/archive/2026-12');
+    const future = renderArchive();
+    await future.findByTestId('archive-list');
+    expect(renderedDates(future.container)).toEqual(SEPTEMBER);
+    cleanup();
+
+    navigate('#/archive/2026-05');
+    const ancient = renderArchive();
+    await ancient.findByTestId('archive-list');
+    expect(renderedDates(ancient.container)).toEqual(SEPTEMBER);
+  });
+
+  it('R7: opening a date from a stepped-back month and going Back lands on that month', async () => {
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    fireEvent.click(r.getByRole('button', { name: 'Older month: August 2026' }));
+    await vi.waitFor(() => expect(renderedDates(r.container)).toEqual(AUGUST));
+
+    /* Driven through the hash and the view's own Back link, not a fresh
+       render: the whole point of KTD1 is that the month survives the branch
+       switch that unmounts the list and remounts it, and a re-render would
+       skip exactly that. */
+    navigate('#/archive/2026-08-20');
+    await r.findByTestId('attempt-ready');
+    const back = r.getByRole('link', { name: /back to/i });
+    expect(back.getAttribute('href')).toBe('#/archive/2026-08');
+
+    navigate(back.getAttribute('href')!);
+    await r.findByTestId('archive-list');
+    expect(renderedDates(r.container)).toEqual(AUGUST);
+    expect(r.getByTestId('archive-month').textContent).toBe('August 2026');
+  });
+
+  /* R7's SECOND exit. A day view has two ways back to the list: its own "Back
+     to archive" link (above) and the recap's "Archive" link, which the recap
+     renders for every surface it appears on — including Today, where the
+     Archive genuinely has no particular month. Only the first honoured the
+     month, so a player who paged back, opened a played date and left by the
+     recap landed in the newest month instead of the one they came from.
+
+     Driven through the hash and the recap's own link for the same reason the
+     case above is: the subject is the month surviving the branch switch that
+     unmounts the list and remounts it. Asserting the href alone would pass a
+     link that pointed somewhere the list does not honour. */
+  it('R7: the recap’s Archive link lands on the month the date was opened from', async () => {
+    listEntries = [{ date: '2026-08-20', moves: 4, optimalMoves: 2, late: false }];
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    fireEvent.click(r.getByRole('button', { name: 'Older month: August 2026' }));
+    await vi.waitFor(() => expect(renderedDates(r.container)).toEqual(AUGUST));
+
+    navigate('#/archive/2026-08-20');
+    const recap = await r.findByTestId('attempt-recap');
+
+    /* Scoped to the recap: the day view's own Back link sits outside it, and
+       the two are separate exits that must both work. */
+    const exit = [...recap.querySelectorAll('a')].find((a) => a.textContent === 'Archive')!;
+    expect(exit, 'precondition: the recap offers an Archive link').toBeTruthy();
+    expect(exit).not.toBe(r.getByRole('link', { name: /back to/i }));
+
+    navigate(exit.getAttribute('href')!);
+    await r.findByTestId('archive-list');
+    expect(r.getByTestId('archive-month').textContent).toBe('August 2026');
+    expect(renderedDates(r.container)).toEqual(AUGUST);
+  });
+
+  it('R11: /results is fetched once across several month steps', async () => {
+    vi.setSystemTime(new Date('2026-10-05T12:00:00'));
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    expect(resultsCalls()).toHaveLength(1);
+
+    fireEvent.click(r.getByRole('button', { name: 'Older month: September 2026' }));
+    await vi.waitFor(() =>
+      expect(r.getByTestId('archive-month').textContent).toBe('September 2026'),
+    );
+    fireEvent.click(r.getByRole('button', { name: 'Older month: August 2026' }));
+    await vi.waitFor(() => expect(r.getByTestId('archive-month').textContent).toBe('August 2026'));
+    fireEvent.click(r.getByRole('button', { name: 'Newer month: September 2026' }));
+    await vi.waitFor(() =>
+      expect(r.getByTestId('archive-month').textContent).toBe('September 2026'),
+    );
+
+    /* KTD1's load-bearing assumption: stepping does not remount ArchiveList,
+       so it does not reload the history. A remount would refetch here. */
+    expect(resultsCalls()).toHaveLength(1);
+  });
+
+  it('R13: stepping announces the new month without taking focus off the control', async () => {
+    vi.setSystemTime(new Date('2026-10-05T12:00:00'));
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    const older = olderControls(r)[0]!;
+    older.focus();
+    expect(document.activeElement).toBe(older);
+
+    fireEvent.click(older);
+    await vi.waitFor(() =>
+      expect(r.getByTestId('archive-month').textContent).toBe('September 2026'),
+    );
+
+    // Still the same control, still focused: stepping back three months must
+    // not cost three Tabs. September is not the end of this range, so KTD5's
+    // exception does not apply here.
+    expect(olderControls(r)[0]).toBe(older);
+    expect(document.activeElement).toBe(older);
+    // Announced instead: the month label is a polite live region.
+    const live = r.getByTestId('archive-month').closest('[aria-live]')!;
+    expect(live.getAttribute('aria-live')).toBe('polite');
+    expect(live.textContent).toContain('September 2026');
+  });
+
+  it('R14/AE9: stepping onto the oldest month moves focus to the month heading', async () => {
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    const older = olderControls(r)[0]!;
+    older.focus();
+
+    fireEvent.click(older);
+    await vi.waitFor(() => expect(olderControls(r)).toHaveLength(0));
+
+    /* The cost of absent-not-disabled: the element that was focused is gone,
+       and the browser drops focus to <body> unless somebody moves it. */
+    const heading = r.getByTestId('archive-month');
+    expect(heading.getAttribute('tabindex')).toBe('-1');
+    expect(document.activeElement).toBe(heading);
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('R10/AE5: a played official row in a stepped-back month discloses its standings in place', async () => {
+    signedIn = true;
+    listEntries = [{ date: '2026-08-20', moves: 4, optimalMoves: 2, late: false }];
+    boards['2026-08-20'] = {
+      date: '2026-08-20',
+      viewerPlayed: true,
+      entries: [
+        {
+          displayName: 'Wallace',
+          you: false,
+          late: false,
+          result: { moves: 3, optimalMoves: 2, timeMs: 30000 },
+        },
+      ],
+    };
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    fireEvent.click(r.getByRole('button', { name: 'Older month: August 2026' }));
+    await vi.waitFor(() => expect(renderedDates(r.container)).toEqual(AUGUST));
+
+    const disclose = r.getByRole('button', { name: 'Leaderboard for 2026-08-20' });
+    fireEvent.click(disclose);
+    await vi.waitFor(() => expect(disclose.getAttribute('aria-expanded')).toBe('true'));
+    const panel = r.container.querySelector('#archive-standings-2026-08-20')!;
+    // The board is fetched by the toggle, so the standings arrive a tick later.
+    await vi.waitFor(() => expect(panel.textContent).toContain('Wallace'));
+    // In place: the row is still in the list, and the page is still August.
+    expect(disclose.closest('[data-date]')!.getAttribute('data-date')).toBe('2026-08-20');
+    expect(r.getByTestId('archive-month').textContent).toBe('August 2026');
+    expect(renderedDates(r.container)).toEqual(AUGUST);
+  });
+
+  it('closes an open standings panel when the month steps away', async () => {
+    signedIn = true;
+    listEntries = [{ date: YESTERDAY, moves: 4, optimalMoves: 2, late: false }];
+    const r = renderArchive();
+    await r.findByTestId('archive-list');
+    const disclose = r.getByRole('button', { name: `Leaderboard for ${YESTERDAY}` });
+    fireEvent.click(disclose);
+    await vi.waitFor(() => expect(disclose.getAttribute('aria-expanded')).toBe('true'));
+
+    /* Stepping unmounts the rows, so the panel and its fetched board go with
+       them. Pinned here so the discard is a decision rather than a surprise:
+       returning finds the row collapsed again. */
+    fireEvent.click(olderControls(r)[0]!);
+    await vi.waitFor(() => expect(renderedDates(r.container)).toEqual(AUGUST));
+    expect(r.container.querySelector(`#archive-standings-${YESTERDAY}`)).toBeNull();
+
+    fireEvent.click(newerControls(r)[0]!);
+    await vi.waitFor(() => expect(renderedDates(r.container)).toEqual(SEPTEMBER));
+    const reopened = r.getByRole('button', { name: `Leaderboard for ${YESTERDAY}` });
+    expect(reopened.getAttribute('aria-expanded')).toBe('false');
+    expect(
+      r.container.querySelector(`#archive-standings-${YESTERDAY}`)!.hasAttribute('hidden'),
+    ).toBe(true);
+  });
+
+  it('KTD6: neither a step control nor a played count exists beside the skeleton', async () => {
+    holdList = { resolve: () => {} };
+    const r = renderArchive();
+    await r.findByTestId('archive-loading');
+    expect(olderControls(r)).toHaveLength(0);
+    expect(newerControls(r)).toHaveLength(0);
+    expect(r.queryByTestId('archive-month')).toBeNull();
+    expect(r.queryByTestId('archive-month-played')).toBeNull();
+  });
+
+  it('KTD6: neither a step control nor a played count exists beside the error panel', async () => {
+    failListOnce = true;
+    const r = renderArchive();
+    await r.findByTestId('archive-error');
+    // A played count of zero here would be a claim the failed load cannot make.
+    expect(olderControls(r)).toHaveLength(0);
+    expect(newerControls(r)).toHaveLength(0);
+    expect(r.queryByTestId('archive-month')).toBeNull();
+    expect(r.queryByTestId('archive-month-played')).toBeNull();
+  });
+});
+
 describe('Open Beta in the archive (U4)', () => {
   it('tags beta rows from the row beta field, beside the late tag', async () => {
+    /* The pair is an INVERSION, and both halves have to share one month page
+       to both be on screen: an official date carrying `beta` is tagged, and a
+       genuine pre-launch date NOT carrying it is not. Together they pin the
+       tag to the field rather than to date arithmetic — `isBetaDate(date)`
+       alone fails on the first row, and `r.beta || isBetaDate(date)` fails on
+       the second. Hence August, and hence 2026-08-11 stays where it is. */
+    vi.setSystemTime(new Date(IN_FIRST_MONTH));
     listEntries = [
-      { date: YESTERDAY, moves: 4, optimalMoves: 2, late: false, beta: true },
+      { date: '2026-08-20', moves: 4, optimalMoves: 2, late: false, beta: true },
       { date: '2026-08-11', moves: 5, optimalMoves: 2, late: true },
     ];
     const r = renderArchive();
     const list = await r.findByTestId('archive-list');
-    const betaRow = list.querySelector(`[data-date="${YESTERDAY}"]`)!;
+    const betaRow = list.querySelector('[data-date="2026-08-20"]')!;
     expect(betaRow.querySelector('.archive__beta')).toBeTruthy();
     expect(betaRow.textContent).toMatch(/beta/i);
     const plainRow = list.querySelector('[data-date="2026-08-11"]')!;
@@ -611,6 +1227,10 @@ describe('archive row leaderboards (U6)', () => {
    * apply on beta dates, so a beta board could rank an archive catch-up run.
    * The control never appears there — played or not. */
   it('offers no control on a played Open Beta date, while a played official date has one', async () => {
+    // Both fixtures are August dates — a beta date and its official neighbour
+    // only exist side by side there — so the clock stands in August and the
+    // page the view opens on is theirs.
+    vi.setSystemTime(new Date(IN_FIRST_MONTH));
     listEntries = [played('2026-08-18', { late: true }), played('2026-08-16', { beta: true })];
     const r = renderArchive();
     await r.findByTestId('archive-list');
@@ -909,7 +1529,12 @@ describe('archive row leaderboards (U6)', () => {
     await vi.waitFor(() => expect(fetchCalls.filter((u) => u.endsWith('/me'))).toHaveLength(1));
 
     expect(list.querySelector(`[data-date="${YESTERDAY}"]`)!.textContent).toContain('+2');
-    expect(r.queryAllByRole('button')).toHaveLength(0);
+    /* Scoped to the LIST, which is where a disclosure control would be. This
+       read "no buttons on the whole page" until the month pager put one beside
+       the list: a global count was only ever standing in for "no control",
+       and it stood in correctly by luck. Still a count rather than a lookup by
+       name, so a control that lost its accessible name is caught too. */
+    expect(list.querySelectorAll('button')).toHaveLength(0);
     expect(leaderboardCalls()).toHaveLength(0);
   });
 

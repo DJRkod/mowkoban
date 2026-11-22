@@ -195,9 +195,13 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
    * does not have to agree. The dates come from `currentPuzzleDate` — the same
    * function the Archive list calls — and they are offsets strictly BACK from
    * it, so a rollover between install and first paint only pushes them further
-   * into the past, where `archiveDates` lists every played date earlier than
-   * the current puzzle regardless of the default window. There is no boundary
-   * at which a seeded day can fall out of the list.
+   * into the past, where `archiveDates` still lists them: the range is
+   * unbounded above its launch floor, so there is no boundary at which a
+   * seeded day can fall out of the list.
+   *
+   * It can fall off the PAGE, though, which is why the offsets are held inside
+   * one calendar month below — the list being unbounded says nothing about
+   * which month the view is showing.
    *
    * Open Beta dates are SKIPPED rather than nudged: the Leaderboard control
    * deliberately never appears on them (R18, ArchiveView's `disclosable`), so a
@@ -207,8 +211,7 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
   function seedArchive(): void {
     const [y, m, d] = currentPuzzleDate(new Date(now())).split('-').map(Number);
     const currentMs = Date.UTC(y!, m! - 1, d!);
-    const daysBack = (days: number): string =>
-      new Date(currentMs - days * DAY_MS).toISOString().slice(0, 10);
+    const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
     const friend = (
       displayName: string,
@@ -237,7 +240,7 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
     const seeds = [
       {
         // A plain ranking, the Owner in the middle of it.
-        days: 2,
+        rank: 0,
         wasted: 2,
         timeMs: 96_000,
         viewerRank: 1,
@@ -251,7 +254,7 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
         // A late result carries no board fields, so `result` is null while
         // `late` is true — the pair the row needs to say "played, but after the
         // day" instead of "never played".
-        days: 3,
+        rank: 1,
         wasted: 7,
         timeMs: 210_000,
         viewerRank: 1,
@@ -266,7 +269,7 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
          * documents as a real bug when the note and the row are treated as
          * alternatives — both must render — so it is worth being able to look
          * at rather than only to read about. */
-        days: 5,
+        rank: 3,
         wasted: 1,
         timeMs: 74_000,
         viewerRank: 0,
@@ -274,8 +277,36 @@ export function installFakeBackend(scenario: Scenario, now: () => number = Date.
       },
     ];
 
-    for (const seed of seeds) {
-      const date = daysBack(seed.days);
+    /* Hold the whole set on ONE month page.
+     *
+     * The Archive pages by month and opens on the newest page, which is the
+     * month of the day before the current puzzle. Offsets counted blindly back
+     * from the clock cross that boundary whenever the clock sits early in a
+     * month, and the scenario then paints with part of its history on a page
+     * the Owner has to go looking for — which reads as the Archive being
+     * broken rather than as the bench being thin.
+     *
+     * So a seed carries a `rank`, a position back from the newest listed date,
+     * rather than a date: the spacing is kept when the opening month has room
+     * for it, squeezed to consecutive days when it has room only for the set
+     * itself, and the whole set drops to the previous month when it has not
+     * even that — a full month always has room, and three rows one step away
+     * beat two rows here and one somewhere else. Every date still moves only
+     * BACKWARD from the clock, so the rollover argument above still holds. */
+    const newest = new Date(currentMs - DAY_MS);
+    /** Archive dates the opening month lists: every day of that month before
+     * the current puzzle, which is the newest listed date's day of the month. */
+    const room = newest.getUTCDate();
+    const widest = Math.max(...seeds.map((seed) => seed.rank)) + 1;
+    const fits = room >= seeds.length;
+    const anchorMs = fits
+      ? newest.getTime()
+      : // Day zero of the opening month: the last day of the one before it.
+        Date.UTC(newest.getUTCFullYear(), newest.getUTCMonth(), 0);
+    const spaced = !fits || room >= widest;
+
+    for (const [index, seed] of seeds.entries()) {
+      const date = isoDay(anchorMs - (spaced ? seed.rank : index) * DAY_MS);
       if (isBetaDate(date)) continue;
       const mine = recordResult(date, board.optimalMoves + seed.wasted, seed.timeMs);
       const entries = [...seed.friends];

@@ -1097,6 +1097,35 @@ describe('countdown and closing warning, mounted in the flow', () => {
     await r.findByTestId('attempt-recap');
     expect(r.queryByTestId('closing-soon')).toBeNull();
   });
+
+  /* The recap's Archive link rides the SAME isCurrentPuzzle gate, so it
+     belongs here. The month-carrying half is driven end to end through the
+     real archive round trip (archive.test.tsx, R7); what cannot be driven
+     there is this half — ArchiveView refuses day mode for the current puzzle,
+     so only a direct mount reaches a current-puzzle recap. Both halves matter:
+     the recap is one component on two surfaces, and Today has no month page
+     to send anyone to. */
+  function recapArchiveHref(r: ReturnType<typeof renderFlow>): string | null {
+    const recap = r.getByTestId('attempt-recap');
+    const link = [...recap.querySelectorAll('a')].find((a) => a.textContent === 'Archive')!;
+    return link.getAttribute('href');
+  }
+
+  it('carries no month on the current puzzle’s recap Archive link', async () => {
+    resultResponse = {
+      date: CURRENT, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false,
+    };
+    const r = render(() => <AttemptFlow date={CURRENT} />);
+    await r.findByTestId('attempt-recap');
+    expect(recapArchiveHref(r)).toBe('#/archive');
+  });
+
+  it('carries the date’s own month on an archived recap’s Archive link', async () => {
+    resultResponse = { date: PAST, moves: 3, optimalMoves: 2, wasted: 1, timeMs: 70000, late: false };
+    const r = render(() => <AttemptFlow date={PAST} />);
+    await r.findByTestId('attempt-recap');
+    expect(recapArchiveHref(r)).toBe('#/archive/2026-09');
+  });
 });
 
 /* The regression the rollover timer introduced. Before it, neither rollover
@@ -1215,6 +1244,14 @@ describe('the reveal state a finished view was opened with (R1, R9)', () => {
  * not detect the failure it exists to catch: an always-rendered wrapper (the
  * shape the streak slot uses) emitting a new empty element on every date that
  * has no average — which is every date before this deploys.
+ *
+ * ONE byte has been edited since the capture, deliberately: the month-paged
+ * archive made the recap's Archive href carry the month when the recap is an
+ * archive run's, and `DATE` is archived relative to the real clock this case
+ * runs under. The edit is recorded here rather than left to drift because what
+ * the fixture catches is the ELEMENT SET, and an attribute whose change was
+ * intended is not evidence of the defect above. Nothing else may be
+ * regenerated from the current output.
  */
 const PRE_CHANGE_RECAP_DOM =
   '<section class="attempt__result" data-testid="attempt-recap">' +
@@ -1227,7 +1264,7 @@ const PRE_CHANGE_RECAP_DOM =
   '<button type="button">Replay</button>' +
   '<button type="button">View board</button>' +
   '</div>' +
-  '<p class="attempt__links"><a href="#/archive">Archive</a> <a href="#/leaderboard">Leaderboard</a></p>' +
+  '<p class="attempt__links"><a href="#/archive/2026-08">Archive</a> <a href="#/leaderboard">Leaderboard</a></p>' +
   '</section>';
 
 /* U3/KTD1: WHEN the player's own route is stored.

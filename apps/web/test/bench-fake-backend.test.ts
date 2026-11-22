@@ -7,7 +7,8 @@
  */
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import { API_PREFIX, isBetaDate, type LeaderboardResponse } from '@mowkoban/api-contract';
-import { archiveDates } from '../src/archive/dates';
+import { currentPuzzleDate } from '../src/attempt/date';
+import { archiveDates, monthKey } from '../src/archive/dates';
 import {
   BENCH_SIZES,
   DEFAULT_SCENARIO,
@@ -314,6 +315,52 @@ describe('the archive scenario', () => {
       // a played row that silently has nothing to open.
       expect(isBetaDate(date), `${date} must be official`).toBe(false);
     }
+  });
+
+  /** The newest date the Archive lists at `clockMs`: the day before the
+   * current puzzle, whose month is the page the view opens on (the current
+   * puzzle itself never appears -- it lives in Today). */
+  const opensOnMonth = (clockMs: number): string => {
+    const [y, m, d] = currentPuzzleDate(new Date(clockMs)).split('-').map(Number);
+    return monthKey(new Date(Date.UTC(y!, m! - 1, d!) - 86_400_000).toISOString().slice(0, 10));
+  };
+
+  it('keeps every seeded day on the month page the archive opens on', async () => {
+    /* The Archive pages by month, so "is this date listed" is no longer enough
+     * -- the test above asserts against `archiveDates`, which has no month
+     * filter, and would pass with the history split across two pages.
+     *
+     * Both clocks here sit EARLY in a month, which is the only place the fault
+     * lives: offsets counted blindly back from the clock cross the month
+     * boundary, and the Owner then lands on a page holding some of the seeded
+     * history and not the rest. The suite's usual 2026-09-01 clock cannot see
+     * it (its opening page is August, a full month behind the clock).
+     *
+     * 2026-09-05 has room for the seeds' own spacing; 2026-09-04 has room only
+     * for the set, so it exercises the squeeze to consecutive days. */
+    for (const clock of ['2026-09-05T12:00:00Z', '2026-09-04T12:00:00Z']) {
+      cleanup?.();
+      const at = Date.parse(clock);
+      install(archived, () => at);
+      const dates = (await results()).map((r) => r.date);
+      const page = opensOnMonth(at);
+      expect(dates.length, clock).toBeGreaterThanOrEqual(3);
+      expect(new Set(dates).size, `${clock}: seeded days must be distinct`).toBe(dates.length);
+      for (const date of dates) {
+        expect(monthKey(date), `${clock}: ${date} is not on the ${page} page`).toBe(page);
+      }
+    }
+  });
+
+  it('keeps them on ONE page even when the opening month cannot hold them', async () => {
+    /* At 2026-09-03 the Archive opens on September and that page lists two
+     * dates, 09-02 and 09-01, for three seeded days. No seed can put the set on
+     * the opening page, so it moves the whole set back a month instead of
+     * splitting it: three rows one step away beats two here and one there. */
+    install(archived, () => Date.parse('2026-09-03T12:00:00Z'));
+    const dates = (await results()).map((r) => r.date);
+    expect(dates.length).toBeGreaterThanOrEqual(3);
+    expect(new Set(dates.map(monthKey)).size, `split across pages: ${dates.join(', ')}`).toBe(1);
   });
 
   it('gives every seeded day a board of its own, not a copy of the current one', async () => {
