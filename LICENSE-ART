@@ -1,0 +1,56 @@
+Mowkoban art assets — Creative Commons Attribution-NonCommercial 4.0
+International (CC BY-NC 4.0)
+
+Copyright (c) 2026 Raymond Burt
+
+The repository's CODE is MIT licensed; see LICENSE. The ART is not. The art in
+this repository is licensed under the Creative Commons
+Attribution-NonCommercial 4.0 International License.
+
+  Summary:   https://creativecommons.org/licenses/by-nc/4.0/
+  Full text: https://creativecommons.org/licenses/by-nc/4.0/legalcode
+
+In short: you may copy, redistribute, remix and build upon the art, in any
+medium or format, provided you give appropriate credit and do not use it for
+commercial purposes. The full text above governs; this paragraph does not.
+
+
+WHAT COUNTS AS THE ART
+
+Every image file in this repository, whatever its extension, including:
+
+  art/                          editable Pixelorama masters (.pxo), per theme
+  apps/web/public/tiles/        the served sprites (.png), per theme
+  apps/web/public/icon.svg      the app icon
+  Halloween Theme/              the artist's original drop, with its own names
+  Halloween Theme.zip           the archive that drop arrived in
+  PH Theme/                     ditto, for the default theme
+  PH Theme.zip                  ditto
+  mockups/                      rendered design options, which depict the art
+
+Source and export are covered alike. A `.pxo` master and the `.png` it exports
+to are the same work in two formats, and the licence does not distinguish
+them.
+
+
+WHY THE SPLIT
+
+The code is offered freely because reading it costs the project nothing. The
+art is hand-drawn, it is the part of Mowkoban that is recognisably Mowkoban,
+and no part of it is AI-generated — see CONCEPTS.md, *Theme*, and art/README.md
+for why the editable masters are kept in the repo as the durable record of
+that. NonCommercial is what keeps it out of someone else's paid product while
+still letting people learn from it, fork the game, and modify it for
+themselves.
+
+No other asset in this repository is third-party. There are no vendored
+fonts, no stock images, and no licensed audio, so nothing here is relicensed
+that was not the copyright holder's to license.
+
+
+ATTRIBUTION
+
+  Art by Raymond Burt, from Mowkoban — https://github.com/DJRkod/mowkoban
+
+If you are unsure whether an intended use is commercial, ask before shipping
+it. Permission beyond this licence is available on request.
