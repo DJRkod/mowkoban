@@ -390,12 +390,12 @@ describe("edge stack", () => {
 });
 
 describe("api stack", () => {
-  it("has an HTTP API with a Node.js 22 arm64 Lambda integration", () => {
+  it("has an HTTP API with a Node.js 24 arm64 Lambda integration", () => {
     templates.api.hasResourceProperties("AWS::ApiGatewayV2::Api", {
       ProtocolType: "HTTP",
     });
     templates.api.hasResourceProperties("AWS::Lambda::Function", {
-      Runtime: "nodejs22.x",
+      Runtime: "nodejs24.x",
       Architectures: ["arm64"],
     });
     templates.api.resourceCountIs("AWS::ApiGatewayV2::Route", 1);
@@ -636,6 +636,14 @@ describe("jobs stack", () => {
         }),
       ],
     });
+  });
+
+  it("runs both scheduled Lambdas on Node.js 24", () => {
+    const fns = templates.jobs.findResources("AWS::Lambda::Function");
+    expect(Object.values(fns).map((f: any) => f.Properties.Runtime)).toEqual([
+      "nodejs24.x",
+      "nodejs24.x",
+    ]);
   });
 
   it("the publish Lambda runs the real pipeline handler; recalibrate stays a stub", () => {

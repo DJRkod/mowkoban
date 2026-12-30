@@ -19,7 +19,7 @@ export interface StubFunctionProps {
 }
 
 /**
- * Placeholder Node.js 22 arm64 Lambda backed by a 30-day-retention log group
+ * Placeholder Node.js 24 arm64 Lambda backed by a 30-day-retention log group
  * (log-hygiene risk entry). Real service code replaces the stub asset later.
  */
 export function makeStubFunction(
@@ -28,7 +28,7 @@ export function makeStubFunction(
   props: StubFunctionProps,
 ): lambda.Function {
   return new lambda.Function(scope, id, {
-    runtime: lambda.Runtime.NODEJS_22_X,
+    runtime: lambda.Runtime.NODEJS_24_X,
     architecture: lambda.Architecture.ARM_64,
     handler: "index.handler",
     code: lambda.Code.fromAsset(
@@ -57,7 +57,7 @@ export interface RealFunctionProps {
 }
 
 /**
- * Real Node.js 22 arm64 Lambda bundled from workspace TS at synth time
+ * Real Node.js 24 arm64 Lambda bundled from workspace TS at synth time
  * (esbuild locally, no Docker — it resolves source-only workspace packages
  * straight from their TS entry files), with the same 30-day-retention log
  * group as the stubs.
@@ -70,7 +70,7 @@ export function makeNodejsFunction(
   return new NodejsFunction(scope, id, {
     entry: props.entry,
     handler: "handler",
-    runtime: lambda.Runtime.NODEJS_22_X,
+    runtime: lambda.Runtime.NODEJS_24_X,
     architecture: lambda.Architecture.ARM_64,
     memorySize: props.memorySize,
     timeout: props.timeout,
