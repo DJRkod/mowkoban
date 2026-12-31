@@ -879,6 +879,37 @@ genuine uploads. That is leg (b) of the alarm proven with live data rather than
 inference, which is the proof the go-live learning asks for and the one thing a
 synth test can never supply.
 
+### Lambda functions on Node.js 24 — LIVE 2026-12-31 (PR #81 merged as `f657f1f`)
+
+All three functions moved from Node.js 22, which AWS stops patching on
+2027-05-30 and blocks updates to from 2027-08-31. `MowkobanJobs` deployed
+2026-12-30 09:05Z and `MowkobanApi` 2026-12-31 07:59Z, both `--exclusively`.
+No function in the account is left on `nodejs22.x`, published versions included.
+
+**Two previews ran before the first deploy.** The commit before the change
+showed no differences against either live stack, so nothing undeployed was
+waiting on `main`. The merged commit showed `Runtime` on the three functions
+and nothing else. The `Lambda::Permission` replacement that the 2026-08-24 and
+2026-09-15 entries call standing drift did not appear in either one.
+
+**The jobs went first because a publisher failure has days of slack and an API
+failure has none.** The publisher keeps seven days of puzzles ahead.
+
+**A manual publisher run does not test publishing.** Run on a full horizon it
+logged `published=[] skipped=7`: it checked the files and sent the metrics, but
+uploaded nothing. The scheduled 03:00Z run was the proof. It logged
+`published=[2027-01-06]`, verified all seven dates, and the file and its
+`publishedAt` stamp were both read back. The API waited for that run.
+
+**Verified on the live API:** a sign-out, a Google sign-in and two recorded
+scores, all 200; a signed-out `POST /routes` returned 401 and a made-up endpoint
+404. The client ID, origins and start date matched their pre-deploy values, and
+both alarm subscriptions survived the jobs deploy.
+
+**Two deprecation warnings in the API log are not failures.** They carry an
+`ERROR` label. `DEP0040` (`punycode`) was there before the switch. `DEP0169`
+(`url.parse()`) is new with Node.js 24 and first appeared during a sign-in.
+
 ## 3. Art-swap procedure
 
 The placeholder tile art is a pure-CSS pattern system; the swap procedure is
@@ -1316,12 +1347,17 @@ The candidate learns their own sub by signing in and visiting
 
    ```sh
    aws lambda get-function-configuration --function-name <ApiFn> \
-     --query "Environment.Variables.{GOOGLE_CLIENT_ID:GOOGLE_CLIENT_ID,SITE_ORIGIN:SITE_ORIGIN}"
-   pnpm --filter @mowkoban/infra exec cdk diff MowkobanApi \
-     -c googleClientId=... -c siteOrigin=...
+     --query "Environment.Variables.{GOOGLE_CLIENT_ID:GOOGLE_CLIENT_ID,SITE_ORIGIN:SITE_ORIGIN,START:ALL_PLAYERS_AVERAGE_START_DATE}"
+   pnpm --filter @mowkoban/infra exec cdk diff MowkobanApi --exclusively \
+     -c domainEnabled=true -c googleClientId=... -c siteOrigin=... \
+     -c allPlayersAverageStartDate=...
    pnpm --filter @mowkoban/infra exec cdk deploy MowkobanApi --exclusively \
-     -c googleClientId=... -c siteOrigin=...
+     -c domainEnabled=true -c googleClientId=... -c siteOrigin=... \
+     -c allPlayersAverageStartDate=...
    ```
+
+   Leaving out `allPlayersAverageStartDate` removes it from the API, which hides
+   the all-player average on every date.
 
    The diff must show exactly one change — `OWNER_SUB` on `ApiFn`. Anything
    else means the context is wrong; stop rather than deploying. `--exclusively`
