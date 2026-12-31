@@ -1,7 +1,7 @@
 ---
 title: "Recovering deploy-time CDK context from the running stack before any targeted redeploy"
 date: 2026-08-17
-last_updated: 2026-09-04
+last_updated: 2026-12-30
 category: best-practices
 module: infra/api-stack (CDK deploy)
 problem_type: best_practice
@@ -12,6 +12,7 @@ applies_when:
   - "Applying an out-of-band config change (e.g. an SSM Parameter Store value) that requires a CDK/CloudFormation redeploy before it takes effect"
   - "The CDK stack's deploy-time context flags (e.g. `-c googleClientId=...`, `-c siteOrigin=...`) have no source of truth committed to the repo, only offline-synth placeholder defaults"
   - "A redeploy that omits or guesses those context flags would succeed with no error while silently reverting production values to the placeholder defaults"
+  - "Checking whether main already differs from production before deploying a change on top of it"
   - "Scoping a multi-stack CDK app's deploy so an unrelated sibling stack (e.g. DNS/ACM/CDN, gated on its own context flag) isn't touched by an unrelated config change"
 tags: [cdk, cloudformation, deploy-context, iac-safety, cdk-diff, redeploy, stack-dependencies, runbook]
 related_components: [infra, ssm, lambda, runbook]
@@ -104,12 +105,21 @@ This works because the mapping from context flag to env var is a plain pass-thro
 
 Enumerate the flags from the source (`grep -rn tryGetContext infra/lib/`) rather than from this table — the set has grown twice already, and a list in a document is exactly the thing that goes stale while the code does not.
 
-**3. Gate the deploy on a one-line diff.**
+**3. Gate the deploy on a one-line diff, after a baseline diff that shows nothing.**
 
 ```sh
-pnpm --filter @mowkoban/infra exec cdk diff MowkobanApi \
-  -c googleClientId=<client-id> -c siteOrigin=<recovered-value>
+# Run twice: first from the commit before the change, then from the change.
+pnpm --filter @mowkoban/infra exec cdk diff MowkobanApi MowkobanJobs \
+  --exclusively --no-change-set \
+  -c domainEnabled=true -c googleClientId=<recovered> -c siteOrigin=<recovered> \
+  -c allPlayersAverageStartDate=<recovered> -c alarmEmails=<recovered>
 ```
+
+Pass every flag in the table above, each time. Until 2026-12-30 this example passed only `googleClientId` and `siteOrigin`; deploying with those two alone removes `ALL_PLAYERS_AVERAGE_START_DATE` from the API.
+
+**The baseline answers a question the second diff cannot.** An unexpected line in a single diff has two possible causes: a context value was not recovered, or `main` holds changes nobody deployed. Diffing the commit before the change separates them from the change itself. "There were no differences" proves that the context is right, that nothing undeployed will ship alongside, and that redeploying that commit is a true rollback. If the baseline does show something, stop and explain it before looking at the change.
+
+The Node.js 24 runtime move (PR #81) ran it this way. The baseline showed no differences on either stack. The second diff showed `Runtime` on three functions and nothing else. The clean baseline also settled two expectations carried in from older notes: the `Lambda::Permission` replacement recorded in September did not appear, and the runtime change did not alter the bundled code.
 
 Require the diff to show *exactly* the intended change and nothing else. In this run it was precisely `OWNER_SUB` on `ApiFn` going from one sub to two. Any additional line — a `GOOGLE_CLIENT_ID` delta, a `SITE_ORIGIN` delta, any other resource — means the recovered context is wrong. Stop; do not deploy.
 
@@ -125,7 +135,8 @@ The healthy shape to require: **zero environment changes and zero destroys.** St
 
 ```sh
 pnpm --filter @mowkoban/infra exec cdk deploy MowkobanApi --exclusively \
-  -c googleClientId=<client-id> -c siteOrigin=<recovered-value>
+  -c domainEnabled=true -c googleClientId=<recovered> -c siteOrigin=<recovered> \
+  -c allPlayersAverageStartDate=<recovered> -c alarmEmails=<recovered>
 ```
 
 `--exclusively` keeps `MowkobanData`, `MowkobanEdge`, and `MowkobanJobs` out of the change set entirely, which is what keeps the `domainEnabled` hazard from `infra/lib/stacks.ts:21-25` off the table rather than merely unlikely.

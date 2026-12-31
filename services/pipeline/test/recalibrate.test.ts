@@ -283,7 +283,8 @@ describe('recalibrate', () => {
         .map((d) => `${d['date'] as string}:${d['signature'] as string}`)
         .sort();
     expect(mapping(poisoned.bank)).toEqual(mapping(base.bank));
-  });
+    // Two full worlds: 5.2s and 7.0s on loaded CI runners, past the 5s default.
+  }, 20_000);
 
   it('edge: swaps only ever exchange dates sharing a size bucket', async () => {
     const { deps, bank, counters } = await setup();

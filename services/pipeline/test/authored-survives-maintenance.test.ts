@@ -133,7 +133,8 @@ describe('an authored day and the maintenance commands', () => {
     expect(Object.keys(refresh.refreshedBySize).length).toBeGreaterThan(0);
     expect(Object.keys(reassign.reassignedBySize).length).toBeGreaterThan(0);
     expect(refresh.scanned).toBeGreaterThan(0);
-  });
+    // Two maintenance walks: runs past the 5s default on a busy machine.
+  }, 20_000);
 
   it('is reported as seen and skipped, not merely absent from the work', async () => {
     const { deps } = await seed();
